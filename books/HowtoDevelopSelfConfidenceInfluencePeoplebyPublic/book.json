@@ -1,0 +1,113 @@
+{
+  "slug": "how-to-develop-self-confidence",
+  "title_en": "How to Develop Self-Confidence and Influence People by Public Speaking",
+  "title_am": "በራስ መተማመንንና ተጽዕኖን በንግግር ማዳበር",
+  "author_en": "Dale Carnegie",
+  "author_am": "ዴል ካርኔጊ",
+  "description_en": "Dale Carnegie’s practical guide to overcoming stage fright, speaking with confidence, preparing memorable talks, and moving any audience.",
+  "description_am": "በብዙ ሰዎች ፊት ያለ ፍርሃትና መርበትበት በራስ መተማመን ንግግር ማድረግንና አድማጮችን ማሳመንን የሚያስተምር የዴል ካርኔጊ መጽሐፍ።",
+  "cover_static": "/static/covers/how-to-develop-self-confidence.webp",
+  "cover_file": "cover-page.png",
+  "format": "markdown",
+  "has_audio": false,
+  "languages": [
+    "am"
+  ],
+  "chapter_label_en": "Chapter",
+  "chapter_label_am": "ምዕራፍ",
+  "stats": {
+    "am": {
+      "chapter_count": 12,
+      "total_chapters": 12,
+      "word_count": 46026,
+      "total_seconds": 13804
+    }
+  },
+  "chapters_am": [
+    {
+      "id": 1,
+      "file": "am/01-በራስ መተማመንንና ድፍረትን ማዳበር.md",
+      "title": "ክፍል አንድ — በራስ መተማመንንና ድፍረትን ማዳበር",
+      "word_count": 3851,
+      "seconds": 1155
+    },
+    {
+      "id": 2,
+      "file": "am/02-በራስ መተማመንን ለማግኘት በቂ የሆነ ዝግጅት ማድረግ.md",
+      "title": "ክፍል ሁለት — በራስ መተማመንን ለማግኘት በቂ የሆነ ዝግጅት ማድረግ",
+      "word_count": 5107,
+      "seconds": 1532
+    },
+    {
+      "id": 3,
+      "file": "am/03-ዝነኛ ተናጋሪ የነበሩ ሰዎች ንግግሮቻቸውን እንዴት እንዳዘጋጁ.md",
+      "title": "ክፍል ሦስት — ዝነኛ ተናጋሪ የነበሩ ሰዎች ንግግሮቻቸውን እንዴት እንዳዘጋጁ",
+      "word_count": 4651,
+      "seconds": 1395
+    },
+    {
+      "id": 4,
+      "file": "am/04-የማስታወስ ችሎታህን ማዳበር.md",
+      "title": "ክፍል አራት — የማስታወስ ችሎታህን ማዳበር",
+      "word_count": 3791,
+      "seconds": 1137
+    },
+    {
+      "id": 5,
+      "file": "am/05-ለስኬታማ ንግግር የሚያስፈልጉ ግብዓቶች.md",
+      "title": "ክፍል አምስት — ለስኬታማ ንግግር የሚያስፈልጉ ግብዓቶች",
+      "word_count": 1791,
+      "seconds": 537
+    },
+    {
+      "id": 6,
+      "file": "am/06-ጥሩ ትረካ የማቅረቢያ ሚስጥር.md",
+      "title": "ክፍል ስድስት — ጥሩ ትረካ የማቅረቢያ ሚስጥር",
+      "word_count": 3088,
+      "seconds": 926
+    },
+    {
+      "id": 7,
+      "file": "am/07-የመድረክ አቀራረብና የግል ስብዕና.md",
+      "title": "ክፍል ሰባት — የመድረክ አቀራረብና የግል ስብዕና",
+      "word_count": 4190,
+      "seconds": 1257
+    },
+    {
+      "id": 8,
+      "file": "am/08-የንግግር መክፈቻችንን እንዴት ማድረግ እንደምንችል.md",
+      "title": "ክፍል ስምንት — የንግግር መክፈቻችንን እንዴት ማድረግ እንደምንችል",
+      "word_count": 3503,
+      "seconds": 1050
+    },
+    {
+      "id": 9,
+      "file": "am/09-ንግግራችንን እንዴት መጨረስ አለብን.md",
+      "title": "ምዕራፍ ዘጠኝ — ንግግራችንን እንዴት መጨረስ አለብን?",
+      "word_count": 4560,
+      "seconds": 1368
+    },
+    {
+      "id": 10,
+      "file": "am/10-ሃሳብህን እንዴት ግልጽ አድርገህ መናገር ትችላለህ.md",
+      "title": "ምዕራፍ አስር — ሃሳብህን እንዴት ግልጽ አድርገህ መናገር ትችላለህ?",
+      "word_count": 5340,
+      "seconds": 1602
+    },
+    {
+      "id": 11,
+      "file": "am/11-አድማጮችህ ፍላጎት እንዲያድርባቸው ማድረግ የምትችለው እንዴት ነው.md",
+      "title": "ምዕራፍ አስራ አንድ — አድማጮችህ ፍላጎት እንዲያድርባቸው ማድረግ የምትችለው እንዴት ነው?",
+      "word_count": 3942,
+      "seconds": 1182
+    },
+    {
+      "id": 12,
+      "file": "am/12-የቃላት ችሎታህን እና ክምችትህን አሳድግ.md",
+      "title": "ምዕራፍ አስራ ሁለት — የቃላት ችሎታህን እና ክምችትህን አሳድግ",
+      "word_count": 2212,
+      "seconds": 663
+    }
+  ],
+  "chapters_en": []
+}
