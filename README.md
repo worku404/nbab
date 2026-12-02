@@ -1,14 +1,43 @@
-# Flask Single-Page Amharic Reader
+# Nebab Reading Platform (ንባብ)
 
-An editorial-style Single-Page Web Application presenting **48ቱ የሥልጣን ሕጎች** (The 48 Laws of Power) translated into Amharic. The application includes a responsive collapsible sidebar navigation, light/dark reading modes, user-authenticated like counts, sharing options, and high-fidelity pre-generated audio narration.
+Live site: **[Nebab Reading Platform](https://nbab.vercel.app/)**
+
+A mobile-first bilingual (**Amharic / English**) reading platform built with Flask and Neon PostgreSQL. Originally created for **48ቱ የሥልጣን ሕጎች** (*The 48 Laws of Power*), the platform now hosts multiple curated books with Markdown rendering, reading-time estimation, progress tracking, book & chapter likes, and pre-generated audio narration.
+
+---
 
 ## Features
 
-- **Single-Page Reader Architecture:** Smooth page content updates via AJAX transitions while preserving browser history state deep links.
-- **Editorial Interface:** Muted warm-parchment light theme and deep-charcoal dark theme designed for optimal reading comfort. Font settings utilize Ethiopic-compatible typefaces.
-- **User-Authenticated Likes Engine:** Thread-safe backend recording likes once per authenticated user, preventing duplicate likes across browsers or devices and stored persistently in PostgreSQL/Neon or SQLite.
-- **Pre-generated TTS Audio Narration:** Streams high-fidelity voice readings stored directly in `instance/audio_cache` (Amharic) and `instance/audio_cache_en` (English) by content hash, with zero runtime API dependency or generation latency.
-- **Share Capabilities:** Leverages native browser Web Share APIs (on mobile devices) with a secure fallback copy-to-clipboard trigger.
+- **Home Dashboard (`/`):**
+  - Displays up to **4 most recently read books** with chapter progress indicators when signed in (or a quick login prompt for guests—everyone can read every book for free without logging in).
+  - Surfaces **up to 6 recommended books** ranked by book likes, enrollments, and reading time.
+- **Paginated Library (`/books`):**
+  - Shows book covers (`app/static/covers/`), reading-time estimates (`200` words/min formula), total enrolled readers, and book likes, paginated at **12 books per page**.
+- **Book Overview & Enrollment (`/books/<slug>`):**
+  - Shows full book details, available languages, table of contents, book-level like toggle, and a single contextual action: **Continue** (for enrolled users), **Start Reading** (enrolls logged-in users in one click), or free **Start Reading** for guests.
+- **Unified Distraction-Free Reader (`/books/<slug>/read`):**
+  - Preserves the *Lapis Court* editorial reader (light/dark themes, bilingual `አማ / EN` toggle, collapsible chapter sidebar, scroll/timer completion tracking, Home navigation button, and native Web Share / clipboard sharing).
+  - **Markdown Books:** Renders numbered `.md` chapters (`Markdown` + `bleach` sanitization) with styled GitHub-style callouts (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`), interactive `<details>` concept checks, strikethrough, and task lists.
+  - **Pre-Generated Audio Streaming:** Streams static `.mp3` narration from `instance/audio_cache/` (Amharic) and `instance/audio_cache_en/` (English) using HTTP Range requests and 1-year `Cache-Control` headers (`max-age=31536000, immutable`) with zero runtime TTS API calls.
+- **30-Day Persistent Sessions:** Signed-in users stay remembered across browser restarts (`PERMANENT_SESSION_LIFETIME=timedelta(days=30)`).
+
+---
+
+## Current Library
+
+- **The 48 Laws of Power** (`the-48-laws-of-power`) — Amharic & English (`data/sections.json`, `data/sections_en.json`) with pre-generated MP3 audio.
+- **How To Win Friends and Influence People** (`how-to-win-friends-and-influence-people`) — 30 Amharic Markdown chapters (`books/How To Win Friends and Influence People/am/`).
+
+---
+
+## Adding a New Markdown Book
+
+1. Create a folder under `books/<Book Name>/` with:
+   - `cover-page.png` (or `.jpg`)
+   - `book.json` defining `slug`, `title_en`, `title_am`, `author_en`, `author_am`, `description_en`, `description_am`, `"format": "markdown"`, and `"languages"`.
+   - Subfolder `am/` and/or `en/` containing numbered Markdown files (`01-Chapter Title.md`, `02-Chapter Title.md`, ...).
+2. `BookService` (`app/services/books.py`) automatically discovers numbered `.md` files in `am/` and `en/`, extracts `#`/`###` titles, computes word counts and reading times (`200` WPM), and updates language availability.
+3. *(Optional for fastest mobile load)* Export a lightweight `420px`-wide WebP thumbnail to `app/static/covers/<slug>.webp` and reference `"cover_static": "/static/covers/<slug>.webp"` in `book.json`. Otherwise, `/books/<slug>/cover` serves the folder's cover image automatically.
 
 ---
 
@@ -16,87 +45,71 @@ An editorial-style Single-Page Web Application presenting **48ቱ የሥልጣ�
 
 ### Prerequisites
 
-- Python 3.8 or higher.
+- Python 3.11+ (tested on Python 3.13)
 
 ### Installation
 
-1. Clone or download this repository:
-   ```bash
+1. Clone or open the repository:
+   ```powershell
    cd The_48_low_of_power
    ```
 
-2. Create and activate a Python virtual environment:
-   ```bash
-   python -m venv venv
+2. Create and activate a virtual environment:
+   ```powershell
+   python -m venv env
    # On Windows:
-   venv\Scripts\activate
+   env\Scripts\activate
    # On macOS/Linux:
-   source venv/bin/activate
+   source env/bin/activate
    ```
 
-3. Install the required dependencies:
-   ```bash
+3. Install dependencies:
+   ```powershell
    pip install -r requirements.txt
    ```
+   *(On slower connections, pass `--default-timeout=120 --retries=5 --no-cache-dir` if downloads time out.)*
 
 ---
 
-## Configuration & Execution
+## Configuration & Running Locally
 
 ### Environment Variables
 
-For local development, copy `.env.example` to `.env` and set the values there.
-The application reads the verified `NEON_DB` environment variable for
-PostgreSQL/Neon. The URL must include `sslmode=require`.
+Copy `.env.example` to `.env` for local development. The application reads `NEON_DB` (or `DATABASE_URL`) for PostgreSQL/Neon (`sslmode=require`), and falls back to local SQLite at `instance/likes.sqlite3` (or `/tmp/likes.sqlite3` on Vercel) when `NEON_DB` is not set.
 
-`NEON_DB` connects the existing tables automatically on the first request:
+Tables initialized automatically on first connection:
+- `users`: accounts with Werkzeug-hashed passwords
+- `book_enrollments`: per-user enrolled books, `last_chapter_id`, and `last_read_at`
+- `book_likes` & `user_book_likes`: catalog-level book likes
+- `chapter_progress`: completed chapter IDs scoped by `(username, book_slug, chapter_id)`
+- `chapter_likes` & `user_chapter_likes`: chapter-level likes scoped by `(book_slug, chapter_id)`
+- `schema_migrations` (+ legacy `section_likes`, `user_likes`, `user_progress`, `visitor_likes` backfilled automatically)
 
-- `users`: usernames and Werkzeug-hashed passwords
-- `user_progress`: completed-law history per user
-- `section_likes` and `user_likes`: aggregate and per-user authenticated likes
+Set a long random `SECRET_KEY` for session signing, and set `SESSION_COOKIE_SECURE=true` in HTTPS production. Never commit `.env` or real credentials.
 
-Set a long random `SECRET_KEY`; it signs the login session cookie. In HTTPS
-production, also set `SESSION_COOKIE_SECURE=true`.
+### Run Local Development Server
 
-Never commit `.env` or paste a real database/API credential into source code.
-If a credential is exposed, rotate it in the provider dashboard immediately.
-
-### Running Locally
-
-To run the Flask development server:
-
-```bash
-# Set Flask entrypoint
+```powershell
 $env:FLASK_APP="app"
 $env:FLASK_DEBUG="1"
-
-# Run development server
 flask run
 ```
 
-Access the interface at `http://127.0.0.1:5000/`.
+Open `http://127.0.0.1:5000/`.
 
 ---
 
 ## Running Tests
 
-Automated unit, integration, and service tests are implemented using `pytest`. Testing runs in complete isolation with mock API servers and temporary files.
+Isolated unit and integration tests use `pytest`:
 
-To run the test suite:
-
-```bash
-pytest -v
+```powershell
+python -m pytest -v
 ```
 
 ---
 
-## Production Deployment (Azure App Service)
+## Deployment & Offline Audio Generation
 
-This application is configured for deployment on Linux/Windows Azure App Service using `gunicorn`:
-
-1. Ensure the `requirements.txt` contains `gunicorn`.
-2. Map the environment variable `GEMINI_API_KEY` within the App Service Configuration panel under Application Settings.
-3. Configure your startup command as:
-   ```bash
-   gunicorn --bind=0.0.0.0 --timeout 600 "app:create_app()"
-   ```
+- **Web Hosting (Vercel):** Configured via [`vercel.json`](vercel.json) and [`api/index.py`](api/index.py). Configure `NEON_DB`, `SECRET_KEY`, and `SESSION_COOKIE_SECURE=true` in Vercel Project Environment Variables.
+- **Offline Audio Workflow (GitHub Actions):** [`.github/workflows/generate-audio.yml`](.github/workflows/generate-audio.yml) runs [`generate_audio_gemini.py`](generate_audio_gemini.py) manually or on a schedule (`0 */4 * * *`) using repository secret `GEMINI_API_KEY` to pre-generate MP3 files for *The 48 Laws of Power* and commit them back to `instance/audio_cache/` and `instance/audio_cache_en/`.
