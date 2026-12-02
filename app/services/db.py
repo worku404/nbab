@@ -9,32 +9,38 @@ try:
 except ImportError:
     HAS_POSTGRES = False
 
+
 class DummyCursor:
     def execute(self, query, params=None):
         return self
+
     def fetchone(self):
         return None
+
     def fetchall(self):
         return []
+
     def close(self):
         pass
+
 
 class DatabaseService:
     def __init__(self, db_path=None, database_url=None):
         self._db_path = db_path
         self._database_url = database_url
         self._is_available = None
+        self._schema_initialized = False
 
     def check_availability(self):
         if self._is_available is not None:
             return self._is_available
-        
+
         try:
             if self.is_postgres():
                 if not HAS_POSTGRES:
                     self._is_available = False
                     return False
-                conn = psycopg2.connect(self.database_url)
+                conn = psycopg2.connect(self.database_url, connect_timeout=5)
             else:
                 db_path = self.db_path
                 if not db_path:
@@ -43,11 +49,13 @@ class DatabaseService:
                 db_dir = os.path.dirname(db_path)
                 if db_dir:
                     os.makedirs(db_dir, exist_ok=True)
-                conn = sqlite3.connect(db_path)
+                conn = sqlite3.connect(db_path, timeout=5.0)
                 conn.row_factory = sqlite3.Row
-            
-            # Run schema initialization to verify it is fully functional
-            self._init_db(conn)
+
+            # Run schema initialization once per process startup
+            if not self._schema_initialized:
+                self._init_db(conn)
+                self._schema_initialized = True
             conn.close()
             self._is_available = True
         except Exception as e:
@@ -55,9 +63,8 @@ class DatabaseService:
             print(f"Database availability check failed: {e}")
             traceback.print_exc()
             self._is_available = False
-            
-        return self._is_available
 
+        return self._is_available
 
     @property
     def database_url(self):
@@ -79,22 +86,23 @@ class DatabaseService:
             if self.is_postgres():
                 if not HAS_POSTGRES:
                     raise ImportError("psycopg2 is required for PostgreSQL. Please install psycopg2-binary.")
-                g.db = psycopg2.connect(self.database_url)
+                g.db = psycopg2.connect(self.database_url, connect_timeout=5)
             else:
                 db_dir = os.path.dirname(self.db_path)
-                os.makedirs(db_dir, exist_ok=True)
-                g.db = sqlite3.connect(self.db_path)
+                if db_dir:
+                    os.makedirs(db_dir, exist_ok=True)
+                g.db = sqlite3.connect(self.db_path, timeout=5.0)
                 g.db.row_factory = sqlite3.Row
-            
-            # Initialize tables on first request connection
-            self._init_db(g.db)
-            
+
+            if not self._schema_initialized:
+                self._init_db(g.db)
+                self._schema_initialized = True
+
         return g.db
 
     def _init_db(self, conn):
         cursor = conn.cursor()
-        
-        # Check database engine type to generate matching schema
+
         if self.is_postgres():
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS users (
@@ -133,6 +141,72 @@ class DatabaseService:
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     PRIMARY KEY (username, law_id),
                     FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+            # Multi-book tables
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS book_enrollments (
+                    username VARCHAR(255) NOT NULL,
+                    book_slug VARCHAR(120) NOT NULL,
+                    enrolled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    last_read_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    last_chapter_id INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (username, book_slug),
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_enrollments_user_recent
+                ON book_enrollments (username, last_read_at DESC)
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS book_likes (
+                    book_slug VARCHAR(120) PRIMARY KEY,
+                    like_count INTEGER NOT NULL DEFAULT 0
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS user_book_likes (
+                    username VARCHAR(255) NOT NULL,
+                    book_slug VARCHAR(120) NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (username, book_slug),
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS chapter_progress (
+                    username VARCHAR(255) NOT NULL,
+                    book_slug VARCHAR(120) NOT NULL,
+                    chapter_id INTEGER NOT NULL,
+                    completed INTEGER NOT NULL DEFAULT 1,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (username, book_slug, chapter_id),
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS chapter_likes (
+                    book_slug VARCHAR(120) NOT NULL,
+                    chapter_id INTEGER NOT NULL,
+                    like_count INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (book_slug, chapter_id)
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS user_chapter_likes (
+                    username VARCHAR(255) NOT NULL,
+                    book_slug VARCHAR(120) NOT NULL,
+                    chapter_id INTEGER NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (username, book_slug, chapter_id),
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    name VARCHAR(120) PRIMARY KEY,
+                    applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
         else:
@@ -175,6 +249,124 @@ class DatabaseService:
                     FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
                 )
             """)
+            # Multi-book tables
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS book_enrollments (
+                    username TEXT NOT NULL,
+                    book_slug TEXT NOT NULL,
+                    enrolled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    last_read_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    last_chapter_id INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (username, book_slug),
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_enrollments_user_recent
+                ON book_enrollments (username, last_read_at DESC)
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS book_likes (
+                    book_slug TEXT PRIMARY KEY,
+                    like_count INTEGER NOT NULL DEFAULT 0
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS user_book_likes (
+                    username TEXT NOT NULL,
+                    book_slug TEXT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (username, book_slug),
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS chapter_progress (
+                    username TEXT NOT NULL,
+                    book_slug TEXT NOT NULL,
+                    chapter_id INTEGER NOT NULL,
+                    completed INTEGER NOT NULL DEFAULT 1,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (username, book_slug, chapter_id),
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS chapter_likes (
+                    book_slug TEXT NOT NULL,
+                    chapter_id INTEGER NOT NULL,
+                    like_count INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (book_slug, chapter_id)
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS user_chapter_likes (
+                    username TEXT NOT NULL,
+                    book_slug TEXT NOT NULL,
+                    chapter_id INTEGER NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (username, book_slug, chapter_id),
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    name TEXT PRIMARY KEY,
+                    applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+        # One-time idempotent backfill of legacy single-book 48-Laws records
+        cursor.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = 'v2_multibook_backfill'"
+        )
+        if cursor.fetchone() is None:
+            if self.is_postgres():
+                cursor.execute("""
+                    INSERT INTO chapter_likes (book_slug, chapter_id, like_count)
+                    SELECT 'the-48-laws-of-power', section_id, like_count FROM section_likes
+                    ON CONFLICT (book_slug, chapter_id) DO NOTHING
+                """)
+                cursor.execute("""
+                    INSERT INTO user_chapter_likes (username, book_slug, chapter_id, created_at)
+                    SELECT username, 'the-48-laws-of-power', section_id, created_at FROM user_likes
+                    ON CONFLICT (username, book_slug, chapter_id) DO NOTHING
+                """)
+                cursor.execute("""
+                    INSERT INTO chapter_progress (username, book_slug, chapter_id, completed, updated_at)
+                    SELECT username, 'the-48-laws-of-power', law_id, completed, updated_at FROM user_progress
+                    ON CONFLICT (username, book_slug, chapter_id) DO NOTHING
+                """)
+                cursor.execute("""
+                    INSERT INTO book_enrollments (username, book_slug, enrolled_at, last_read_at, last_chapter_id)
+                    SELECT username, 'the-48-laws-of-power', MIN(updated_at), MAX(updated_at), MAX(law_id)
+                    FROM user_progress
+                    GROUP BY username
+                    ON CONFLICT (username, book_slug) DO NOTHING
+                """)
+            else:
+                cursor.execute("""
+                    INSERT OR IGNORE INTO chapter_likes (book_slug, chapter_id, like_count)
+                    SELECT 'the-48-laws-of-power', section_id, like_count FROM section_likes
+                """)
+                cursor.execute("""
+                    INSERT OR IGNORE INTO user_chapter_likes (username, book_slug, chapter_id, created_at)
+                    SELECT username, 'the-48-laws-of-power', section_id, created_at FROM user_likes
+                """)
+                cursor.execute("""
+                    INSERT OR IGNORE INTO chapter_progress (username, book_slug, chapter_id, completed, updated_at)
+                    SELECT username, 'the-48-laws-of-power', law_id, completed, updated_at FROM user_progress
+                """)
+                cursor.execute("""
+                    INSERT OR IGNORE INTO book_enrollments (username, book_slug, enrolled_at, last_read_at, last_chapter_id)
+                    SELECT username, 'the-48-laws-of-power', MIN(updated_at), MAX(updated_at), MAX(law_id)
+                    FROM user_progress
+                    GROUP BY username
+                """)
+            cursor.execute(
+                "INSERT INTO schema_migrations (name) VALUES ('v2_multibook_backfill')"
+            )
+
         conn.commit()
         cursor.close()
 
@@ -186,14 +378,13 @@ class DatabaseService:
     def execute(self, query, params=None):
         if not self.check_availability():
             return DummyCursor()
-            
+
         conn = self.get_connection()
         cursor = self.get_cursor(conn)
-        
-        # PostgreSQL parameter translation
+
         if self.is_postgres():
             query = query.replace('?', '%s')
-            
+
         cursor.execute(query, params or ())
         return cursor
 

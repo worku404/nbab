@@ -1,5 +1,8 @@
 from werkzeug.security import generate_password_hash, check_password_hash
 
+DEFAULT_BOOK_SLUG = "the-48-laws-of-power"
+
+
 class UserService:
     def __init__(self, db_service=None, db_path=None):
         if db_service is None:
@@ -7,7 +10,7 @@ class UserService:
             db_service = DatabaseService(db_path=db_path)
         self.db_service = db_service
 
-    def user_exists(self, username):
+    def user_exists(self, username: str) -> bool:
         """Returns True if the username exists in the users table."""
         if not username:
             return False
@@ -19,7 +22,7 @@ class UserService:
         cursor.close()
         return row is not None
 
-    def create_user(self, username, password):
+    def create_user(self, username: str, password: str) -> bool:
         """Creates a new user with a hashed password. Returns True if successful."""
         if not username or not password:
             return False
@@ -36,7 +39,7 @@ class UserService:
             self.db_service.rollback()
             return False
 
-    def verify_user(self, username, password):
+    def verify_user(self, username: str, password: str) -> bool:
         """Verifies if the credentials are correct. Returns True if verified."""
         if not username or not password:
             return False
@@ -50,39 +53,223 @@ class UserService:
             return True
         return False
 
-    def get_progress(self, username):
-        """Fetches the list of completed law IDs for the user."""
-        if not username:
-            return []
+    def is_enrolled(self, username: str, book_slug: str) -> bool:
+        """Returns True if the user is enrolled in the given book."""
+        if not username or not book_slug:
+            return False
         cursor = self.db_service.execute(
-            "SELECT law_id FROM user_progress WHERE username = ? AND completed = 1",
-            (username.strip(),)
+            "SELECT 1 FROM book_enrollments WHERE username = ? AND book_slug = ?",
+            (username.strip(), book_slug)
+        )
+        row = cursor.fetchone()
+        cursor.close()
+        return row is not None
+
+    def get_enrollment(self, username: str, book_slug: str):
+        """Returns enrollment record dict for a user and book, or None."""
+        if not username or not book_slug:
+            return None
+        cursor = self.db_service.execute(
+            "SELECT book_slug, last_chapter_id, last_read_at FROM book_enrollments WHERE username = ? AND book_slug = ?",
+            (username.strip(), book_slug)
+        )
+        row = cursor.fetchone()
+        cursor.close()
+        if not row:
+            return None
+        return {
+            'book_slug': row['book_slug'],
+            'last_chapter_id': row['last_chapter_id'],
+            'last_read_at': row['last_read_at'],
+        }
+
+    def enroll_book(self, username: str, book_slug: str, chapter_id: int = 1) -> bool:
+        """Enrolls the user in a book (or refreshes last_read_at if already enrolled)."""
+        if not username or not book_slug:
+            return False
+        uname = username.strip()
+        try:
+            if self.db_service.is_postgres():
+                cursor = self.db_service.execute("""
+                    INSERT INTO book_enrollments (username, book_slug, last_chapter_id, last_read_at)
+                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT (username, book_slug)
+                    DO UPDATE SET last_read_at = CURRENT_TIMESTAMP
+                """, (uname, book_slug, chapter_id))
+            else:
+                cursor = self.db_service.execute("""
+                    INSERT INTO book_enrollments (username, book_slug, last_chapter_id, last_read_at)
+                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT (username, book_slug)
+                    DO UPDATE SET last_read_at = CURRENT_TIMESTAMP
+                """, (uname, book_slug, chapter_id))
+            cursor.close()
+            self.db_service.commit()
+            return True
+        except Exception:
+            self.db_service.rollback()
+            return False
+
+    def touch_book_activity(self, username: str, book_slug: str, chapter_id: int) -> bool:
+        """Updates last_read_at and last_chapter_id ONLY if already enrolled."""
+        if not username or not book_slug:
+            return False
+        try:
+            cursor = self.db_service.execute("""
+                UPDATE book_enrollments
+                SET last_chapter_id = ?, last_read_at = CURRENT_TIMESTAMP
+                WHERE username = ? AND book_slug = ?
+            """, (chapter_id, username.strip(), book_slug))
+            cursor.close()
+            self.db_service.commit()
+            return True
+        except Exception:
+            self.db_service.rollback()
+            return False
+
+    def get_all_enrollment_counts(self) -> dict[str, int]:
+        """Returns {book_slug: total_enrolled_students} in a single aggregate query."""
+        cursor = self.db_service.execute(
+            "SELECT book_slug, COUNT(*) AS cnt FROM book_enrollments GROUP BY book_slug"
         )
         rows = cursor.fetchall()
         cursor.close()
-        return [row['law_id'] for row in rows]
+        return {row['book_slug']: int(row['cnt']) for row in rows}
 
-    def save_progress(self, username, law_id, completed=True):
-        """Saves or updates the progress of a specific law for the user."""
+    def get_enrollment_count(self, book_slug: str) -> int:
+        """Returns total enrolled students for one book."""
+        if not book_slug:
+            return 0
+        cursor = self.db_service.execute(
+            "SELECT COUNT(*) AS cnt FROM book_enrollments WHERE book_slug = ?",
+            (book_slug,)
+        )
+        row = cursor.fetchone()
+        cursor.close()
+        return int(row['cnt']) if row else 0
+
+    def get_recent_enrollments(self, username: str, limit: int = 4) -> list[dict]:
+        """Returns the user's most recently read books with completed chapter counts."""
+        if not username:
+            return []
+        uname = username.strip()
+        cursor = self.db_service.execute("""
+            SELECT
+                e.book_slug,
+                e.last_chapter_id,
+                e.last_read_at,
+                COALESCE(p.completed_count, 0) AS completed_count
+            FROM book_enrollments e
+            LEFT JOIN (
+                SELECT book_slug, COUNT(*) AS completed_count
+                FROM chapter_progress
+                WHERE username = ? AND completed = 1
+                GROUP BY book_slug
+            ) p ON e.book_slug = p.book_slug
+            WHERE e.username = ?
+            ORDER BY e.last_read_at DESC
+            LIMIT ?
+        """, (uname, uname, limit))
+        rows = cursor.fetchall()
+        cursor.close()
+        return [
+            {
+                'book_slug': row['book_slug'],
+                'last_chapter_id': int(row['last_chapter_id']),
+                'last_read_at': row['last_read_at'],
+                'completed_count': int(row['completed_count']),
+            }
+            for row in rows
+        ]
+
+    def get_user_book_states(self, username: str) -> dict[str, dict]:
+        """Returns {book_slug: {enrolled, last_chapter_id, completed_count}} for the user."""
+        if not username:
+            return {}
+        uname = username.strip()
+        cursor = self.db_service.execute("""
+            SELECT
+                e.book_slug,
+                e.last_chapter_id,
+                COALESCE(p.completed_count, 0) AS completed_count
+            FROM book_enrollments e
+            LEFT JOIN (
+                SELECT book_slug, COUNT(*) AS completed_count
+                FROM chapter_progress
+                WHERE username = ? AND completed = 1
+                GROUP BY book_slug
+            ) p ON e.book_slug = p.book_slug
+            WHERE e.username = ?
+        """, (uname, uname))
+        rows = cursor.fetchall()
+        cursor.close()
+        return {
+            row['book_slug']: {
+                'enrolled': True,
+                'last_chapter_id': int(row['last_chapter_id']),
+                'completed_count': int(row['completed_count']),
+            }
+            for row in rows
+        }
+
+    def get_progress(self, username: str, book_slug: str = DEFAULT_BOOK_SLUG) -> list[int]:
+        """Fetches the list of completed chapter IDs for the user in a book."""
+        if not username:
+            return []
+        cursor = self.db_service.execute(
+            "SELECT chapter_id FROM chapter_progress WHERE username = ? AND book_slug = ? AND completed = 1",
+            (username.strip(), book_slug)
+        )
+        rows = cursor.fetchall()
+        cursor.close()
+        return [int(row['chapter_id']) for row in rows]
+
+    def save_progress(
+        self,
+        username: str,
+        law_id: int,
+        completed: bool = True,
+        book_slug: str = DEFAULT_BOOK_SLUG
+    ) -> bool:
+        """Saves chapter progress and records/refreshes book enrollment activity."""
         if not username:
             return False
+        uname = username.strip()
         completed_val = 1 if completed else 0
         try:
             if self.db_service.is_postgres():
-                # PostgreSQL-compatible upsert syntax using EXCLUDED values
                 cursor = self.db_service.execute("""
-                    INSERT INTO user_progress (username, law_id, completed, updated_at)
-                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-                    ON CONFLICT(username, law_id) DO UPDATE SET completed = EXCLUDED.completed, updated_at = CURRENT_TIMESTAMP
-                """, (username.strip(), law_id, completed_val))
+                    INSERT INTO chapter_progress (username, book_slug, chapter_id, completed, updated_at)
+                    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT (username, book_slug, chapter_id)
+                    DO UPDATE SET completed = EXCLUDED.completed, updated_at = CURRENT_TIMESTAMP
+                """, (uname, book_slug, law_id, completed_val))
             else:
-                # SQLite upsert syntax
                 cursor = self.db_service.execute("""
-                    INSERT INTO user_progress (username, law_id, completed, updated_at)
-                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-                    ON CONFLICT(username, law_id) DO UPDATE SET completed = ?, updated_at = CURRENT_TIMESTAMP
-                """, (username.strip(), law_id, completed_val, completed_val))
+                    INSERT INTO chapter_progress (username, book_slug, chapter_id, completed, updated_at)
+                    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT (username, book_slug, chapter_id)
+                    DO UPDATE SET completed = ?, updated_at = CURRENT_TIMESTAMP
+                """, (uname, book_slug, law_id, completed_val, completed_val))
             cursor.close()
+
+            # Ensure enrollment exists and updates recency timestamp + last_chapter_id
+            if self.db_service.is_postgres():
+                cur_enr = self.db_service.execute("""
+                    INSERT INTO book_enrollments (username, book_slug, last_chapter_id, last_read_at)
+                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT (username, book_slug)
+                    DO UPDATE SET last_chapter_id = EXCLUDED.last_chapter_id, last_read_at = CURRENT_TIMESTAMP
+                """, (uname, book_slug, law_id))
+            else:
+                cur_enr = self.db_service.execute("""
+                    INSERT INTO book_enrollments (username, book_slug, last_chapter_id, last_read_at)
+                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT (username, book_slug)
+                    DO UPDATE SET last_chapter_id = ?, last_read_at = CURRENT_TIMESTAMP
+                """, (uname, book_slug, law_id, law_id))
+            cur_enr.close()
+
             self.db_service.commit()
             return True
         except Exception:
