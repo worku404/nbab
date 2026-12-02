@@ -539,7 +539,7 @@ def login():
         session.permanent = True
         session['username'] = username
         return jsonify({'message': 'Login successful.', 'username': username}), 200
-    return jsonify({'error': 'የይለፍ ቃል የተሳሳተ ነው። (Incorrect password.)'}), 401
+    return jsonify({'error': 'የተጠቃሚ ስም ወይም የይለፍ ቃል የተሳሳተ ነው:: (Incorrect username or password)'}), 401
 
 
 @bp.route('/api/auth/logout', methods=['POST'])
