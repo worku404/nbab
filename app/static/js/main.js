@@ -100,9 +100,6 @@ document.addEventListener('DOMContentLoaded', () => {
     let isLoadingAudio = false;
 
     // Progress tracking state variables
-    let currentAudioDuration = 0;
-    let timeSpentOnLaw = 0;
-    let progressTimer = null;
     let completedLaws = new Set();
     let isLoggedIn = false;
     let username = "";
@@ -578,11 +575,6 @@ document.addEventListener('DOMContentLoaded', () => {
             updatePager();
             updateReadProgress();
 
-            // Update duration and progress tracking
-            currentAudioDuration = data.audio_duration;
-            timeSpentOnLaw = 0;
-            restartProgressTimer();
-
         } catch (error) {
             console.error('Error loading chapter:', error);
             showToast('ይዘት መጫን አልተቻለም (Failed to load content)');
@@ -769,31 +761,8 @@ document.addEventListener('DOMContentLoaded', () => {
         readProgressFill.style.transform = `scaleX(${ratio})`;
     }
 
-    // --- Progress Viewer Bar & Active Timer / Scroll completion logic ---
+    // --- Progress Viewer Bar & Scroll-to-Bottom completion logic ---
 
-    function restartProgressTimer() {
-        if (progressTimer) {
-            clearInterval(progressTimer);
-        }
-
-        // If law is already completed, no need to track again
-        if (completedLaws.has(currentLawId)) {
-            return;
-        }
-
-        progressTimer = setInterval(() => {
-            if (document.hidden) return; // count only when active
-
-            timeSpentOnLaw++;
-
-            // If stayed long enough (equal to generated audio duration)
-            if (currentAudioDuration > 0 && timeSpentOnLaw >= currentAudioDuration) {
-                completeCurrentLaw("timer");
-            }
-        }, 1000);
-    }
-
-    // Scroll fallback tracking
     if (readerViewport) {
         readerViewport.addEventListener('scroll', () => {
             updateReadProgress();
@@ -806,19 +775,15 @@ document.addEventListener('DOMContentLoaded', () => {
             const totalHeight = readerViewport.scrollHeight;
 
             if (totalHeight - scrollPosition <= threshold) {
-                completeCurrentLaw("scroll");
+                completeCurrentLaw();
             }
         }, { passive: true });
     }
 
-    async function completeCurrentLaw(method) {
+    async function completeCurrentLaw() {
         if (completedLaws.has(currentLawId)) return;
 
         completedLaws.add(currentLawId);
-
-        if (progressTimer) {
-            clearInterval(progressTimer);
-        }
 
         // Highlight completion in sidebar list link
         const sidebarLink = document.getElementById(`sidebar-law-${currentLawId}`);
@@ -850,15 +815,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Alert user
         const itemLabel = strings().label(currentLawId);
-        if (method === "timer") {
-            showToast(currentLang === 'en'
-                ? `${itemLabel} completed!`
-                : `${itemLabel} ተጠናቋል!`);
-        } else {
-            showToast(currentLang === 'en'
-                ? `${itemLabel} completed!`
-                : `${itemLabel} ተጠናቋል!`);
-        }
+        showToast(currentLang === 'en'
+            ? `${itemLabel} completed!`
+            : `${itemLabel} ተጠናቋል!`);
     }
 
     function updateProgressUI() {
@@ -1102,11 +1061,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
             renderUserProgressContainer();
             showToast('ወጥተዋል! (Logged out successfully!)');
-
-            // Restart progress timer to disable progress logic if any
-            if (progressTimer) {
-                clearInterval(progressTimer);
-            }
         } catch (error) {
             console.error('Logout failed:', error);
             showToast('መውጣት አልተቻለም (Failed to log out)');
@@ -1169,27 +1123,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         syncSidebarCompletion();
-
-        // Restart the timer since we might have signed in/out
-        restartProgressTimer();
     }
 
-    // Fetch initial chapter duration to start the timer correctly on DOM load
-    async function fetchInitialLawDuration(lawId) {
-        try {
-            const response = await fetch(`/api/books/${bookSlug}/chapters/${lawId}?lang=${currentLang}`);
-            if (response.ok) {
-                const data = await response.json();
-                currentAudioDuration = data.audio_duration;
-                timeSpentOnLaw = 0;
-                restartProgressTimer();
-            }
-        } catch (error) {
-            console.error('Error loading initial chapter duration details:', error);
-        }
-    }
-
-    fetchInitialLawDuration(currentLawId);
     updateReadProgress();
 
     // --- Toast Controller ---

@@ -1,4 +1,3 @@
-import hashlib
 import math
 import os
 from flask import Blueprint, render_template, current_app, request, jsonify, send_file, session, redirect, url_for, abort
@@ -366,26 +365,6 @@ def _chapter_json_payload(slug: str, chapter_id: int, lang: str):
         likes_count = 0
         has_liked = False
 
-    # Audio duration estimation for audio-enabled books (48 Laws of Power)
-    body_text = (chapter.get('body') or '').strip()
-    audio_duration = 0
-    if book.get('has_audio') and body_text:
-        text_hash = hashlib.sha256(body_text.encode('utf-8')).hexdigest()
-        cache_dir = current_app.config['AUDIO_CACHE_DIR_EN'] if chapter['language'] == 'en' else current_app.config['AUDIO_CACHE_DIR']
-        cache_file_path = os.path.join(cache_dir, f"{text_hash}.mp3")
-        if os.path.exists(cache_file_path):
-            try:
-                file_size = os.path.getsize(cache_file_path)
-                bytes_per_sec = 8000.0 if chapter['language'] == 'en' else 6000.0
-                audio_duration = file_size / bytes_per_sec
-            except OSError:
-                pass
-        if not audio_duration:
-            words_count = len(body_text.split())
-            audio_duration = max(10, words_count / 2.0)
-    else:
-        audio_duration = max(10, chapter.get('reading_seconds', 30))
-
     return jsonify({
         'id': chapter['id'],
         'book_slug': slug,
@@ -399,8 +378,7 @@ def _chapter_json_payload(slug: str, chapter_id: int, lang: str):
         'available_languages': book.get('languages', []),
         'likes': likes_count,
         'liked': has_liked,
-        'reading_seconds': chapter.get('reading_seconds', 0),
-        'audio_duration': audio_duration
+        'reading_seconds': chapter.get('reading_seconds', 0)
     })
 
 

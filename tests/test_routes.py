@@ -103,12 +103,12 @@ def test_like_section_api(client):
     assert anon_data['likes'] == 1
     assert anon_data['liked'] is False
 
-def test_audio_duration_calculation(client):
+def test_chapter_api_omits_timer_duration_and_keeps_reading_seconds(client):
     response = client.get('/api/sections/1')
     assert response.status_code == 200
     data = json.loads(response.data)
-    assert 'audio_duration' in data
-    assert data['audio_duration'] > 0
+    assert 'audio_duration' not in data
+    assert data['reading_seconds'] > 0
 
 def test_user_registration_and_login_flow(client):
     # Register a new user
