@@ -234,3 +234,21 @@ def test_home_page_when_db_offline(client):
         assert progress_response.status_code == 503
 
 
+def test_website_icons_and_manifest(client):
+    ico = client.get('/favicon.ico')
+    assert ico.status_code == 200
+    assert 'max-age=31536000' in ico.headers.get('Cache-Control', '')
+    ico.close()
+
+    svg = client.get('/static/icons/favicon.svg')
+    assert svg.status_code == 200
+    svg.close()
+
+    manifest = client.get('/static/site.webmanifest')
+    assert manifest.status_code == 200
+    data = json.loads(manifest.data)
+    assert data['short_name'] == 'ንባብ · Nebab'
+    assert len(data['icons']) == 2
+
+
+

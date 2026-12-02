@@ -9,6 +9,10 @@
         content="{{ book.title_en }} ({{ book.title_am }}) reader interface in Amharic and English.">
     <meta name="theme-color" content="#F1F2F4" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#13151C" media="(prefers-color-scheme: dark)">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/favicon.svg') }}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32x32.png') }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
+    <link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}">
 
     <!-- Apply saved theme before first paint (prevents a light/dark flash) -->
     <script>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Nebab Reading Platform icon">
+  <rect width="64" height="64" rx="14" fill="#2B3F94"/>
+  <!-- Open book pages -->
+  <path d="M13 18.5C13 17.1 14.1 16 15.5 16H27c2.8 0 5 1.8 5 4.2V47c-1.4-1.6-3.4-2.5-5.8-2.5H15.5c-1.4 0-2.5-1.1-2.5-2.5V18.5Z" fill="#F1F2F4"/>
+  <path d="M51 18.5C51 17.1 49.9 16 48.5 16H37c-2.8 0-5 1.8-5 4.2V47c1.4-1.6 3.4-2.5 5.8-2.5h10.7c1.4 0 2.5-1.1 2.5-2.5V18.5Z" fill="#FFFFFF"/>
+  <!-- Center spine crease -->
+  <line x1="32" y1="20" x2="32" y2="47" stroke="#BFC4CF" stroke-width="1.5"/>
+  <!-- Minimalist editorial text lines -->
+  <line x1="17.5" y1="24" x2="27.5" y2="24" stroke="#2B3F94" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="17.5" y1="30.5" x2="27.5" y2="30.5" stroke="#6F7585" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="17.5" y1="37" x2="25" y2="37" stroke="#6F7585" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="36.5" y1="24" x2="46.5" y2="24" stroke="#2B3F94" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="36.5" y1="30.5" x2="46.5" y2="30.5" stroke="#6F7585" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="36.5" y1="37" x2="44" y2="37" stroke="#6F7585" stroke-width="2.2" stroke-linecap="round"/>
+  <!-- Gilt bookmark ribbon -->
+  <path d="M38 14h6v13.5l-3-2.4-3 2.4V14Z" fill="#D6AE5C"/>
+</svg>

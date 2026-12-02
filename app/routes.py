@@ -253,6 +253,14 @@ def book_cover(slug):
     return response
 
 
+@bp.route('/favicon.ico')
+def favicon():
+    ico_path = os.path.join(current_app.static_folder, 'favicon.ico')
+    response = send_file(ico_path, mimetype='image/x-icon', max_age=31536000, conditional=True)
+    response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+    return response
+
+
 # --- Unified Reader Page ---
 
 @bp.route('/books/<slug>/read')

@@ -9,6 +9,10 @@
         content="{% block meta_desc %}Read curated books in Amharic and English with audio support and reading progress tracking.{% endblock %}">
     <meta name="theme-color" content="#F1F2F4" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#13151C" media="(prefers-color-scheme: dark)">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/favicon.svg') }}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32x32.png') }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
+    <link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}">
 
     <script>
         (function () {
@@ -30,7 +34,7 @@
         href="https://fonts.googleapis.com/css2?family=Abyssinica+SIL&family=Cinzel:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Noto+Sans+Ethiopic:wght@400;500;600&family=Noto+Serif+Ethiopic:wght@400;500;600&display=swap"
         rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.0.1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.0.2') }}">
 </head>
 
 <body class="platform-page">
@@ -39,11 +43,7 @@
     <header class="platform-header">
         <div class="platform-header-inner">
             <a href="/" class="platform-brand" aria-label="Home">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
-                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-                </svg>
+                <img src="{{ url_for('static', filename='icons/favicon.svg') }}" alt="" width="24" height="24" class="platform-brand-icon" aria-hidden="true">
                 <span class="platform-brand-name" data-am="ንባብ" data-en="Nebab">ንባብ</span>
             </a>
 
