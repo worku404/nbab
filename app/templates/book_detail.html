@@ -1,0 +1,130 @@
+{% extends "base_platform.html" %}
+
+{% block title %}{{ book.title_am }} | {{ book.title_en }}{% endblock %}
+
+{% block content %}
+<div class="detail-back-row">
+    <a href="/books" class="back-link">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+        <span data-am="ወደ መጻሕፍት ተመለስ" data-en="Back to books">ወደ መጻሕፍት ተመለስ</span>
+    </a>
+</div>
+
+<section class="book-hero">
+    <div class="book-hero-cover">
+        <img src="{{ book.cover_url }}" alt="{{ book.title_en }}" width="260" height="336">
+    </div>
+
+    <div class="book-hero-info">
+        <div class="book-lang-row">
+            {% if 'am' in book.languages and 'en' in book.languages %}
+            <span class="lang-badge-pill" data-am="አማርኛ · English" data-en="Amharic · English">አማርኛ · English</span>
+            {% elif 'am' in book.languages %}
+            <span class="lang-badge-pill" data-am="አማርኛ ብቻ" data-en="Amharic only">አማርኛ ብቻ</span>
+            {% else %}
+            <span class="lang-badge-pill" data-am="English only" data-en="English only">English only</span>
+            {% endif %}
+
+            {% if book.has_audio %}
+            <span class="lang-badge-pill" data-am="ድምፅ አለው" data-en="Audio included">ድምፅ አለው</span>
+            {% endif %}
+        </div>
+
+        <h1 class="detail-title" data-am="{{ book.title_am }}" data-en="{{ book.title_en }}">{{ book.title_am }}</h1>
+        <p class="detail-author" data-am="{{ book.author_am }}" data-en="{{ book.author_en }}">{{ book.author_am }}</p>
+
+        <p class="detail-description" data-am="{{ book.description_am }}" data-en="{{ book.description_en }}">{{ book.description_am }}</p>
+
+        <div class="detail-stats-row">
+            <div class="stat-item">
+                <span class="stat-label" data-am="የንባብ ጊዜ" data-en="Reading time">የንባብ ጊዜ</span>
+                <strong class="stat-value" data-am="{{ book.read_time_am }}" data-en="{{ book.read_time_en or book.read_time_am }}">{{ book.read_time_am }}</strong>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label" data-am="ምዕራፎች" data-en="Chapters">ምዕራፎች</span>
+                <strong class="stat-value">{{ book.total_chapters }}</strong>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label" data-am="ተመዝጋቢዎች" data-en="Enrolled">ተመዝጋቢዎች</span>
+                <strong class="stat-value">{{ book.enrolled_count }}</strong>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label" data-am="ተወዳጅነት" data-en="Likes">ተወዳጅነት</span>
+                <strong class="stat-value" id="detail-likes-stat">{{ book.likes_count }}</strong>
+            </div>
+        </div>
+
+        {% if username and book.enrolled %}
+        <div class="detail-progress-box">
+            <div class="progress-bar-tube" aria-hidden="true">
+                <div class="progress-bar-fill" style="width: {{ book.progress_percent }}%;"></div>
+            </div>
+            <span class="card-progress-label"
+                data-am="{{ book.completed_count }} / {{ book.total_chapters }} ተጠናቋል ({{ book.progress_percent }}%)"
+                data-en="{{ book.completed_count }} / {{ book.total_chapters }} completed ({{ book.progress_percent }}%)">
+                {{ book.completed_count }} / {{ book.total_chapters }} ተጠናቋል ({{ book.progress_percent }}%)
+            </span>
+        </div>
+        {% endif %}
+
+        <div class="detail-actions">
+            {% if username and book.enrolled %}
+            <a href="/books/{{ book.slug }}/read?chapter={{ book.last_chapter_id }}" class="btn-lapis detail-primary-cta"
+                data-am="ንባብ ቀጥል" data-en="Continue">ንባብ ቀጥል</a>
+            {% elif username %}
+            <form action="/books/{{ book.slug }}/enroll" method="POST" class="enroll-form">
+                <button type="submit" class="btn-lapis detail-primary-cta"
+                    data-am="ንባብ ጀምር" data-en="Start Reading">ንባብ ጀምር</button>
+            </form>
+            {% else %}
+            <a href="/books/{{ book.slug }}/read?chapter=1" class="btn-lapis detail-primary-cta"
+                data-am="በነፃ ያንብቡ" data-en="Start Reading">በነፃ ያንብቡ</a>
+            {% if db_available %}
+            <button type="button" class="btn-outline js-open-auth"
+                data-am="እድገትዎን ለማስቀመጥ ይግቡ" data-en="Login to track progress">እድገትዎን ለማስቀመጥ ይግቡ</button>
+            {% endif %}
+            {% endif %}
+
+            <button type="button"
+                class="control-btn control-btn--like {% if book.user_liked %}liked{% endif %}"
+                id="book-like-btn"
+                data-slug="{{ book.slug }}"
+                data-logged-in="{{ 'true' if username else 'false' }}"
+                aria-label="Like book">
+                <span class="btn-icon">
+                    <svg class="heart-svg" viewBox="0 0 24 24" width="18" height="18" fill="none"
+                        stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+                        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+                    </svg>
+                </span>
+                <span class="btn-text" id="book-likes-count">{{ book.likes_count }}</span>
+            </button>
+        </div>
+    </div>
+</section>
+
+<section class="platform-section toc-section">
+    <h2 class="section-heading" data-am="የመጽሐፉ ይዘት" data-en="Table of contents">የመጽሐፉ ይዘት</h2>
+    <ol class="toc-list">
+        {% for ch in chapters %}
+        {% set is_done = ch.id in completed_chapters %}
+        <li>
+            <a href="/books/{{ book.slug }}/read?chapter={{ ch.id }}"
+                class="toc-item {% if is_done %}completed{% endif %} {% if not ch.title and not ch.title_en %}is-soon{% endif %}">
+                <span class="toc-num">{{ ch.id }}</span>
+                <span class="toc-title"
+                    data-am="{{ ch.title or 'በቅርብ ቀን' }}"
+                    data-en="{{ ch.title_en or ch.title or 'Coming soon' }}">
+                    {{ ch.title or ch.title_en or 'በቅርብ ቀን' }}
+                </span>
+                {% if is_done %}
+                <span class="toc-done-dot" aria-label="Completed"></span>
+                {% endif %}
+            </a>
+        </li>
+        {% endfor %}
+    </ol>
+</section>
+{% endblock %}

@@ -1,0 +1,231 @@
+document.addEventListener('DOMContentLoaded', () => {
+    const langBtn = document.getElementById('lang-btn');
+    const langBtnText = document.getElementById('lang-btn-text');
+    const themeToggle = document.getElementById('theme-toggle');
+    const moonIcon = themeToggle ? themeToggle.querySelector('.moon-icon') : null;
+    const sunIcon = themeToggle ? themeToggle.querySelector('.sun-icon') : null;
+    const toast = document.getElementById('toast-notification');
+
+    let currentLang = localStorage.getItem('lang') || document.documentElement.getAttribute('lang') || 'am';
+    if (currentLang !== 'en' && currentLang !== 'am') currentLang = 'am';
+
+    function setCookieLang(lang) {
+        document.cookie = `lang=${lang}; path=/; max-age=31536000; SameSite=Lax`;
+    }
+
+    function applyLanguage(lang) {
+        currentLang = lang;
+        localStorage.setItem('lang', lang);
+        setCookieLang(lang);
+        document.documentElement.setAttribute('lang', lang);
+        if (langBtnText) {
+            langBtnText.textContent = lang === 'en' ? 'ወደ አማርኛ ቀይር' : 'Switch to English';
+        }
+        document.querySelectorAll('[data-am][data-en]').forEach((el) => {
+            const val = el.getAttribute(lang === 'en' ? 'data-en' : 'data-am');
+            if (val !== null && val !== '') {
+                el.textContent = val;
+            }
+        });
+    }
+
+    applyLanguage(currentLang);
+
+    if (langBtn) {
+        langBtn.addEventListener('click', () => {
+            applyLanguage(currentLang === 'en' ? 'am' : 'en');
+        });
+    }
+
+    function setTheme(theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+        localStorage.setItem('theme', theme);
+        if (moonIcon && sunIcon) {
+            moonIcon.style.display = theme === 'dark' ? 'none' : 'block';
+            sunIcon.style.display = theme === 'dark' ? 'block' : 'none';
+        }
+    }
+
+    const storedTheme = localStorage.getItem('theme')
+        || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    setTheme(storedTheme);
+
+    if (themeToggle) {
+        themeToggle.addEventListener('click', () => {
+            const currentTheme = document.documentElement.getAttribute('data-theme');
+            setTheme(currentTheme === 'dark' ? 'light' : 'dark');
+        });
+    }
+
+    // Toast controller
+    let toastTimeout;
+    function showToast(message) {
+        if (!toast) return;
+        clearTimeout(toastTimeout);
+        toast.textContent = message;
+        toast.classList.add('show');
+        toastTimeout = setTimeout(() => toast.classList.remove('show'), 3500);
+    }
+
+    // Auth Modal
+    const authModal = document.getElementById('auth-modal');
+    const loginForm = document.getElementById('login-form');
+    const registerForm = document.getElementById('register-form');
+    const tabLoginBtn = document.getElementById('tab-login-btn');
+    const tabRegisterBtn = document.getElementById('tab-register-btn');
+    const closeModalBtn = document.getElementById('close-modal-btn');
+
+    function switchAuthTab(tab) {
+        if (!tabLoginBtn || !tabRegisterBtn || !loginForm || !registerForm) return;
+        if (tab === 'login') {
+            tabLoginBtn.classList.add('active');
+            tabRegisterBtn.classList.remove('active');
+            loginForm.classList.add('active');
+            registerForm.classList.remove('active');
+            const err = document.getElementById('login-error-msg');
+            if (err) err.style.display = 'none';
+        } else {
+            tabRegisterBtn.classList.add('active');
+            tabLoginBtn.classList.remove('active');
+            registerForm.classList.add('active');
+            loginForm.classList.remove('active');
+            const err = document.getElementById('register-error-msg');
+            if (err) err.style.display = 'none';
+        }
+    }
+
+    function openAuthModal() {
+        if (!authModal) return;
+        authModal.style.display = 'flex';
+        requestAnimationFrame(() => authModal.classList.add('show'));
+        switchAuthTab('login');
+        setTimeout(() => {
+            const input = document.getElementById('login-username');
+            if (input) input.focus();
+        }, 60);
+    }
+
+    function closeAuthModal() {
+        if (!authModal) return;
+        authModal.classList.remove('show');
+        setTimeout(() => {
+            authModal.style.display = 'none';
+        }, 280);
+    }
+
+    const headerLoginBtn = document.getElementById('platform-login-btn');
+    if (headerLoginBtn) headerLoginBtn.addEventListener('click', openAuthModal);
+    document.querySelectorAll('.js-open-auth').forEach((btn) => {
+        btn.addEventListener('click', openAuthModal);
+    });
+
+    if (closeModalBtn) closeModalBtn.addEventListener('click', closeAuthModal);
+    if (tabLoginBtn) tabLoginBtn.addEventListener('click', () => switchAuthTab('login'));
+    if (tabRegisterBtn) tabRegisterBtn.addEventListener('click', () => switchAuthTab('register'));
+
+    if (authModal) {
+        authModal.addEventListener('click', (e) => {
+            if (e.target === authModal) closeAuthModal();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && authModal.classList.contains('show')) closeAuthModal();
+        });
+    }
+
+    async function submitAuth(form, url, errorId) {
+        const usernameField = form.querySelector('input[name="username"]');
+        const passwordField = form.querySelector('input[name="password"]');
+        const errEl = document.getElementById(errorId);
+        const submitBtn = form.querySelector('[type="submit"]');
+
+        if (errEl) errEl.style.display = 'none';
+        if (submitBtn) submitBtn.disabled = true;
+
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    username: usernameField ? usernameField.value : '',
+                    password: passwordField ? passwordField.value : ''
+                })
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data.error || 'Authentication failed.');
+            }
+            window.location.reload();
+        } catch (err) {
+            if (errEl) {
+                errEl.textContent = err.message;
+                errEl.style.display = 'block';
+            }
+        } finally {
+            if (submitBtn) submitBtn.disabled = false;
+        }
+    }
+
+    if (loginForm) {
+        loginForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            submitAuth(loginForm, '/api/auth/login', 'login-error-msg');
+        });
+    }
+
+    if (registerForm) {
+        registerForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            submitAuth(registerForm, '/api/auth/register', 'register-error-msg');
+        });
+    }
+
+    const logoutBtn = document.getElementById('platform-logout-btn');
+    if (logoutBtn) {
+        logoutBtn.addEventListener('click', async () => {
+            try {
+                await fetch('/api/auth/logout', { method: 'POST' });
+                window.location.reload();
+            } catch (e) {
+                showToast(currentLang === 'en' ? 'Logout failed' : 'መውጣት አልተቻለም');
+            }
+        });
+    }
+
+    // Book-level like button on Book Overview page
+    const bookLikeBtn = document.getElementById('book-like-btn');
+    if (bookLikeBtn) {
+        bookLikeBtn.addEventListener('click', async () => {
+            const slug = bookLikeBtn.getAttribute('data-slug');
+            const loggedIn = bookLikeBtn.getAttribute('data-logged-in') === 'true';
+            if (!loggedIn) {
+                showToast(currentLang === 'en'
+                    ? 'Please log in to like this book'
+                    : 'መጽሐፉን ለመውደድ እባክዎ ይግቡ');
+                openAuthModal();
+                return;
+            }
+            try {
+                const res = await fetch(`/api/books/${slug}/like`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                if (res.status === 401) {
+                    openAuthModal();
+                    return;
+                }
+                if (!res.ok) throw new Error('Failed');
+                const data = await res.json();
+                const countEl = document.getElementById('book-likes-count');
+                const statEl = document.getElementById('detail-likes-stat');
+                if (countEl) countEl.textContent = data.likes;
+                if (statEl) statEl.textContent = data.likes;
+                bookLikeBtn.classList.toggle('liked', Boolean(data.liked));
+                showToast(data.liked
+                    ? (currentLang === 'en' ? 'Liked book!' : 'መጽሐፉን ወድደውታል!')
+                    : (currentLang === 'en' ? 'Like removed' : 'ምርጫዎን ሰርዘዋል'));
+            } catch (e) {
+                showToast(currentLang === 'en' ? 'Could not update like' : 'ምርጫ ማዘመን አልተቻለም');
+            }
+        });
+    }
+});

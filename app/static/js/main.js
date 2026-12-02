@@ -1,6 +1,15 @@
 document.addEventListener('DOMContentLoaded', () => {
-    // --- Constants ---
-    const TOTAL_LAWS = 48;
+    // --- DOM Elements & Book Context ---
+    const readerViewport = document.getElementById('reader-viewport');
+    const bookSlug = (readerViewport && readerViewport.dataset.bookSlug) || 'the-48-laws-of-power';
+    const bookFormat = (readerViewport && readerViewport.dataset.bookFormat) || 'sections_json';
+    const hasAudio = readerViewport ? readerViewport.dataset.hasAudio === 'true' : true;
+    const TOTAL_LAWS = parseInt((readerViewport && readerViewport.dataset.totalChapters) || '48', 10);
+    const chapterLabelAm = (readerViewport && readerViewport.dataset.chapterLabelAm) || 'ሕግ';
+    const chapterLabelEn = (readerViewport && readerViewport.dataset.chapterLabelEn) || 'Law';
+    const bookTitleAm = (readerViewport && readerViewport.dataset.bookTitleAm) || '48ቱ የሥልጣን ሕጎች';
+    const bookTitleEn = (readerViewport && readerViewport.dataset.bookTitleEn) || 'The 48 Laws of Power';
+
     const ETHIOPIC_RE = /[\u1200-\u137F]/;
     // A paragraph that ends like a finished sentence (Latin + Ethiopic punctuation)
     const TERMINAL_RE = /[.!?።፧፨፡"”’»)\]:;…]\s*$/;
@@ -9,7 +18,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Short interface strings (toasts keep their original bilingual wording)
     const UI = {
         en: {
-            label: (n) => `Law ${n}`,
+            label: (n) => `${chapterLabelEn} ${n}`,
             listen: 'Listen',
             pause: 'Pause',
             resume: 'Resume',
@@ -18,11 +27,12 @@ document.addEventListener('DOMContentLoaded', () => {
             prev: 'Previous',
             next: 'Next',
             soon: 'Coming soon',
-            lawComplete: (n) => `Law ${n} complete`,
-            closeMenu: 'Close menu'
+            lawComplete: (n) => `${chapterLabelEn} ${n} complete`,
+            closeMenu: 'Close menu',
+            allBooks: 'All books'
         },
         am: {
-            label: (n) => `ሕግ ${n}`,
+            label: (n) => `${chapterLabelAm} ${n}`,
             listen: 'አድምጥ',
             pause: 'ቆም አድርግ',
             resume: 'ቀጥል',
@@ -31,8 +41,9 @@ document.addEventListener('DOMContentLoaded', () => {
             prev: 'ቀዳሚ',
             next: 'ቀጣይ',
             soon: 'በቅርብ ቀን',
-            lawComplete: (n) => `ሕግ ${n} ተጠናቋል`,
-            closeMenu: 'ዝጋ'
+            lawComplete: (n) => `${chapterLabelAm} ${n} ተጠናቋል`,
+            closeMenu: 'ዝጋ',
+            allBooks: 'ሁሉም መጻሕፍት'
         }
     };
 
@@ -66,7 +77,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const audioIconContainer = document.getElementById('audio-icon-container');
     const audioPlayer = document.getElementById('tts-audio-player');
     const toast = document.getElementById('toast-notification');
-    const readerViewport = document.getElementById('reader-viewport');
+    const langFallbackNotice = document.getElementById('lang-fallback-notice');
     const readProgressFill = document.getElementById('read-progress-fill');
 
     const langBtn = document.getElementById('lang-btn');
@@ -226,6 +237,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function toggleLanguage() {
         currentLang = currentLang === 'en' ? 'am' : 'en';
         localStorage.setItem('lang', currentLang);
+        document.cookie = `lang=${currentLang}; path=/; max-age=31536000; SameSite=Lax`;
         updateLanguageUI();
         updateGlobalStaticTexts();
         loadLaw(currentLawId);
@@ -250,20 +262,22 @@ document.addEventListener('DOMContentLoaded', () => {
         const logoText = document.querySelector('.logo-text');
         const sidebarHeaderH2 = document.querySelector('.sidebar-header h2');
         const sidebarHeaderP = document.querySelector('.sidebar-header p');
+        const libraryLink = document.getElementById('sidebar-library-link');
 
         if (currentLang === 'en') {
-            if (logoText) logoText.textContent = 'The 48 Laws of Power';
-            if (sidebarHeaderH2) sidebarHeaderH2.textContent = 'The 48 Laws of Power';
-            if (sidebarHeaderP) sidebarHeaderP.textContent = '48ቱ የሥልጣን ሕጎች';
+            if (logoText) logoText.textContent = bookTitleEn;
+            if (sidebarHeaderH2) sidebarHeaderH2.textContent = bookTitleEn;
+            if (sidebarHeaderP) sidebarHeaderP.textContent = bookTitleAm;
         } else {
-            if (logoText) logoText.textContent = '48ቱ የሥልጣን ሕጎች';
-            if (sidebarHeaderH2) sidebarHeaderH2.textContent = '48ቱ የሥልጣን ሕጎች';
-            if (sidebarHeaderP) sidebarHeaderP.textContent = 'The 48 Laws of Power';
+            if (logoText) logoText.textContent = bookTitleAm;
+            if (sidebarHeaderH2) sidebarHeaderH2.textContent = bookTitleAm;
+            if (sidebarHeaderP) sidebarHeaderP.textContent = bookTitleEn;
         }
 
+        if (libraryLink) libraryLink.textContent = s.allBooks;
         if (shareBtnText) shareBtnText.textContent = s.share;
         if (sidebarClose) sidebarClose.setAttribute('aria-label', s.closeMenu);
-        if (!isPlaying && !audioIsPaused && !isLoadingAudio) {
+        if (audioBtnText && !isPlaying && !audioIsPaused && !isLoadingAudio) {
             audioBtnText.textContent = s.listen;
         }
 
@@ -275,7 +289,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const titleAm = link.getAttribute('data-title-am') || '';
             const titleEn = link.getAttribute('data-title-en') || '';
-            const rawTitle = currentLang === 'en' ? titleEn : titleAm;
+            const rawTitle = currentLang === 'en' ? (titleEn || (bookFormat === 'markdown' ? titleAm : '')) : titleAm;
 
             if (rawTitle) {
                 titleEl.textContent = prettyTitle(rawTitle);
@@ -310,10 +324,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (viewLawBody.classList.contains('coming-soon')) return;
         const rawTitle = viewLawTitle.textContent.trim();
+        viewLawTitle.textContent = prettyTitle(rawTitle);
+
+        if (bookFormat === 'markdown' || viewLawBody.classList.contains('markdown-body')) {
+            return;
+        }
+
         const bodyText = Array.from(viewLawBody.querySelectorAll('p'))
             .map((p) => p.textContent.trim())
             .join('\n\n');
-        viewLawTitle.textContent = prettyTitle(rawTitle);
         renderLawBody(bodyText, rawTitle);
     }
 
@@ -455,8 +474,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function getLawIdFromUrl() {
         const params = new URLSearchParams(window.location.search);
-        const law = params.get('law');
-        return law ? parseInt(law, 10) : null;
+        const chapter = params.get('chapter') || params.get('law');
+        return chapter ? parseInt(chapter, 10) : null;
     }
 
     async function loadLaw(lawId, pushState = true, loadingDot = null) {
@@ -466,7 +485,7 @@ document.addEventListener('DOMContentLoaded', () => {
         audioIsPaused = false;
 
         try {
-            const response = await fetch(`/api/sections/${lawId}?lang=${currentLang}`);
+            const response = await fetch(`/api/books/${bookSlug}/chapters/${lawId}?lang=${currentLang}`);
             if (!response.ok) {
                 throw new Error('Section details failed to load.');
             }
@@ -481,42 +500,51 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // Update page UI
             viewLawLabel.textContent = strings().label(data.id);
+            const activeBookTitle = currentLang === 'en' ? bookTitleEn : bookTitleAm;
 
             if (data.title) {
                 viewLawTitle.textContent = prettyTitle(data.title);
-                if (currentLang === 'en') {
-                    pageTitle.textContent = `${data.label} - ${data.title} | The 48 Laws of Power`;
-                } else {
-                    pageTitle.textContent = `${data.label} - ${data.title} | 48ቱ የሥልጣን ሕጎች`;
-                }
+                pageTitle.textContent = `${data.label} - ${data.title} | ${activeBookTitle}`;
             } else {
                 if (currentLang === 'en') {
                     viewLawTitle.textContent = 'Coming soon';
-                    pageTitle.textContent = `${data.label} - Coming soon | The 48 Laws of Power`;
+                    pageTitle.textContent = `${data.label} - Coming soon | ${activeBookTitle}`;
                 } else {
                     viewLawTitle.textContent = 'በቅርብ ቀን (Coming soon)';
-                    pageTitle.textContent = `${data.label} - በቅርብ ቀን (Coming soon) | 48ቱ የሥልጣን ሕጎች`;
+                    pageTitle.textContent = `${data.label} - በቅርብ ቀን (Coming soon) | ${activeBookTitle}`;
                 }
             }
 
-            if (data.body) {
+            if (langFallbackNotice) {
+                langFallbackNotice.hidden = data.exact_language !== false;
+            }
+
+            if (data.format === 'markdown' && data.body_html) {
+                viewLawBody.innerHTML = data.body_html;
+                viewLawBody.classList.add('markdown-body');
+                viewLawBody.classList.remove('coming-soon');
+            } else if (data.body) {
+                viewLawBody.classList.remove('markdown-body');
                 renderLawBody(data.body, data.title);
                 viewLawBody.classList.remove('coming-soon');
-                audioBtn.removeAttribute('disabled');
-                if (currentLang === 'en') {
-                    audioBtn.setAttribute('title', 'Listen to this law aloud in English');
-                } else {
-                    audioBtn.setAttribute('title', 'Listen to this law aloud in Amharic');
+                if (audioBtn) {
+                    audioBtn.removeAttribute('disabled');
+                    audioBtn.setAttribute('title', currentLang === 'en'
+                        ? 'Listen aloud in English'
+                        : 'Listen aloud in Amharic');
                 }
             } else {
+                viewLawBody.classList.remove('markdown-body');
                 if (currentLang === 'en') {
-                    viewLawBody.textContent = 'This law has not been translated yet. Coming soon!';
+                    viewLawBody.textContent = 'This chapter has not been translated yet. Coming soon!';
                 } else {
-                    viewLawBody.textContent = 'ይህ ክፍል ገና አልተተረጎመም። በቅርቡ ይደርሳል! (This law has not been translated yet. Coming soon!)';
+                    viewLawBody.textContent = 'ይህ ክፍል ገና አልተተረጎመም። በቅርቡ ይደርሳል! (This chapter has not been translated yet. Coming soon!)';
                 }
                 viewLawBody.classList.add('coming-soon');
-                audioBtn.setAttribute('disabled', 'true');
-                audioBtn.setAttribute('title', 'Audio reader unavailable for coming soon sections');
+                if (audioBtn) {
+                    audioBtn.setAttribute('disabled', 'true');
+                    audioBtn.setAttribute('title', 'Audio reader unavailable for coming soon sections');
+                }
             }
 
             // Update active sidebar link
@@ -535,15 +563,15 @@ document.addEventListener('DOMContentLoaded', () => {
             likesCountEl.textContent = data.likes;
             if (data.liked) {
                 likeBtn.classList.add('liked');
-                likeBtn.setAttribute('title', 'You have liked this law');
+                likeBtn.setAttribute('title', 'You have liked this chapter');
             } else {
                 likeBtn.classList.remove('liked');
-                likeBtn.setAttribute('title', 'Like this law');
+                likeBtn.setAttribute('title', 'Like this chapter');
             }
 
             // Push state to browser history
             if (pushState) {
-                const newUrl = `/?law=${data.id}`;
+                const newUrl = `/books/${bookSlug}/read?chapter=${data.id}`;
                 history.pushState({ lawId: data.id }, '', newUrl);
             }
 
@@ -556,8 +584,8 @@ document.addEventListener('DOMContentLoaded', () => {
             restartProgressTimer();
 
         } catch (error) {
-            console.error('Error loading law:', error);
-            showToast('የሕግ ይዘት መጫን አልተቻለም (Failed to load content)');
+            console.error('Error loading chapter:', error);
+            showToast('ይዘት መጫን አልተቻለም (Failed to load content)');
         } finally {
             // Remove spinner from the dot that triggered this load
             if (loadingDot) loadingDot.classList.remove('loading');
@@ -568,14 +596,14 @@ document.addEventListener('DOMContentLoaded', () => {
     likeBtn.addEventListener('click', async () => {
         if (!isLoggedIn) {
             showToast(currentLang === 'en'
-                ? 'Please log in to like this law'
-                : 'ሕጉን ለመውደድ እባክዎ ይግቡ (Please log in to like this law)');
+                ? 'Please log in to like this chapter'
+                : 'ይህንን ክፍል ለመውደድ እባክዎ ይግቡ (Please log in to like)');
             openAuthModal();
             return;
         }
 
         try {
-            const response = await fetch(`/api/sections/${currentLawId}/like`, {
+            const response = await fetch(`/api/books/${bookSlug}/chapters/${currentLawId}/like`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
@@ -585,8 +613,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 isLoggedIn = false;
                 renderUserProgressContainer();
                 showToast(currentLang === 'en'
-                    ? 'Please log in to like this law'
-                    : 'ሕጉን ለመውደድ እባክዎ ይግቡ (Please log in to like this law)');
+                    ? 'Please log in to like this chapter'
+                    : 'ይህንን ክፍል ለመውደድ እባክዎ ይግቡ (Please log in to like)');
                 openAuthModal();
                 return;
             }
@@ -599,11 +627,11 @@ document.addEventListener('DOMContentLoaded', () => {
             likesCountEl.textContent = data.likes;
             if (data.liked) {
                 likeBtn.classList.add('liked');
-                likeBtn.setAttribute('title', currentLang === 'en' ? 'You have liked this law' : 'ይህንን ሕግ ወድደውታል (You have liked this law)');
-                showToast(currentLang === 'en' ? 'You liked this law!' : 'ሕጉን ወድደውታል! (You liked this law!)');
+                likeBtn.setAttribute('title', currentLang === 'en' ? 'You have liked this chapter' : 'ይህንን ክፍል ወድደውታል');
+                showToast(currentLang === 'en' ? 'Liked!' : 'ወድደውታል!');
             } else {
                 likeBtn.classList.remove('liked');
-                likeBtn.setAttribute('title', currentLang === 'en' ? 'Like this law' : 'ሕጉን ውደዱ (Like this law)');
+                likeBtn.setAttribute('title', currentLang === 'en' ? 'Like this chapter' : 'ውደዱ');
                 showToast(currentLang === 'en' ? 'Like removed' : 'ምርጫዎን ሰርዘዋል (Like removed)');
             }
         } catch (error) {
@@ -613,17 +641,25 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // --- TTS Audio Playback (with Resume continuation) ---
-    audioBtn.addEventListener('click', () => {
-        if (isPlaying) {
-            pauseAudio();
-        } else if (audioIsPaused) {
-            resumeAudio();
-        } else if (!isLoadingAudio) {
-            playAudio();
-        }
-    });
+    if (audioBtn && audioPlayer) {
+        audioBtn.addEventListener('click', () => {
+            if (isPlaying) {
+                pauseAudio();
+            } else if (audioIsPaused) {
+                resumeAudio();
+            } else if (!isLoadingAudio) {
+                playAudio();
+            }
+        });
+
+        // Reset buttons when audio finishes playing
+        audioPlayer.addEventListener('ended', () => {
+            stopAudio();
+        });
+    }
 
     async function playAudio() {
+        if (!audioBtn || !audioPlayer) return;
         isLoadingAudio = true;
         audioBtn.classList.add('playing');
         audioBtn.setAttribute('aria-busy', 'true');
@@ -654,6 +690,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function pauseAudio() {
+        if (!audioBtn || !audioPlayer) return;
         audioPlayer.pause();
         isPlaying = false;
         audioIsPaused = true;
@@ -665,6 +702,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function resumeAudio() {
+        if (!audioBtn || !audioPlayer) return;
         isPlaying = true;
         audioIsPaused = false;
 
@@ -682,6 +720,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function stopAudio() {
+        if (!audioBtn || !audioPlayer) return;
         audioPlayer.pause();
         audioPlayer.currentTime = 0;
         isPlaying = false;
@@ -695,19 +734,15 @@ document.addEventListener('DOMContentLoaded', () => {
         audioIconContainer.innerHTML = ICONS.speaker;
     }
 
-    // Reset buttons when audio finishes playing
-    audioPlayer.addEventListener('ended', () => {
-        stopAudio();
-    });
-
     // --- Sharing Link Feature ---
     shareBtn.addEventListener('click', () => {
-        const shareUrl = `${window.location.origin}/?law=${currentLawId}`;
+        const shareUrl = `${window.location.origin}/books/${bookSlug}/read?chapter=${currentLawId}`;
+        const activeBookTitle = currentLang === 'en' ? bookTitleEn : bookTitleAm;
 
         if (navigator.share) {
             navigator.share({
                 title: pageTitle.textContent,
-                text: `48ቱ የሥልጣን ሕጎች - Law ${currentLawId}`,
+                text: `${activeBookTitle} - ${strings().label(currentLawId)}`,
                 url: shareUrl
             }).catch(() => {
                 copyUrlToClipboard(shareUrl);
@@ -798,12 +833,12 @@ document.addEventListener('DOMContentLoaded', () => {
         // Save progress to database if logged in
         if (isLoggedIn) {
             try {
-                const response = await fetch('/api/progress/complete', {
+                const response = await fetch(`/api/books/${bookSlug}/progress/complete`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
                     },
-                    body: JSON.stringify({ law_id: currentLawId })
+                    body: JSON.stringify({ chapter_id: currentLawId, book_slug: bookSlug })
                 });
                 if (!response.ok) {
                     throw new Error('Failed to sync progress.');
@@ -814,14 +849,15 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // Alert user
+        const itemLabel = strings().label(currentLawId);
         if (method === "timer") {
             showToast(currentLang === 'en'
-                ? `Law ${currentLawId} completed by staying!`
-                : `ሕግ ${currentLawId} ተጠናቋል! (Law ${currentLawId} completed by staying!)`);
+                ? `${itemLabel} completed!`
+                : `${itemLabel} ተጠናቋል!`);
         } else {
             showToast(currentLang === 'en'
-                ? `Law ${currentLawId} completed by scrolling!`
-                : `ሕግ ${currentLawId} ተጠናቋል! (Law ${currentLawId} completed by scrolling!)`);
+                ? `${itemLabel} completed!`
+                : `${itemLabel} ተጠናቋል!`);
         }
     }
 
@@ -832,11 +868,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const totalLaws = TOTAL_LAWS;
         const completedCount = completedLaws.size;
-        const percent = Math.min(100, Math.round((completedCount / totalLaws) * 100));
+        const percent = totalLaws > 0 ? Math.min(100, Math.round((completedCount / totalLaws) * 100)) : 0;
 
         fillEl.style.width = `${percent}%`;
         textEl.textContent = currentLang === 'en'
-            ? `${completedCount} of ${totalLaws} laws read (${percent}%)`
+            ? `${completedCount} of ${totalLaws} read (${percent}%)`
             : `${percent}% ተጠናቋል (${completedCount}/${totalLaws})`;
     }
 
@@ -968,10 +1004,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 username = data.username;
 
                 // Load progress list
-                const progressResponse = await fetch('/api/progress');
+                const progressResponse = await fetch(`/api/books/${bookSlug}/progress`);
                 if (progressResponse.ok) {
                     const progressData = await progressResponse.json();
-                    completedLaws = new Set(progressData.completed_laws);
+                    completedLaws = new Set(progressData.completed_chapters || progressData.completed_laws || []);
                 }
 
                 renderUserProgressContainer();
@@ -1033,19 +1069,19 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Refresh likes state for the currently loaded law
+    // Refresh likes state for the currently loaded chapter
     async function refreshCurrentLawLikes() {
         try {
-            const response = await fetch(`/api/sections/${currentLawId}?lang=${currentLang}`);
+            const response = await fetch(`/api/books/${bookSlug}/chapters/${currentLawId}?lang=${currentLang}`);
             if (response.ok) {
                 const data = await response.json();
                 likesCountEl.textContent = data.likes;
                 if (data.liked) {
                     likeBtn.classList.add('liked');
-                    likeBtn.setAttribute('title', currentLang === 'en' ? 'You have liked this law' : 'ይህንን ሕግ ወድደውታል (You have liked this law)');
+                    likeBtn.setAttribute('title', currentLang === 'en' ? 'You have liked this chapter' : 'ይህንን ክፍል ወድደውታል');
                 } else {
                     likeBtn.classList.remove('liked');
-                    likeBtn.setAttribute('title', currentLang === 'en' ? 'Like this law' : 'ሕጉን ውደዱ (Like this law)');
+                    likeBtn.setAttribute('title', currentLang === 'en' ? 'Like this chapter' : 'ውደዱ');
                 }
             }
         } catch (e) {
@@ -1138,10 +1174,10 @@ document.addEventListener('DOMContentLoaded', () => {
         restartProgressTimer();
     }
 
-    // Fetch initial law duration to start the timer correctly on DOM load
+    // Fetch initial chapter duration to start the timer correctly on DOM load
     async function fetchInitialLawDuration(lawId) {
         try {
-            const response = await fetch(`/api/sections/${lawId}?lang=${currentLang}`);
+            const response = await fetch(`/api/books/${bookSlug}/chapters/${lawId}?lang=${currentLang}`);
             if (response.ok) {
                 const data = await response.json();
                 currentAudioDuration = data.audio_duration;
@@ -1149,7 +1185,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 restartProgressTimer();
             }
         } catch (error) {
-            console.error('Error loading initial law duration details:', error);
+            console.error('Error loading initial chapter duration details:', error);
         }
     }
 

@@ -1,0 +1,143 @@
+import json
+import os
+import tempfile
+import pytest
+
+from app.services.books import BookService, BookValidationError, calculate_reading_seconds, format_reading_time
+from app.services.markdown_renderer import render_markdown
+
+
+def test_markdown_renderer_callouts_details_and_strikethrough():
+    source = (
+        "### Heading\n\n"
+        "~~old~~ **new**\n\n"
+        "> [!NOTE]\n"
+        "> Important insight here.\n\n"
+        "<details>\n"
+        "<summary>Check</summary>\n\n"
+        "**Answer:** Yes.\n"
+        "</details>\n"
+    )
+    html = str(render_markdown(source))
+    assert "<h3>Heading</h3>" in html
+    assert "<del>old</del>" in html
+    assert 'class="callout callout-note"' in html
+    assert 'class="callout-title callout-title-note">NOTE</p>' in html
+    assert "<details" in html and "<summary>Check</summary>" in html
+    assert "<strong>Answer:</strong>" in html
+
+
+def test_markdown_renderer_rejects_none_and_strips_script():
+    with pytest.raises(ValueError, match="cannot be None"):
+        render_markdown(None)
+
+    dirty = "Hello <script>alert(1)</script> world"
+    clean = str(render_markdown(dirty))
+    assert "<script>" not in clean
+
+
+def test_calculate_reading_seconds_and_formatting():
+    text_200 = " ".join(["word"] * 200)
+    wc, secs = calculate_reading_seconds(text_200)
+    assert wc == 200
+    assert secs == 60
+    assert format_reading_time(secs, 'en') == "1 min"
+    assert format_reading_time(secs, 'am') == "1 ደቂቃ"
+    assert format_reading_time(3720, 'en') == "1h 2m"
+
+
+def test_book_service_fails_loudly_on_missing_dir_or_bad_manifest():
+    with pytest.raises(BookValidationError):
+        BookService("")
+
+    svc = BookService("Z:/nonexistent_books_dir_12345")
+    with pytest.raises(FileNotFoundError):
+        svc.get_all_books()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        bad_book = os.path.join(tmp, "bad-book")
+        os.makedirs(bad_book)
+        with open(os.path.join(bad_book, "book.json"), "w", encoding="utf-8") as f:
+            json.dump({"slug": "bad-book"}, f)  # missing required fields
+        bad_svc = BookService(tmp)
+        with pytest.raises(BookValidationError, match="Missing required field"):
+            bad_svc.get_all_books()
+
+
+def test_books_catalog_pagination_and_details(client):
+    resp = client.get('/books')
+    assert resp.status_code == 200
+    html = resp.data.decode('utf-8')
+    assert '48ቱ የሥልጣን ሕጎች' in html
+    assert 'ሰዎችን የመያዝና የማሳመን ጥበብ' in html
+    assert '/static/covers/how-to-win-friends-and-influence-people.webp' in html
+
+    detail = client.get('/books/how-to-win-friends-and-influence-people')
+    assert detail.status_code == 200
+    d_html = detail.data.decode('utf-8')
+    assert 'ዴል ካርኔጊ' in d_html
+    assert 'Start Reading' in d_html
+
+    missing = client.get('/books/does-not-exist')
+    assert missing.status_code == 404
+
+
+def test_enrollment_continue_recent_and_book_likes_flow(client):
+    # Unauthenticated book like fails with 401
+    unauth_like = client.post('/api/books/how-to-win-friends-and-influence-people/like')
+    assert unauth_like.status_code == 401
+
+    # Register user
+    reg = client.post('/api/auth/register', json={'username': 'reader1', 'password': 'secret'})
+    assert reg.status_code == 200
+
+    # Before enrolling: detail page offers Start Reading
+    before = client.get('/books/how-to-win-friends-and-influence-people').data.decode('utf-8')
+    assert 'ንባብ ጀምር' in before
+
+    # Enroll via POST -> redirects to reader
+    enr = client.post('/books/how-to-win-friends-and-influence-people/enroll')
+    assert enr.status_code == 302
+    assert '/books/how-to-win-friends-and-influence-people/read' in enr.headers['Location']
+
+    # After enrolling: detail page offers Continue (ንባብ ቀጥል) and enrolled count = 1
+    after = client.get('/books/how-to-win-friends-and-influence-people').data.decode('utf-8')
+    assert 'ንባብ ቀጥል' in after
+
+    # Toggle book-level like
+    like_on = client.post('/api/books/how-to-win-friends-and-influence-people/like')
+    assert like_on.status_code == 200
+    assert json.loads(like_on.data) == {'likes': 1, 'liked': True}
+
+    like_off = client.post('/api/books/how-to-win-friends-and-influence-people/like')
+    assert like_off.status_code == 200
+    assert json.loads(like_off.data) == {'likes': 0, 'liked': False}
+
+    # Complete chapter 1 and check Home page shows it in recent books with progress
+    comp = client.post(
+        '/api/books/how-to-win-friends-and-influence-people/progress/complete',
+        json={'chapter_id': 1}
+    )
+    assert comp.status_code == 200
+    assert 1 in json.loads(comp.data)['completed_chapters']
+
+    home_html = client.get('/').data.decode('utf-8')
+    assert 'Continue reading' in home_html
+    assert '1/10 (10%)' in home_html
+
+
+def test_markdown_book_reader_and_explicit_language_notice(client):
+    resp = client.get('/books/how-to-win-friends-and-influence-people/read?chapter=1')
+    assert resp.status_code == 200
+    html = resp.data.decode('utf-8')
+    assert 'callout callout-note' in html
+    assert '<details' in html
+    assert 'reader-home-btn' in html
+    assert 'tts-audio-player' not in html
+
+    # Requesting English on an Amharic-only book displays explicit fallback notice
+    api_en = client.get('/api/books/how-to-win-friends-and-influence-people/chapters/1?lang=en')
+    assert api_en.status_code == 200
+    data = json.loads(api_en.data)
+    assert data['exact_language'] is False
+    assert data['language'] == 'am'

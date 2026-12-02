@@ -4,36 +4,42 @@ import json
 def test_home_page_renders_with_visitor_cookie(client):
     response = client.get('/')
     assert response.status_code == 200
-    # Checks if cookie header was sent
     cookie_header = response.headers.get('Set-Cookie')
     assert cookie_header is not None
     assert 'visitor_id=' in cookie_header
-    
-    # Verify default Law 1 is rendered
-    html = response.data.decode('utf-8')
-    assert 'Law 1' in html
-    assert 'የሙከራ ርዕስ 1' in html
 
-def test_deep_linking_law_parameter(client):
-    # Retrieve law=2 deep link
-    response = client.get('/?law=2')
+    html = response.data.decode('utf-8')
+    assert '48ቱ የሥልጣን ሕጎች' in html
+    assert 'Log in to track progress' in html
+
+def test_reader_page_renders_default_law(client):
+    response = client.get('/books/the-48-laws-of-power/read')
     assert response.status_code == 200
     html = response.data.decode('utf-8')
-    assert 'Law 2' in html
+    assert 'Law 1' in html or 'ሕግ 1' in html
+    assert 'የሙከራ ርዕስ 1' in html
+    assert 'reader-home-btn' in html
+
+def test_deep_linking_law_parameter(client):
+    # Legacy /?law=2 deep link redirects cleanly to the unified reader
+    response = client.get('/?law=2', follow_redirects=True)
+    assert response.status_code == 200
+    html = response.data.decode('utf-8')
+    assert 'Law 2' in html or 'ሕግ 2' in html
     assert 'የሙከራ ርዕስ 2' in html
 
 def test_invalid_law_parameter_fallbacks(client):
-    # Invalid string parameter defaults to Law 1
-    response = client.get('/?law=invalid')
+    # Invalid string parameter defaults to chapter 1 in reader
+    response = client.get('/books/the-48-laws-of-power/read?law=invalid')
     assert response.status_code == 200
     html = response.data.decode('utf-8')
-    assert 'Law 1' in html
+    assert 'Law 1' in html or 'ሕግ 1' in html
 
-    # Out of bounds parameter defaults to Law 1
-    response = client.get('/?law=100')
+    # Out of bounds parameter defaults to chapter 1
+    response = client.get('/books/the-48-laws-of-power/read?law=100')
     assert response.status_code == 200
     html = response.data.decode('utf-8')
-    assert 'Law 1' in html
+    assert 'Law 1' in html or 'ሕግ 1' in html
 
 def test_get_section_json_api(client):
     response = client.get('/api/sections/1')
