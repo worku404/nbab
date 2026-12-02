@@ -123,7 +123,42 @@ def test_enrollment_continue_recent_and_book_likes_flow(client):
 
     home_html = client.get('/').data.decode('utf-8')
     assert 'Continue reading' in home_html
-    assert '1/10 (10%)' in home_html
+    assert '1/30 (3%)' in home_html
+
+
+def test_auto_discovers_new_numbered_markdown_chapters_and_rejects_duplicates():
+    with tempfile.TemporaryDirectory() as tmp:
+        bdir = os.path.join(tmp, "sample-book")
+        am_dir = os.path.join(bdir, "am")
+        os.makedirs(am_dir)
+        with open(os.path.join(bdir, "book.json"), "w", encoding="utf-8") as f:
+            json.dump({
+                "slug": "sample-book",
+                "title_en": "Sample Book",
+                "title_am": "ናሙና",
+                "format": "markdown",
+                "languages": ["am"],
+                "chapters_am": []
+            }, f)
+        with open(os.path.join(am_dir, "01-First.md"), "w", encoding="utf-8") as f:
+            f.write("### Intro Heading\n\n" + " ".join(["word"] * 200))
+        with open(os.path.join(am_dir, "02-Second.md"), "w", encoding="utf-8") as f:
+            f.write("Body without heading")
+
+        svc = BookService(tmp)
+        book = svc.get_book("sample-book")
+        assert book is not None
+        assert len(book["chapters_am"]) == 2
+        assert book["chapters_am"][0]["title"] == "Intro Heading"
+        assert book["chapters_am"][1]["title"] == "Second"
+        assert book["stats"]["am"]["chapter_count"] == 2
+
+        # Duplicate chapter number must fail loudly
+        with open(os.path.join(am_dir, "02-Duplicate.md"), "w", encoding="utf-8") as f:
+            f.write("Duplicate")
+        dup_svc = BookService(tmp)
+        with pytest.raises(BookValidationError, match="Duplicate chapter number"):
+            dup_svc.get_all_books()
 
 
 def test_markdown_book_reader_and_explicit_language_notice(client):

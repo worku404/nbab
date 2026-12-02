@@ -80,12 +80,100 @@ class BookService:
 
             self._validate_manifest(manifest, manifest_path)
             manifest['_folder_path'] = folder_path
+            if manifest["format"] == "markdown":
+                self._sync_markdown_chapters(manifest, folder_path)
             slug = manifest['slug']
             if slug in books:
                 raise BookValidationError(f"Duplicate book slug '{slug}' in {manifest_path}")
             books[slug] = manifest
 
         self._books_by_slug = books
+
+    @staticmethod
+    def _extract_markdown_title(content: str, fallback_title: str) -> str:
+        m = re.search(r'^#{1,3}\s+(.+)$', content, re.MULTILINE)
+        if m:
+            heading = m.group(1).strip()
+            if heading:
+                return heading
+        return fallback_title
+
+    @classmethod
+    def _sync_markdown_chapters(cls, manifest: dict[str, Any], folder_path: str) -> None:
+        """
+        Synchronizes ordered numbered markdown chapters (e.g. 01-Title.md) from am/ and en/
+        subfolders while reusing precomputed stats from book.json when files match.
+        """
+        stats = manifest.setdefault('stats', {})
+        detected_langs: list[str] = []
+
+        for lang in ('am', 'en'):
+            lang_dir = os.path.join(folder_path, lang)
+            key = f'chapters_{lang}'
+            if not os.path.isdir(lang_dir):
+                continue
+
+            md_files = sorted(f for f in os.listdir(lang_dir) if f.lower().endswith('.md'))
+            if not md_files:
+                continue
+
+            detected_langs.append(lang)
+            cached_by_file = {
+                c['file']: c for c in manifest.get(key, []) if 'file' in c
+            }
+
+            synced: list[dict[str, Any]] = []
+            seen_ids: set[int] = set()
+            total_wc = 0
+            total_secs = 0
+
+            for fname in md_files:
+                rel_path = f"{lang}/{fname}"
+                stem = os.path.splitext(fname)[0]
+                m_prefix = re.match(r'^(\d+)[-_.\s]+(.+)$', stem)
+                if not m_prefix:
+                    raise BookValidationError(
+                        f"Markdown chapter '{rel_path}' in {manifest['slug']} must start with a chapter number (e.g. '01-...md')."
+                    )
+                chap_id = int(m_prefix.group(1))
+                if chap_id in seen_ids:
+                    raise BookValidationError(
+                        f"Duplicate chapter number {chap_id} in {manifest['slug']}/{lang}/."
+                    )
+                seen_ids.add(chap_id)
+
+                cached = cached_by_file.get(rel_path)
+                if cached and cached.get('id') == chap_id and 'seconds' in cached and 'word_count' in cached:
+                    entry = cached
+                else:
+                    full_path = os.path.join(lang_dir, fname)
+                    with open(full_path, 'r', encoding='utf-8') as fp:
+                        content = fp.read()
+                    wc, secs = calculate_reading_seconds(content)
+                    title = cls._extract_markdown_title(content, m_prefix.group(2).strip())
+                    entry = {
+                        'id': chap_id,
+                        'file': rel_path,
+                        'title': title,
+                        'word_count': wc,
+                        'seconds': secs,
+                    }
+
+                synced.append(entry)
+                total_wc += int(entry['word_count'])
+                total_secs += int(entry['seconds'])
+
+            synced.sort(key=lambda c: c['id'])
+            manifest[key] = synced
+            stats[lang] = {
+                'chapter_count': len(synced),
+                'total_chapters': len(synced),
+                'word_count': total_wc,
+                'total_seconds': total_secs,
+            }
+
+        if detected_langs:
+            manifest['languages'] = detected_langs
 
     @staticmethod
     def _validate_manifest(manifest: dict[str, Any], path: str) -> None:
