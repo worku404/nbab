@@ -1,0 +1,519 @@
+{
+  "slug": "the-48-laws-of-power",
+  "title_en": "The 48 Laws of Power",
+  "title_am": "48ቱ የሥልጣን ሕጎች",
+  "author_en": "Robert Greene",
+  "author_am": "ሮበርት ግሪን",
+  "description_en": "Amoral, cunning, ruthless, and instructive, this distills three thousand years of the history of power into 48 essential laws.",
+  "description_am": "የሦስት ሺህ ዓመታት የሥልጣን ታሪክን በ48 ወሳኝ ሕጎች አጠቃሎ የያዘው የሮበርት ግሪን ዝነኛ መጽሐፍ በአማርኛና በእንግሊዝኛ።",
+  "cover_static": "/static/covers/the-48-laws-of-power.webp",
+  "cover_file": "cover-page.jpg",
+  "format": "sections_json",
+  "data_path_am": "data/sections.json",
+  "data_path_en": "data/sections_en.json",
+  "has_audio": true,
+  "languages": [
+    "am",
+    "en"
+  ],
+  "chapter_label_en": "Law",
+  "chapter_label_am": "ሕግ",
+  "stats": {
+    "am": {
+      "chapter_count": 40,
+      "total_chapters": 48,
+      "word_count": 37031,
+      "total_seconds": 11093
+    },
+    "en": {
+      "chapter_count": 48,
+      "total_chapters": 48,
+      "word_count": 218749,
+      "total_seconds": 65602
+    }
+  },
+  "chapters_am": [
+    {
+      "id": 1,
+      "word_count": 947,
+      "seconds": 284
+    },
+    {
+      "id": 2,
+      "word_count": 1040,
+      "seconds": 312
+    },
+    {
+      "id": 3,
+      "word_count": 1188,
+      "seconds": 356
+    },
+    {
+      "id": 4,
+      "word_count": 1035,
+      "seconds": 310
+    },
+    {
+      "id": 5,
+      "word_count": 909,
+      "seconds": 272
+    },
+    {
+      "id": 6,
+      "word_count": 965,
+      "seconds": 289
+    },
+    {
+      "id": 7,
+      "word_count": 1367,
+      "seconds": 410
+    },
+    {
+      "id": 8,
+      "word_count": 1010,
+      "seconds": 303
+    },
+    {
+      "id": 9,
+      "word_count": 838,
+      "seconds": 251
+    },
+    {
+      "id": 10,
+      "word_count": 1060,
+      "seconds": 318
+    },
+    {
+      "id": 11,
+      "word_count": 1004,
+      "seconds": 301
+    },
+    {
+      "id": 12,
+      "word_count": 556,
+      "seconds": 166
+    },
+    {
+      "id": 13,
+      "word_count": 1141,
+      "seconds": 342
+    },
+    {
+      "id": 14,
+      "word_count": 845,
+      "seconds": 253
+    },
+    {
+      "id": 15,
+      "word_count": 1124,
+      "seconds": 337
+    },
+    {
+      "id": 16,
+      "word_count": 882,
+      "seconds": 264
+    },
+    {
+      "id": 17,
+      "word_count": 1034,
+      "seconds": 310
+    },
+    {
+      "id": 18,
+      "word_count": 561,
+      "seconds": 168
+    },
+    {
+      "id": 19,
+      "word_count": 1634,
+      "seconds": 490
+    },
+    {
+      "id": 20,
+      "word_count": 762,
+      "seconds": 228
+    },
+    {
+      "id": 21,
+      "word_count": 479,
+      "seconds": 143
+    },
+    {
+      "id": 22,
+      "word_count": 737,
+      "seconds": 221
+    },
+    {
+      "id": 23,
+      "word_count": 688,
+      "seconds": 206
+    },
+    {
+      "id": 24,
+      "word_count": 606,
+      "seconds": 181
+    },
+    {
+      "id": 25,
+      "word_count": 723,
+      "seconds": 216
+    },
+    {
+      "id": 26,
+      "word_count": 1258,
+      "seconds": 377
+    },
+    {
+      "id": 27,
+      "word_count": 1555,
+      "seconds": 466
+    },
+    {
+      "id": 28,
+      "word_count": 1227,
+      "seconds": 368
+    },
+    {
+      "id": 29,
+      "word_count": 825,
+      "seconds": 247
+    },
+    {
+      "id": 30,
+      "word_count": 665,
+      "seconds": 199
+    },
+    {
+      "id": 31,
+      "word_count": 783,
+      "seconds": 234
+    },
+    {
+      "id": 32,
+      "word_count": 1071,
+      "seconds": 321
+    },
+    {
+      "id": 33,
+      "word_count": 631,
+      "seconds": 189
+    },
+    {
+      "id": 34,
+      "word_count": 743,
+      "seconds": 222
+    },
+    {
+      "id": 35,
+      "word_count": 1076,
+      "seconds": 322
+    },
+    {
+      "id": 36,
+      "word_count": 962,
+      "seconds": 288
+    },
+    {
+      "id": 37,
+      "word_count": 674,
+      "seconds": 202
+    },
+    {
+      "id": 38,
+      "word_count": 834,
+      "seconds": 250
+    },
+    {
+      "id": 39,
+      "word_count": 638,
+      "seconds": 191
+    },
+    {
+      "id": 40,
+      "word_count": 954,
+      "seconds": 286
+    },
+    {
+      "id": 41,
+      "word_count": 0,
+      "seconds": 0
+    },
+    {
+      "id": 42,
+      "word_count": 0,
+      "seconds": 0
+    },
+    {
+      "id": 43,
+      "word_count": 0,
+      "seconds": 0
+    },
+    {
+      "id": 44,
+      "word_count": 0,
+      "seconds": 0
+    },
+    {
+      "id": 45,
+      "word_count": 0,
+      "seconds": 0
+    },
+    {
+      "id": 46,
+      "word_count": 0,
+      "seconds": 0
+    },
+    {
+      "id": 47,
+      "word_count": 0,
+      "seconds": 0
+    },
+    {
+      "id": 48,
+      "word_count": 0,
+      "seconds": 0
+    }
+  ],
+  "chapters_en": [
+    {
+      "id": 1,
+      "word_count": 2784,
+      "seconds": 835
+    },
+    {
+      "id": 2,
+      "word_count": 4238,
+      "seconds": 1271
+    },
+    {
+      "id": 3,
+      "word_count": 7506,
+      "seconds": 2251
+    },
+    {
+      "id": 4,
+      "word_count": 2830,
+      "seconds": 849
+    },
+    {
+      "id": 5,
+      "word_count": 3657,
+      "seconds": 1097
+    },
+    {
+      "id": 6,
+      "word_count": 5666,
+      "seconds": 1699
+    },
+    {
+      "id": 7,
+      "word_count": 2774,
+      "seconds": 832
+    },
+    {
+      "id": 8,
+      "word_count": 2759,
+      "seconds": 827
+    },
+    {
+      "id": 9,
+      "word_count": 3659,
+      "seconds": 1097
+    },
+    {
+      "id": 10,
+      "word_count": 3102,
+      "seconds": 930
+    },
+    {
+      "id": 11,
+      "word_count": 3531,
+      "seconds": 1059
+    },
+    {
+      "id": 12,
+      "word_count": 2841,
+      "seconds": 852
+    },
+    {
+      "id": 13,
+      "word_count": 2766,
+      "seconds": 829
+    },
+    {
+      "id": 14,
+      "word_count": 2315,
+      "seconds": 694
+    },
+    {
+      "id": 15,
+      "word_count": 3800,
+      "seconds": 1140
+    },
+    {
+      "id": 16,
+      "word_count": 3535,
+      "seconds": 1060
+    },
+    {
+      "id": 17,
+      "word_count": 2940,
+      "seconds": 882
+    },
+    {
+      "id": 18,
+      "word_count": 3620,
+      "seconds": 1086
+    },
+    {
+      "id": 19,
+      "word_count": 3853,
+      "seconds": 1155
+    },
+    {
+      "id": 20,
+      "word_count": 5726,
+      "seconds": 1717
+    },
+    {
+      "id": 21,
+      "word_count": 3158,
+      "seconds": 947
+    },
+    {
+      "id": 22,
+      "word_count": 3436,
+      "seconds": 1030
+    },
+    {
+      "id": 23,
+      "word_count": 3010,
+      "seconds": 903
+    },
+    {
+      "id": 24,
+      "word_count": 6423,
+      "seconds": 1926
+    },
+    {
+      "id": 25,
+      "word_count": 3911,
+      "seconds": 1173
+    },
+    {
+      "id": 26,
+      "word_count": 8283,
+      "seconds": 2484
+    },
+    {
+      "id": 27,
+      "word_count": 7133,
+      "seconds": 2139
+    },
+    {
+      "id": 28,
+      "word_count": 5094,
+      "seconds": 1528
+    },
+    {
+      "id": 29,
+      "word_count": 4293,
+      "seconds": 1287
+    },
+    {
+      "id": 30,
+      "word_count": 4384,
+      "seconds": 1315
+    },
+    {
+      "id": 31,
+      "word_count": 4320,
+      "seconds": 1296
+    },
+    {
+      "id": 32,
+      "word_count": 3701,
+      "seconds": 1110
+    },
+    {
+      "id": 33,
+      "word_count": 6688,
+      "seconds": 2006
+    },
+    {
+      "id": 34,
+      "word_count": 4456,
+      "seconds": 1336
+    },
+    {
+      "id": 35,
+      "word_count": 5091,
+      "seconds": 1527
+    },
+    {
+      "id": 36,
+      "word_count": 4975,
+      "seconds": 1492
+    },
+    {
+      "id": 37,
+      "word_count": 4059,
+      "seconds": 1217
+    },
+    {
+      "id": 38,
+      "word_count": 4212,
+      "seconds": 1263
+    },
+    {
+      "id": 39,
+      "word_count": 3871,
+      "seconds": 1161
+    },
+    {
+      "id": 40,
+      "word_count": 8979,
+      "seconds": 2693
+    },
+    {
+      "id": 41,
+      "word_count": 6248,
+      "seconds": 1874
+    },
+    {
+      "id": 42,
+      "word_count": 4322,
+      "seconds": 1296
+    },
+    {
+      "id": 43,
+      "word_count": 4590,
+      "seconds": 1377
+    },
+    {
+      "id": 44,
+      "word_count": 8785,
+      "seconds": 2635
+    },
+    {
+      "id": 45,
+      "word_count": 4021,
+      "seconds": 1206
+    },
+    {
+      "id": 46,
+      "word_count": 6455,
+      "seconds": 1936
+    },
+    {
+      "id": 47,
+      "word_count": 4453,
+      "seconds": 1335
+    },
+    {
+      "id": 48,
+      "word_count": 6496,
+      "seconds": 1948
+    }
+  ]
+}

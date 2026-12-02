@@ -1,0 +1,99 @@
+{
+  "slug": "how-to-win-friends-and-influence-people",
+  "title_en": "How To Win Friends and Influence People",
+  "title_am": "ሰዎችን የመያዝና የማሳመን ጥበብ",
+  "author_en": "Dale Carnegie",
+  "author_am": "ዴል ካርኔጊ",
+  "description_en": "Dale Carnegie’s timeless guide to human relations: how to handle people, make friends easily, and win others to your way of thinking.",
+  "description_am": "ሰዎችን ሳይተቹ መረዳትን፣ ተወዳጅ መሆንን እና በሰዎች ዘንድ መልካም ተጽዕኖ መፍጠርን የሚያስተምረው የዴል ካርኔጊ ዝነኛ መጽሐፍ።",
+  "cover_static": "/static/covers/how-to-win-friends-and-influence-people.webp",
+  "cover_file": "cover-page.png",
+  "format": "markdown",
+  "has_audio": false,
+  "languages": [
+    "am"
+  ],
+  "chapter_label_en": "Chapter",
+  "chapter_label_am": "ምዕራፍ",
+  "stats": {
+    "am": {
+      "chapter_count": 10,
+      "total_chapters": 10,
+      "word_count": 9479,
+      "total_seconds": 2839
+    }
+  },
+  "chapters_am": [
+    {
+      "id": 1,
+      "file": "am/01-ሰዎችን የመያዝ መሰረታዊ ዘዴዎች.md",
+      "title": "ሰዎችን የመያዝ መሰረታዊ ዘዴዎች",
+      "word_count": 940,
+      "seconds": 282
+    },
+    {
+      "id": 2,
+      "file": "am/02-ሰዎችን የመያዝ ትልቁ ምስጢር.md",
+      "title": "ሰዎችን የመያዝ ትልቁ ምስጢር",
+      "word_count": 984,
+      "seconds": 295
+    },
+    {
+      "id": 3,
+      "file": "am/03-ሰዎችን ለማሳመን ብቸኛው መንገድ.md",
+      "title": "ሰዎችን ለማሳመን ብቸኛው መንገድ",
+      "word_count": 989,
+      "seconds": 296
+    },
+    {
+      "id": 4,
+      "file": "am/04-ክፍል አንድ፦ በሰዎች ዘንድ ተወዳጅ ለመሆን ቀላሉ መንገድ.md",
+      "title": "ክፍል አንድ፦ በሰዎች ዘንድ ተወዳጅ ለመሆን ቀላሉ መንገድ",
+      "word_count": 1096,
+      "seconds": 328
+    },
+    {
+      "id": 5,
+      "file": "am/05-ጥሩ ተጫዋች ለመሆን ምስጢሩ፦ አድማጭ መሆን.md",
+      "title": "ጥሩ ተጫዋች ለመሆን ምስጢሩ፦ አድማጭ መሆን",
+      "word_count": 651,
+      "seconds": 195
+    },
+    {
+      "id": 6,
+      "file": "am/06-የስም አስማታዊ ኃይል.md",
+      "title": "የስም አስማታዊ ኃይል",
+      "word_count": 825,
+      "seconds": 247
+    },
+    {
+      "id": 7,
+      "file": "am/07-በሌላው ሰው ፍላጎት ዙሪያ አውራ.md",
+      "title": "በሌላው ሰው ፍላጎት ዙሪያ አውራ",
+      "word_count": 895,
+      "seconds": 268
+    },
+    {
+      "id": 8,
+      "file": "am/08-በፖስታ ቤቱ የተገኘው ትምህርት.md",
+      "title": "በፖስታ ቤቱ የተገኘው ትምህርት",
+      "word_count": 905,
+      "seconds": 271
+    },
+    {
+      "id": 9,
+      "file": "am/09-ክርክርን ማሸነፍ የሚቻልበት ብቸኛው መንገድ.md",
+      "title": "ክርክርን ማሸነፍ የሚቻልበት ብቸኛው መንገድ",
+      "word_count": 1251,
+      "seconds": 375
+    },
+    {
+      "id": 10,
+      "file": "am/10-ጠላቶችን ላለማፍራት የሚረዳው ጥበብ.md",
+      "title": "ጠላቶችን ላለማፍራት የሚረዳው ጥበብ",
+      "word_count": 943,
+      "seconds": 282
+    }
+  ],
+  "chapters_en": []
+}
