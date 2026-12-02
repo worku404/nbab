@@ -1535,7 +1535,8 @@ html:has(body.platform-page),
 body.platform-page {
     height: auto;
     min-height: 100%;
-    overflow: auto;
+    overflow-y: auto;
+    overflow-x: clip;
 }
 
 body.platform-page {
@@ -2161,6 +2162,66 @@ li:last-child .toc-item {
 
 .platform-footer-links a:hover {
     color: var(--lapis);
+}
+
+/* Mobile-only header & overflow safeguard (< 640px) */
+@media (max-width: 639px) {
+    .platform-header-inner {
+        padding: 0 0.5rem;
+        gap: 0.25rem;
+        min-width: 0;
+    }
+
+    .platform-brand {
+        padding: 0 0.25rem;
+        min-width: 36px;
+        flex-shrink: 0;
+    }
+
+    .platform-brand-name {
+        display: none;
+    }
+
+    .platform-nav {
+        gap: 0.15rem;
+        min-width: 0;
+    }
+
+    .nav-pill {
+        padding: 0 0.55rem;
+        font-size: 0.84rem;
+        min-height: 38px;
+        white-space: nowrap;
+    }
+
+    .platform-actions {
+        gap: 0.2rem;
+        flex-shrink: 0;
+    }
+
+    .platform-header .lang-header-btn {
+        height: 34px;
+        padding: 2px;
+    }
+
+    .platform-header .lang-opt {
+        min-width: 1.75rem;
+        padding: 0 0.38rem;
+        font-size: 0.74rem;
+    }
+
+    .platform-header .icon-btn {
+        width: 36px;
+        height: 36px;
+    }
+
+    .platform-login-btn,
+    .platform-logout-btn {
+        min-height: 34px;
+        padding: 0 0.6rem;
+        font-size: 0.78rem;
+        white-space: nowrap;
+    }
 }
 
 @media (min-width: 640px) {
