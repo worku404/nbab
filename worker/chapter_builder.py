@@ -94,12 +94,18 @@ class ChapterBuilder:
         slug: str,
         filename_map: dict[str, str],
     ) -> str:
-        """Rewrite local extracted image paths to `/api/books/<slug>/assets/<file>`."""
+        """Rewrite extracted image paths to `/api/books/<slug>/assets/<file>` and drop hallucinated ones."""
+        valid_outputs = set(filename_map.values())
 
         def _replace(match: re.Match[str]) -> str:
             alt = match.group(1)
             raw_name = match.group(2).rsplit("/", 1)[-1]
-            final_name = filename_map.get(raw_name, raw_name)
+            if raw_name in filename_map:
+                final_name = filename_map[raw_name]
+            elif raw_name in valid_outputs:
+                final_name = raw_name
+            else:
+                return ""
             return f"![{alt}](/api/books/{slug}/assets/{final_name})"
 
         return _IMAGE_LINK_RE.sub(_replace, markdown_text)

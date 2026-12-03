@@ -229,7 +229,7 @@ class GeminiFormatter:
             "Rules:\n"
             "1. Fix OCR typos, broken Ethiopic/Amharic encoding, split words, and stray line breaks.\n"
             "2. Remove running page headers/footers and standalone page numbers.\n"
-            "3. Preserve EVERY Markdown image tag like ![...](...) EXACTLY as written — never drop, rename, or invent image paths.\n"
+            "3. Preserve EVERY Markdown image tag like ![...](...) from the chunk EXACTLY as written — never drop, rename, or invent placeholder image paths like image_path.jpg.\n"
             "4. Use `## Title` for top-level chapters or major TOC topics (matching the TOC list when applicable) and `### Subtitle` for subsections.\n"
             "5. Output ONLY the cleaned Markdown, with no commentary or outer code fences.\n\n"
             f"TOC / Topic Hints:\n{toc_hint}\n\n"

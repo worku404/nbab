@@ -260,16 +260,16 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Site-wide background PDF job completion/failure notifications
+    // Site-wide background PDF job completion/failure notifications (one-time, page-aware)
     function initGlobalJobNotifications() {
         if (document.body.dataset.loggedIn !== 'true') return;
         const banner = document.getElementById('job-global-banner');
         if (!banner) return;
 
-        const STORAGE_KEY = 'nebab_seen_jobs_v1';
+        const STORAGE_KEY = 'nebab_dismissed_jobs_v2';
         let pollTimer = null;
 
-        function readSeen() {
+        function readDismissed() {
             try {
                 return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
             } catch (_) {
@@ -277,16 +277,27 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        function markSeen(jobId, status) {
+        function markDismissed(jobId) {
             try {
-                const seen = readSeen();
-                seen[jobId] = status;
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(seen));
+                const dismissed = readDismissed();
+                dismissed[jobId] = true;
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(dismissed));
             } catch (_) { /* ignore storage errors */ }
         }
 
+        function isUserAlreadyViewingJob(job) {
+            const path = window.location.pathname;
+            if (path === '/jobs/' + job.job_id) return true;
+            if (job.book_slug) {
+                const slugPrefix = '/books/' + job.book_slug;
+                if (path === slugPrefix || path.startsWith(slugPrefix + '/')) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         function renderJobBanner(job) {
-            if (window.location.pathname === '/jobs/' + job.job_id) return;
             const isDone = job.status === 'completed';
             const titleText = isDone
                 ? (currentLang === 'en' ? 'Your PDF is ready as a draft' : 'PDF መጽሐፍዎ ተዘጋጅቷል')
@@ -319,7 +330,10 @@ document.addEventListener('DOMContentLoaded', () => {
             link.href = actionHref;
             link.className = 'btn-lapis job-global-cta';
             link.textContent = actionLabel;
-            link.addEventListener('click', () => markSeen(job.job_id, job.status));
+            link.addEventListener('click', () => {
+                markDismissed(job.job_id);
+                banner.remove();
+            });
 
             const closeBtn = document.createElement('button');
             closeBtn.type = 'button';
@@ -327,8 +341,8 @@ document.addEventListener('DOMContentLoaded', () => {
             closeBtn.setAttribute('aria-label', 'Dismiss notification');
             closeBtn.textContent = '×';
             closeBtn.addEventListener('click', () => {
-                markSeen(job.job_id, job.status);
-                banner.classList.add('hidden');
+                markDismissed(job.job_id);
+                banner.remove();
             });
 
             actionsWrap.appendChild(link);
@@ -342,14 +356,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 const resp = await fetch('/api/jobs/notifications');
                 if (!resp.ok) return;
                 const data = await resp.json();
-                const seen = readSeen();
+                const dismissed = readDismissed();
+                const latestJob = (data.jobs || [])[0];
 
-                for (const job of (data.jobs || [])) {
-                    if (job.status === 'completed' || job.status === 'failed') {
-                        if (seen[job.job_id] !== job.status) {
-                            renderJobBanner(job);
-                            break;
-                        }
+                if (latestJob && (latestJob.status === 'completed' || latestJob.status === 'failed')) {
+                    if (isUserAlreadyViewingJob(latestJob)) {
+                        markDismissed(latestJob.job_id);
+                    } else if (!dismissed[latestJob.job_id]) {
+                        renderJobBanner(latestJob);
                     }
                 }
 
