@@ -1,0 +1,57 @@
+name: Process Uploaded PDF
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "PDF job UUID created by /api/uploads/presign"
+        required: true
+        type: string
+
+jobs:
+  process-pdf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            worker/requirements.txt
+
+      - name: Install Tesseract OCR (English + Amharic)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-amh
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r worker/requirements.txt
+
+      - name: Run PDF processing job
+        env:
+          NEON_DB: ${{ secrets.NEON_DB }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          S3_ENDPOINT_URL: ${{ secrets.S3_ENDPOINT_URL }}
+          S3_REGION: ${{ secrets.S3_REGION }}
+          ACCESS_KEY_ID: ${{ secrets.ACCESS_KEY_ID }}
+          SECRET_ACCESS_KEY: ${{ secrets.SECRET_ACCESS_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          API1_KEY: ${{ secrets.API1_KEY }}
+          API2_KEY: ${{ secrets.API2_KEY }}
+          API3_KEY: ${{ secrets.API3_KEY }}
+          API4_KEY: ${{ secrets.API4_KEY }}
+          API5_KEY: ${{ secrets.API5_KEY }}
+          API6_KEY: ${{ secrets.API6_KEY }}
+          API7_KEY: ${{ secrets.API7_KEY }}
+          GEMINI_MODEL: gemini-3.1-flash-lite
+        run: |
+          python -m worker.run_job --job-id "${{ inputs.job_id }}"
