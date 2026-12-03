@@ -132,7 +132,7 @@ def test_github_actions_dispatcher_sends_request_and_handles_http_error():
     )
     dispatcher.dispatch_pdf_job("job-123")
     assert captured["url"] == "https://api.github.com/repos/owner/repo/actions/workflows/process-pdf.yml/dispatches"
-    assert captured["timeout"] == 5
+    assert captured["timeout"] == 15
     assert captured["body"] == {"ref": "main", "inputs": {"job_id": "job-123"}}
 
     def failing_urlopen(req, timeout):
