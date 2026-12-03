@@ -193,11 +193,24 @@ class PdfJobProcessor:
         self._extractor = extractor
         self._formatter = formatter
 
+    def _ensure_not_cancelled(self, job_id: str) -> None:
+        latest = self._job_repo.get_job(job_id)
+        if latest and latest["status"] == JobStatus.FAILED:
+            raise PdfJobError(
+                latest.get("error_message") or "Job was cancelled.",
+                code="JOB_CANCELLED",
+            )
+
     def process_job(self, job_id: str) -> str:
         """Execute the full pipeline for `job_id` and return the created `book_slug`."""
         job = self._job_repo.get_job(job_id)
         if not job:
             raise PdfJobError(f"PDF job '{job_id}' not found.", code="JOB_NOT_FOUND")
+        if job["status"] == JobStatus.FAILED:
+            raise PdfJobError(
+                job.get("error_message") or "Job was cancelled.",
+                code="JOB_CANCELLED",
+            )
 
         try:
             with tempfile.TemporaryDirectory(prefix="nebab_pdf_") as tmp_str:
@@ -268,6 +281,7 @@ class PdfJobProcessor:
                 if not chapters:
                     raise PdfExtractionError("Failed to organize extracted text into chapters.")
 
+                self._ensure_not_cancelled(job_id)
                 self._job_repo.update_job(
                     job_id,
                     status=JobStatus.FORMATTING,

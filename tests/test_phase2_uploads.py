@@ -318,3 +318,34 @@ def test_db_book_cover_and_asset_proxy_enforces_privacy_and_safe_paths(phase2_ap
     assert alice.get("/api/books/alice-draft-book/assets/..%2Fsecret.webp").status_code == 400
     assert alice.get("/api/books/alice-draft-book/assets/sub/fig1.webp").status_code == 400
     assert alice.get("/api/books/alice-draft-book/assets/script.svg").status_code == 400
+
+
+def test_cancel_active_job_unblocks_user_and_enforces_ownership(phase2_app):
+    app, _, _ = phase2_app
+    guest = app.test_client()
+    alice = app.test_client()
+    bob = app.test_client()
+    _login(alice, "alice")
+    _login(bob, "bob")
+
+    job_id = alice.post(
+        "/api/uploads/presign",
+        json={"filename": "stuck.pdf", "file_size_bytes": 1024, "content_type": "application/pdf"},
+    ).get_json()["job_id"]
+
+    assert guest.post(f"/api/jobs/{job_id}/cancel").status_code == 401
+    assert bob.post(f"/api/jobs/{job_id}/cancel").status_code == 404
+
+    cancel_resp = alice.post(f"/api/jobs/{job_id}/cancel")
+    assert cancel_resp.status_code == 200
+    assert cancel_resp.get_json()["status"] == "failed"
+
+    # Cancelling again returns 409
+    assert alice.post(f"/api/jobs/{job_id}/cancel").status_code == 409
+
+    # Alice can immediately start a new upload
+    next_resp = alice.post(
+        "/api/uploads/presign",
+        json={"filename": "next.pdf", "file_size_bytes": 1024, "content_type": "application/pdf"},
+    )
+    assert next_resp.status_code == 200

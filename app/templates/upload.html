@@ -82,10 +82,17 @@
             </strong>
             <p class="upload-alert-sub">{{ active_job.stage_message or active_job.status }}</p>
         </div>
-        <a href="{{ url_for('main.job_status_page', job_id=active_job.job_id) }}" class="btn-outline upload-alert-cta"
-           data-am="ሁኔታውን እይ" data-en="View Status">
-            {{ 'View Status' if ui_lang == 'en' else 'ሁኔታውን እይ' }}
-        </a>
+        <div class="upload-auth-actions">
+            <a href="{{ url_for('main.job_status_page', job_id=active_job.job_id) }}" class="btn-outline upload-alert-cta"
+               data-am="ሁኔታውን እይ" data-en="View Status">
+                {{ 'View Status' if ui_lang == 'en' else 'ሁኔታውን እይ' }}
+            </a>
+            <button type="button" class="btn-outline btn-danger-outline js-cancel-job"
+                    data-job-id="{{ active_job.job_id }}"
+                    data-am="ሂደቱን ሰርዝ" data-en="Cancel">
+                {{ 'Cancel' if ui_lang == 'en' else 'ሂደቱን ሰርዝ' }}
+            </button>
+        </div>
     </div>
     {% endif %}
 

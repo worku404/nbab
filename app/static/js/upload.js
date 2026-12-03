@@ -141,6 +141,26 @@
             }
         });
 
+        document.querySelectorAll('.js-cancel-job').forEach(function (btn) {
+            btn.addEventListener('click', async function () {
+                const jid = btn.dataset.jobId;
+                if (!jid) return;
+                clearError();
+                btn.disabled = true;
+                try {
+                    const resp = await fetch('/api/jobs/' + encodeURIComponent(jid) + '/cancel', {
+                        method: 'POST',
+                    });
+                    const data = await resp.json();
+                    if (!resp.ok) throw new Error(data.error || 'Could not cancel job.');
+                    window.location.reload();
+                } catch (err) {
+                    showError(err.message || 'Could not cancel job.');
+                    btn.disabled = false;
+                }
+            });
+        });
+
         form.addEventListener('submit', async function (evt) {
             evt.preventDefault();
             if (!selectedFile || isBlocked) return;
@@ -207,6 +227,32 @@
         const pendingActions = document.getElementById('job-pending-actions');
         const openBookLink = document.getElementById('job-open-book-link');
         const editBookLink = document.getElementById('job-edit-book-link');
+        const cancelBtn = document.getElementById('job-cancel-btn');
+        let timer = null;
+
+        if (cancelBtn) {
+            cancelBtn.addEventListener('click', async function () {
+                cancelBtn.disabled = true;
+                try {
+                    const resp = await fetch('/api/jobs/' + encodeURIComponent(jobId) + '/cancel', {
+                        method: 'POST',
+                    });
+                    const data = await resp.json();
+                    if (!resp.ok) throw new Error(data.error || 'Could not cancel job.');
+                    if (timer) clearInterval(timer);
+                    pill.textContent = data.status;
+                    pill.className = 'job-status-pill status-' + data.status;
+                    stageEl.textContent = data.stage_message || 'Cancelled by user';
+                    pendingActions.classList.add('hidden');
+                    errorBox.textContent = data.error_message || 'Cancelled by user';
+                    errorBox.classList.remove('hidden');
+                } catch (err) {
+                    errorBox.textContent = err.message || 'Could not cancel job.';
+                    errorBox.classList.remove('hidden');
+                    cancelBtn.disabled = false;
+                }
+            });
+        }
 
         async function pollOnce() {
             try {
@@ -247,7 +293,7 @@
             }
         }
 
-        const timer = setInterval(pollOnce, 4000);
+        timer = setInterval(pollOnce, 4000);
     }
 
     document.addEventListener('DOMContentLoaded', function () {

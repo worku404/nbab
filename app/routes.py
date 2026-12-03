@@ -898,6 +898,35 @@ def get_job_status(job_id):
     }), 200
 
 
+@bp.route('/api/jobs/<job_id>/cancel', methods=['POST'])
+def cancel_job_api(job_id):
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    job = current_app.pdf_job_repository.get_job(job_id)
+    if not job or (job['owner_username'] != username and not is_admin):
+        return jsonify({'error': 'Job not found'}), 404
+
+    if job['status'] not in JobStatus.ACTIVE:
+        return jsonify({'error': f"Job cannot be cancelled from status '{job['status']}'."}), 409
+
+    updated = current_app.pdf_job_repository.update_job(
+        job_id,
+        status=JobStatus.FAILED,
+        stage_message='Cancelled by user',
+        error_message='Cancelled by user',
+    )
+    return jsonify({
+        'job_id': updated['job_id'],
+        'status': updated['status'],
+        'stage_message': updated.get('stage_message'),
+        'error_message': updated.get('error_message'),
+    }), 200
+
+
 # --- Draft Editor & Admin Moderation Routes (Phase 4) ---
 
 @bp.route('/books/<slug>/edit')
