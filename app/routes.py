@@ -1183,6 +1183,18 @@ def delete_book_api(slug):
     if not username:
         return jsonify({'error': 'Unauthorized'}), 401
 
+    book = current_app.book_repository.get_book(slug)
+    if not book:
+        return jsonify({'error': f"Book '{slug}' not found."}), 404
+    if not BookAccessPolicy.can_edit(book, username, is_admin=is_admin):
+        return jsonify({'error': 'You do not have permission to delete this book.'}), 403
+
+    if book.get('cover_key'):
+        try:
+            current_app.storage_service.delete_prefix(f"books/{slug}/")
+        except (StorageConfigurationError, StorageOperationError) as exc:
+            return jsonify({'error': str(exc)}), 503
+
     try:
         current_app.book_repository.delete_book(
             slug,

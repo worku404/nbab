@@ -559,6 +559,15 @@ class DatabaseBookRepository:
             raise BookAccessError("You do not have permission to delete this book.")
 
         try:
+            job_cur = self.db_service.execute(
+                """
+                UPDATE pdf_jobs
+                SET book_slug = NULL, stage_message = 'Book deleted', updated_at = CURRENT_TIMESTAMP
+                WHERE book_slug = ?
+                """,
+                (book_slug,),
+            )
+            job_cur.close()
             cur = self.db_service.execute("DELETE FROM books WHERE slug = ?", (book_slug,))
             cur.close()
             self.db_service.commit()

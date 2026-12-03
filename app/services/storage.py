@@ -103,6 +103,10 @@ class ObjectStorage(ABC):
         """Deletes an object by key."""
 
     @abstractmethod
+    def delete_prefix(self, prefix: str) -> int:
+        """Deletes all objects matching `prefix` and returns the deleted count."""
+
+    @abstractmethod
     def object_exists(self, object_key: str) -> bool:
         """Returns True if the object key exists in storage."""
 
@@ -248,6 +252,24 @@ class B2StorageService(ObjectStorage):
         except Exception as exc:
             raise StorageOperationError(
                 f"Failed to delete '{key}': {exc}"
+            ) from exc
+
+    def delete_prefix(self, prefix: str) -> int:
+        clean_prefix = self._validate_key(prefix)
+        client = self._get_client()
+        deleted = 0
+        try:
+            paginator = client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(Bucket=self.config.bucket, Prefix=clean_prefix):
+                for obj in page.get("Contents", []):
+                    obj_key = obj.get("Key")
+                    if obj_key:
+                        client.delete_object(Bucket=self.config.bucket, Key=obj_key)
+                        deleted += 1
+            return deleted
+        except Exception as exc:
+            raise StorageOperationError(
+                f"Failed to delete objects under '{clean_prefix}': {exc}"
             ) from exc
 
     def object_exists(self, object_key: str) -> bool:
