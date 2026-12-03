@@ -1,0 +1,235 @@
+"""Gemini API client with multi-key rotation for PDF cleaning and structuring."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import os
+import re
+import threading
+from typing import Callable, Mapping, Optional
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+
+DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
+_KEY_ENV_NAMES = (
+    "GEMINI_API_KEY",
+    "API1_KEY",
+    "API2_KEY",
+    "API3_KEY",
+    "API4_KEY",
+    "API5_KEY",
+    "API6_KEY",
+    "API7_KEY",
+)
+
+
+class GeminiError(RuntimeError):
+    """Base error for Gemini formatting failures."""
+
+
+class GeminiConfigError(GeminiError):
+    """Raised when no valid Gemini API keys or model configuration are present."""
+
+
+class GeminiRateLimitError(GeminiError):
+    """Raised when a Gemini API key hits HTTP 429 or transient quota limits."""
+
+
+@dataclass(frozen=True)
+class GeminiConfig:
+    """Validated Gemini API configuration."""
+
+    api_keys: tuple[str, ...]
+    model: str = DEFAULT_GEMINI_MODEL
+    api_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    timeout_seconds: int = 45
+
+    @classmethod
+    def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "GeminiConfig":
+        source = env if env is not None else os.environ
+        keys: list[str] = []
+        for name in _KEY_ENV_NAMES:
+            val = (source.get(name) or "").strip()
+            if val and val not in keys:
+                keys.append(val)
+
+        if not keys:
+            raise GeminiConfigError(
+                "Missing Gemini API key. Set GEMINI_API_KEY (and optional API2_KEY..API7_KEY)."
+            )
+
+        model = (source.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL).strip()
+        if not model:
+            raise GeminiConfigError("GEMINI_MODEL cannot be empty.")
+
+        return cls(api_keys=tuple(keys), model=model)
+
+
+class GeminiKeyPool:
+    """Thread-safe round-robin API key pool."""
+
+    def __init__(self, keys: tuple[str, ...]) -> None:
+        if not keys:
+            raise GeminiConfigError("GeminiKeyPool requires at least one API key.")
+        self._keys = keys
+        self._lock = threading.Lock()
+        self._idx = 0
+
+    def next_key(self) -> str:
+        with self._lock:
+            key = self._keys[self._idx % len(self._keys)]
+            self._idx += 1
+            return key
+
+    @property
+    def size(self) -> int:
+        return len(self._keys)
+
+
+class GeminiFormatter:
+    """Calls Gemini 3.1 Flash Lite to extract metadata/TOC and clean OCR markdown."""
+
+    def __init__(
+        self,
+        config: Optional[GeminiConfig] = None,
+        urlopen_fn: Callable[..., object] = urlopen,
+    ) -> None:
+        self._config = config or GeminiConfig.from_env()
+        self._pool = GeminiKeyPool(self._config.api_keys)
+        self._urlopen = urlopen_fn
+
+    @property
+    def model(self) -> str:
+        return self._config.model
+
+    def generate_text(self, prompt: str, temperature: float = 0.2) -> str:
+        """Send a prompt to Gemini, rotating across configured keys on 429/5xx."""
+        if not prompt or not prompt.strip():
+            raise ValueError("Prompt must not be empty.")
+
+        max_attempts = max(2, self._pool.size * 2)
+        last_error: Optional[Exception] = None
+
+        for _ in range(max_attempts):
+            api_key = self._pool.next_key()
+            try:
+                return self._call_api(api_key, prompt, temperature=temperature)
+            except GeminiRateLimitError as exc:
+                last_error = exc
+                continue
+
+        raise GeminiError(
+            f"All Gemini API keys failed or were rate-limited: {last_error}"
+        ) from last_error
+
+    def _call_api(self, api_key: str, prompt: str, temperature: float) -> str:
+        url = (
+            f"{self._config.api_base_url.rstrip('/')}/models/{self._config.model}"
+            f":generateContent?key={api_key}"
+        )
+        body = json.dumps(
+            {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": temperature},
+            }
+        ).encode("utf-8")
+
+        req = Request(
+            url=url,
+            data=body,
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+
+        try:
+            with self._urlopen(req, timeout=self._config.timeout_seconds) as resp:
+                raw = resp.read().decode("utf-8")
+        except HTTPError as exc:
+            if exc.code in (429, 500, 502, 503, 504):
+                raise GeminiRateLimitError(
+                    f"Gemini API temporary HTTP {exc.code}"
+                ) from exc
+            raise GeminiError(f"Gemini API failed with HTTP {exc.code}") from exc
+        except URLError as exc:
+            raise GeminiRateLimitError(f"Gemini network error: {exc.reason}") from exc
+        except TimeoutError as exc:
+            raise GeminiRateLimitError("Gemini API request timed out.") from exc
+
+        try:
+            data = json.loads(raw)
+            candidates = data["candidates"]
+            parts = candidates[0]["content"]["parts"]
+            text = "".join(part.get("text", "") for part in parts).strip()
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+            raise GeminiError("Unexpected Gemini API response structure.") from exc
+
+        if not text:
+            raise GeminiError("Gemini API returned an empty response.")
+        return text
+
+    def extract_toc_and_metadata(self, front_matter_md: str, pdf_meta: dict) -> dict:
+        """Infer bilingual book metadata and TOC/topic titles from the front matter."""
+        prompt = (
+            "You are preparing an uploaded PDF book for a bilingual Amharic/English reading app.\n"
+            "Analyze the PDF metadata and the front-matter markdown below.\n"
+            "Return ONLY valid JSON (no markdown fences) with these exact keys:\n"
+            "{\n"
+            '  "title_en": "English title (translate or transliterate if Amharic-only)",\n'
+            '  "title_am": "Amharic title (translate or keep original if Amharic)",\n'
+            '  "author_en": "Author name in English or empty string",\n'
+            '  "author_am": "Author name in Amharic or same as author_en",\n'
+            '  "description_en": "2-sentence summary in English",\n'
+            '  "description_am": "2-sentence summary in Amharic",\n'
+            '  "languages": ["am"] or ["en"] or ["am", "en"],\n'
+            '  "chapter_label_en": "Chapter" or "Topic",\n'
+            '  "chapter_label_am": "ምዕራፍ" or "ርዕስ",\n'
+            '  "toc_titles": ["Ordered list of chapter or topic titles if visible in TOC, else []"]\n'
+            "}\n\n"
+            f"PDF Metadata: {json.dumps(pdf_meta, ensure_ascii=False)}\n\n"
+            f"Front Matter:\n{front_matter_md[:14000]}"
+        )
+        raw = self.generate_text(prompt, temperature=0.1)
+        cleaned = _strip_json_fences(raw)
+        try:
+            parsed = json.loads(cleaned)
+        except json.JSONDecodeError as exc:
+            raise GeminiError(f"Gemini returned invalid metadata JSON: {exc}") from exc
+
+        if not isinstance(parsed, dict):
+            raise GeminiError("Gemini metadata response must be a JSON object.")
+        if not parsed.get("title_en") or not parsed.get("title_am"):
+            raise GeminiError("Gemini metadata response missing required titles.")
+        if not isinstance(parsed.get("languages"), list) or not parsed["languages"]:
+            raise GeminiError("Gemini metadata response missing languages list.")
+        return parsed
+
+    def clean_markdown_chunk(
+        self,
+        chunk_md: str,
+        toc_titles: list[str],
+        chunk_index: int,
+    ) -> str:
+        """Fix OCR/encoding artifacts and standardize headings while preserving images."""
+        toc_hint = "\n".join(f"- {t}" for t in toc_titles[:60]) if toc_titles else "(none)"
+        prompt = (
+            "You are cleaning extracted PDF Markdown for a reading platform.\n"
+            "Rules:\n"
+            "1. Fix OCR typos, broken Ethiopic/Amharic encoding, split words, and stray line breaks.\n"
+            "2. Remove running page headers/footers and standalone page numbers.\n"
+            "3. Preserve EVERY Markdown image tag like ![...](...) EXACTLY as written — never drop, rename, or invent image paths.\n"
+            "4. Use `## Title` for top-level chapters or major TOC topics (matching the TOC list when applicable) and `### Subtitle` for subsections.\n"
+            "5. Output ONLY the cleaned Markdown, with no commentary or outer code fences.\n\n"
+            f"TOC / Topic Hints:\n{toc_hint}\n\n"
+            f"Chunk {chunk_index + 1}:\n{chunk_md}"
+        )
+        return self.generate_text(prompt, temperature=0.15)
+
+
+def _strip_json_fences(raw: str) -> str:
+    text = raw.strip()
+    match = re.match(r"^```(?:json)?\s*\n(.*?)\n```$", text, re.DOTALL | re.IGNORECASE)
+    if match:
+        return match.group(1).strip()
+    return text
