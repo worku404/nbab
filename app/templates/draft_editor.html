@@ -1,135 +1,302 @@
-{% extends "base_platform.html" %}
+<!DOCTYPE html>
+<html lang="{{ ui_lang or 'am' }}">
 
-{% block title %}Edit Draft — {{ book.title_en }}{% endblock %}
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Edit — {{ book.title_am }} | {{ book.title_en }}</title>
+    <meta name="theme-color" content="#F1F2F4" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#13151C" media="(prefers-color-scheme: dark)">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/favicon.svg') }}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32x32.png') }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
+    <link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}">
 
-{% block content %}
-<section class="editor-page" data-slug="{{ book.slug }}">
-    <header class="editor-header">
-        <div class="editor-header-main">
-            <p class="upload-eyebrow" data-am="የረቂቅ አርታኢ" data-en="Draft Editor">
-                {{ 'Draft Editor' if ui_lang == 'en' else 'የረቂቅ አርታኢ' }}
-            </p>
-            <h1 class="upload-title">{{ book.title_am if ui_lang == 'am' else book.title_en }}</h1>
-            <div class="editor-status-row">
-                <span class="job-status-pill status-{{ book.status }}" id="book-status-pill">{{ book.status }}</span>
-                <a href="/books/{{ book.slug }}" class="editor-text-link" data-am="መጽሐፉን እይ" data-en="Preview Book">
-                    {{ 'Preview Book' if ui_lang == 'en' else 'መጽሐፉን እይ' }}
-                </a>
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('theme');
+                if (!t) t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                document.documentElement.setAttribute('data-theme', t);
+                var l = localStorage.getItem('lang');
+                if (l === 'am' || l === 'en') document.documentElement.setAttribute('lang', l);
+            } catch (e) { }
+        })();
+    </script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Abyssinica+SIL&family=Cinzel:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Noto+Sans+Ethiopic:wght@400;500;600&family=Noto+Serif+Ethiopic:wght@400;500;600&display=swap"
+        rel="stylesheet">
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.0.9') }}">
+</head>
+
+<body data-logged-in="{{ 'true' if nav_logged_in else 'false' }}">
+    <a class="skip-link" href="#editor-viewport">Skip to editor</a>
+
+    <div class="app-container draft-shell"
+         data-slug="{{ book.slug }}"
+         data-title-en="{{ book.title_en }}"
+         data-title-am="{{ book.title_am }}"
+         data-author-en="{{ book.author_en }}"
+         data-author-am="{{ book.author_am }}"
+         data-desc-en="{{ book.description_en }}"
+         data-desc-am="{{ book.description_am }}">
+
+        <aside class="sidebar" id="sidebar" aria-label="Chapters navigation">
+            <div class="sidebar-header">
+                <div class="sidebar-brand-row">
+                    <a href="/books/{{ book.slug }}" class="sidebar-brand sidebar-brand-link" title="Book overview">
+                        <h2>{{ book.title_en if ui_lang == 'en' else book.title_am }}</h2>
+                        <p>{{ book.title_am if ui_lang == 'en' else book.title_en }}</p>
+                    </a>
+                    <button type="button" class="icon-btn sidebar-close" id="sidebar-close" aria-label="Close menu">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="user-progress-container">
+                    <div class="user-info">
+                        <span class="user-welcome">Welcome, <strong>{{ username }}</strong></span>
+                        <span class="job-status-pill status-{{ book.status }}" id="sidebar-status-pill">{{ book.status }}</span>
+                    </div>
+                </div>
             </div>
-        </div>
-        <div class="editor-header-actions">
-            {% if book.status != 'public' %}
-            <button type="button" class="btn-lapis" id="submit-review-btn"
-                    {% if book.status == 'pending_approval' %}disabled{% endif %}
-                    data-am="ለሕዝብ ግምገማ ላክ" data-en="Submit for Public Review">
-                {{ 'Pending Admin Review' if book.status == 'pending_approval' else ('Submit for Public Review' if ui_lang == 'en' else 'ለሕዝብ ግምገማ ላክ') }}
-            </button>
-            {% endif %}
-            <button type="button" class="btn-outline btn-danger-outline" id="delete-book-btn"
-                    data-am="መጽሐፉን ሰርዝ" data-en="Delete Book">
-                {{ 'Delete Book' if ui_lang == 'en' else 'መጽሐፉን ሰርዝ' }}
-            </button>
-        </div>
-    </header>
 
-    {% if book.status == 'rejected' and book.rejection_reason %}
-    <div class="upload-alert upload-alert-error" role="alert">
-        <div>
-            <strong data-am="ተቀባይነት አላገኘም" data-en="Changes requested">
-                {{ 'Changes requested' if ui_lang == 'en' else 'ተቀባይነት አላገኘም' }}
-            </strong>
-            <p class="upload-alert-sub">{{ book.rejection_reason }}</p>
+            <nav class="sidebar-nav" aria-label="Chapters">
+                <ol class="law-list">
+                    {% for ch in chapters_sidebar %}
+                    <li>
+                        <a href="{{ url_for('main.draft_editor_page', slug=book.slug, chapter=ch.id) }}"
+                           class="sidebar-link {% if selected_chapter and selected_chapter.id == ch.id %}active{% endif %}"
+                           {% if selected_chapter and selected_chapter.id == ch.id %}aria-current="page"{% endif %}>
+                            <span class="law-number">{{ ch.id }}</span>
+                            <span class="law-name">{{ ch.title }}</span>
+                            <span class="law-dot filled" title="Draft chapter"></span>
+                        </a>
+                    </li>
+                    {% endfor %}
+                </ol>
+            </nav>
+
+            <footer class="sidebar-footer">
+                <a href="/books" class="sidebar-back-library" data-am="ሁሉም መጻሕፍት" data-en="All books">All books</a>
+                <div class="sidebar-social">
+                    <a href="https://github.com/worku404" target="_blank" rel="noopener noreferrer" class="icon-btn"
+                        aria-label="GitHub (@worku404)" title="GitHub">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path>
+                        </svg>
+                    </a>
+                    <a href="https://t.me/worku404" target="_blank" rel="noopener noreferrer" class="icon-btn"
+                        aria-label="Telegram (@worku404)" title="Telegram">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="22" y1="2" x2="11" y2="13"></line>
+                            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                        </svg>
+                    </a>
+                </div>
+            </footer>
+        </aside>
+
+        <div class="main-content">
+            <header class="top-bar">
+                <div class="left-bar-controls">
+                    <button type="button" class="icon-btn" id="sidebar-toggle" aria-label="Toggle Sidebar" title="Toggle Sidebar">
+                        <svg class="sidebar-chevron-close" viewBox="0 0 24 24" width="20" height="20" fill="none"
+                            stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="11 17 6 12 11 7"></polyline>
+                            <polyline points="18 17 13 12 18 7"></polyline>
+                        </svg>
+                        <svg class="sidebar-chevron-open" viewBox="0 0 24 24" width="20" height="20" fill="none"
+                            stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="4" y1="7" x2="20" y2="7"></line>
+                            <line x1="4" y1="12" x2="16" y2="12"></line>
+                            <line x1="4" y1="17" x2="12" y2="17"></line>
+                        </svg>
+                    </button>
+                    <a href="/" class="icon-btn home-nav-btn" aria-label="Home" title="Home">
+                        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+                            <polyline points="9 22 9 12 15 12 15 22"></polyline>
+                        </svg>
+                    </a>
+                    <span class="logo-text" data-am="{{ book.title_am }}" data-en="{{ book.title_en }}">{{ book.title_en if ui_lang == 'en' else book.title_am }}</span>
+                </div>
+
+                <div class="right-bar-controls">
+                    <button type="button" class="lang-header-btn" id="lang-btn" aria-label="Switch Language">
+                        <span class="lang-opt" data-lang="am" aria-hidden="true">አማ</span>
+                        <span class="lang-opt" data-lang="en" aria-hidden="true">EN</span>
+                        <span class="visually-hidden" id="lang-btn-text">EN</span>
+                    </button>
+
+                    <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle Reading Mode" title="Toggle Light/Dark Theme">
+                        <svg class="moon-icon" viewBox="0 0 24 24" width="20" height="20" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                        </svg>
+                        <svg class="sun-icon" viewBox="0 0 24 24" width="20" height="20" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
+                            <circle cx="12" cy="12" r="5"></circle>
+                            <line x1="12" y1="1" x2="12" y2="3"></line>
+                            <line x1="12" y1="21" x2="12" y2="23"></line>
+                            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+                            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+                            <line x1="1" y1="12" x2="3" y2="12"></line>
+                            <line x1="21" y1="12" x2="23" y2="12"></line>
+                            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+                            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+                        </svg>
+                    </button>
+                </div>
+            </header>
+
+            <main class="reader-viewport" id="editor-viewport">
+                <div class="draft-editor-wrap">
+                    {% if book.status == 'rejected' and book.rejection_reason %}
+                    <div class="upload-alert upload-alert-error" role="alert">
+                        <div>
+                            <strong data-am="ተቀባይነት አላገኘም" data-en="Changes requested">
+                                {{ 'Changes requested' if ui_lang == 'en' else 'ተቀባይነት አላገኘም' }}
+                            </strong>
+                            <p class="upload-alert-sub">{{ book.rejection_reason }}</p>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <section class="book-hero" aria-label="Editable book metadata">
+                        <div class="book-hero-cover">
+                            {% if cover_url %}
+                            <img src="{{ cover_url }}" alt="{{ book.title_en }}" width="260" height="336">
+                            {% else %}
+                            <div class="draft-cover-placeholder">No Cover</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="book-hero-info">
+                            <div class="book-lang-row">
+                                {% if 'am' in book.languages and 'en' in book.languages %}
+                                <span class="lang-badge-pill" data-am="አማርኛ · English" data-en="Amharic · English">አማርኛ · English</span>
+                                {% elif 'am' in book.languages %}
+                                <span class="lang-badge-pill" data-am="አማርኛ ብቻ" data-en="Amharic only">አማርኛ ብቻ</span>
+                                {% else %}
+                                <span class="lang-badge-pill" data-am="English only" data-en="English only">English only</span>
+                                {% endif %}
+                                <span class="job-status-pill status-{{ book.status }}" id="book-status-pill">{{ book.status }}</span>
+                            </div>
+
+                            <h1 class="detail-title inline-editable"
+                                id="edit-title"
+                                contenteditable="true"
+                                spellcheck="true"
+                                aria-label="Book title">{{ book.title_en if ui_lang == 'en' else book.title_am }}</h1>
+
+                            <p class="detail-author inline-editable"
+                               id="edit-author"
+                               contenteditable="true"
+                               spellcheck="true"
+                               aria-label="Book author"
+                               data-placeholder="Author name">{{ (book.author_en if ui_lang == 'en' else book.author_am) or '' }}</p>
+
+                            <p class="detail-description inline-editable"
+                               id="edit-description"
+                               contenteditable="true"
+                               spellcheck="true"
+                               aria-label="Book description"
+                               data-placeholder="Add a short book description">{{ (book.description_en if ui_lang == 'en' else book.description_am) or '' }}</p>
+
+                            <div class="detail-stats-row">
+                                <div class="stat-item">
+                                    <span class="stat-label" data-am="የንባብ ጊዜ" data-en="Reading time">የንባብ ጊዜ</span>
+                                    <strong class="stat-value" data-am="{{ read_time_am }}" data-en="{{ read_time_en or read_time_am }}">{{ read_time_en if ui_lang == 'en' else read_time_am }}</strong>
+                                </div>
+                                <div class="stat-item">
+                                    <span class="stat-label" data-am="ምዕራፎች" data-en="Chapters">ምዕራፎች</span>
+                                    <strong class="stat-value">{{ total_chapters }}</strong>
+                                </div>
+                                <div class="stat-item">
+                                    <span class="stat-label" data-am="ሁኔታ" data-en="Status">ሁኔታ</span>
+                                    <strong class="stat-value" id="detail-status-stat">{{ book.status }}</strong>
+                                </div>
+                            </div>
+
+                            <div class="detail-actions">
+                                {% if book.status != 'public' %}
+                                <button type="button" class="btn-lapis detail-primary-cta" id="submit-review-btn"
+                                        {% if book.status == 'pending_approval' %}disabled{% endif %}
+                                        data-am="ለሕዝብ ግምገማ ላክ" data-en="Submit for Public Review">
+                                    {{ 'Pending Admin Review' if book.status == 'pending_approval' else ('Submit for Public Review' if ui_lang == 'en' else 'ለሕዝብ ግምገማ ላክ') }}
+                                </button>
+                                {% endif %}
+
+                                <button type="button" class="btn-outline btn-danger-outline" id="delete-book-btn"
+                                        data-am="መጽሐፉን ሰርዝ" data-en="Delete Book">
+                                    {{ 'Delete Book' if ui_lang == 'en' else 'መጽሐፉን ሰርዝ' }}
+                                </button>
+
+                                <button type="button" class="btn-outline js-save-all" id="save-all-btn"
+                                        data-am="አስቀምጥ" data-en="Save">
+                                    {{ 'Save' if ui_lang == 'en' else 'አስቀምጥ' }}
+                                </button>
+                            </div>
+                        </div>
+                    </section>
+
+                    {% if selected_chapter %}
+                    <article class="law-article" id="chapter-editor" data-chapter-id="{{ selected_chapter.id }}">
+                        <header class="law-header">
+                            <span class="law-eyebrow" id="chapter-eyebrow-label">{{ selected_chapter.title }}</span>
+                            <h2 class="law-title inline-editable"
+                                id="edit-chapter-title"
+                                contenteditable="true"
+                                spellcheck="true"
+                                aria-label="Chapter title">{{ selected_chapter.title }}</h2>
+                        </header>
+
+                        <div class="law-body inline-editable-body"
+                             id="edit-chapter-body"
+                             contenteditable="true"
+                             spellcheck="true"
+                             aria-label="Chapter content">{{ selected_chapter.body_html | safe }}</div>
+
+                        {% if chapters_sidebar | length > 1 %}
+                        <div class="draft-chapter-footer">
+                            <button type="button" class="btn-outline btn-danger-outline" id="delete-chapter-btn"
+                                    data-am="ምዕራፉን ሰርዝ" data-en="Delete Chapter">
+                                {{ 'Delete Chapter' if ui_lang == 'en' else 'ምዕራፉን ሰርዝ' }}
+                            </button>
+                        </div>
+                        {% endif %}
+                    </article>
+                    {% else %}
+                    <div class="upload-card">
+                        <p class="upload-card-desc">No chapters remain in this draft.</p>
+                    </div>
+                    {% endif %}
+                </div>
+            </main>
         </div>
     </div>
-    {% endif %}
 
-    <div class="upload-alert upload-alert-info hidden" id="editor-feedback" role="status"></div>
-    <div class="upload-alert upload-alert-error hidden" id="editor-error" role="alert"></div>
+    <button type="button" class="btn-lapis floating-save-btn js-save-all hidden" id="floating-save-btn"
+            data-am="ለውጦችን አስቀምጥ" data-en="Save Changes">
+        {{ 'Save Changes' if ui_lang == 'en' else 'ለውጦችን አስቀምጥ' }}
+    </button>
 
-    <div class="upload-card">
-        <h2 class="upload-card-title" data-am="የመጽሐፍ መረጃ" data-en="Book Metadata">
-            {{ 'Book Metadata' if ui_lang == 'en' else 'የመጽሐፍ መረጃ' }}
-        </h2>
-        <form id="metadata-form" class="editor-form">
-            <div class="editor-grid-2">
-                <label class="editor-field">
-                    <span class="editor-label">Title (English)</span>
-                    <input type="text" name="title_en" value="{{ book.title_en }}" required class="editor-input">
-                </label>
-                <label class="editor-field">
-                    <span class="editor-label">Title (Amharic)</span>
-                    <input type="text" name="title_am" value="{{ book.title_am }}" required class="editor-input">
-                </label>
-                <label class="editor-field">
-                    <span class="editor-label">Author (English)</span>
-                    <input type="text" name="author_en" value="{{ book.author_en }}" class="editor-input">
-                </label>
-                <label class="editor-field">
-                    <span class="editor-label">Author (Amharic)</span>
-                    <input type="text" name="author_am" value="{{ book.author_am }}" class="editor-input">
-                </label>
-            </div>
-            <label class="editor-field">
-                <span class="editor-label">Description (English)</span>
-                <textarea name="description_en" rows="2" class="editor-textarea">{{ book.description_en }}</textarea>
-            </label>
-            <label class="editor-field">
-                <span class="editor-label">Description (Amharic)</span>
-                <textarea name="description_am" rows="2" class="editor-textarea">{{ book.description_am }}</textarea>
-            </label>
-            <div class="editor-form-footer">
-                <button type="submit" class="btn-lapis" id="save-metadata-btn"
-                        data-am="መረጃ አስቀምጥ" data-en="Save Metadata">
-                    {{ 'Save Metadata' if ui_lang == 'en' else 'መረጃ አስቀምጥ' }}
-                </button>
-            </div>
-        </form>
-    </div>
+    <div id="toast-notification" class="toast" role="alert" aria-live="polite"></div>
 
-    <div class="upload-card">
-        <h2 class="upload-card-title" data-am="ምዕራፎች ({{ chapters_sidebar | length }})" data-en="Chapters ({{ chapters_sidebar | length }})">
-            {{ ('Chapters (' ~ (chapters_sidebar | length) ~ ')') if ui_lang == 'en' else ('ምዕራፎች (' ~ (chapters_sidebar | length) ~ ')') }}
-        </h2>
+    <script src="{{ url_for('static', filename='js/platform.js', v='2.0.2') }}"></script>
+    <script src="{{ url_for('static', filename='js/editor.js', v='2.0.3') }}"></script>
+</body>
 
-        {% if chapters_sidebar %}
-        <div class="editor-chapter-pills" role="navigation" aria-label="Chapters">
-            {% for ch in chapters_sidebar %}
-            <a href="{{ url_for('main.draft_editor_page', slug=book.slug, chapter=ch.id) }}"
-               class="editor-chapter-pill {% if selected_chapter and selected_chapter.id == ch.id %}active{% endif %}">
-                {{ ch.id }}. {{ ch.title }}
-            </a>
-            {% endfor %}
-        </div>
-
-        {% if selected_chapter %}
-        <form id="chapter-form" class="editor-form" data-chapter-id="{{ selected_chapter.id }}">
-            <label class="editor-field">
-                <span class="editor-label">Chapter Title</span>
-                <input type="text" name="title" value="{{ selected_chapter.title }}" required class="editor-input">
-            </label>
-            <label class="editor-field">
-                <span class="editor-label">Markdown Content</span>
-                <textarea name="body_markdown" rows="16" required class="editor-textarea editor-markdown-area">{{ selected_chapter.body }}</textarea>
-            </label>
-            <div class="editor-form-footer">
-                <button type="submit" class="btn-lapis" id="save-chapter-btn"
-                        data-am="ምዕራፍ አስቀምጥ" data-en="Save Chapter">
-                    {{ 'Save Chapter' if ui_lang == 'en' else 'ምዕራፍ አስቀምጥ' }}
-                </button>
-                <button type="button" class="btn-outline btn-danger-outline" id="delete-chapter-btn"
-                        data-am="ምዕራፍ ሰርዝ" data-en="Delete Chapter">
-                    {{ 'Delete Chapter' if ui_lang == 'en' else 'ምዕራፍ ሰርዝ' }}
-                </button>
-            </div>
-        </form>
-        {% endif %}
-        {% else %}
-        <p class="upload-card-desc">No chapters remain in this draft.</p>
-        {% endif %}
-    </div>
-</section>
-{% endblock %}
-
-{% block scripts %}
-<script src="{{ url_for('static', filename='js/editor.js') }}?v=2.0.1"></script>
-{% endblock %}
+</html>

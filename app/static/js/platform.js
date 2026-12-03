@@ -59,12 +59,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Toast controller
     let toastTimeout;
-    function showToast(message) {
+    function showToast(message, variant) {
         if (!toast) return;
         clearTimeout(toastTimeout);
         toast.textContent = message;
+        toast.classList.remove('toast-success', 'toast-error');
+        if (variant === 'success') toast.classList.add('toast-success');
+        if (variant === 'error') toast.classList.add('toast-error');
         toast.classList.add('show');
-        toastTimeout = setTimeout(() => toast.classList.remove('show'), 3500);
+        toastTimeout = setTimeout(() => toast.classList.remove('show'), 3800);
     }
 
     // Auth Modal
@@ -114,7 +117,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    window.NebabUI = { setButtonBusy };
+    window.NebabUI = { setButtonBusy, showToast };
 
     function openAuthModal(initialTab) {
         if (!authModal) return;
@@ -256,4 +259,111 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
+
+    // Site-wide background PDF job completion/failure notifications
+    function initGlobalJobNotifications() {
+        if (document.body.dataset.loggedIn !== 'true') return;
+        const banner = document.getElementById('job-global-banner');
+        if (!banner) return;
+
+        const STORAGE_KEY = 'nebab_seen_jobs_v1';
+        let pollTimer = null;
+
+        function readSeen() {
+            try {
+                return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+            } catch (_) {
+                return {};
+            }
+        }
+
+        function markSeen(jobId, status) {
+            try {
+                const seen = readSeen();
+                seen[jobId] = status;
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(seen));
+            } catch (_) { /* ignore storage errors */ }
+        }
+
+        function renderJobBanner(job) {
+            if (window.location.pathname === '/jobs/' + job.job_id) return;
+            const isDone = job.status === 'completed';
+            const titleText = isDone
+                ? (currentLang === 'en' ? 'Your PDF is ready as a draft' : 'PDF መጽሐፍዎ ተዘጋጅቷል')
+                : (currentLang === 'en' ? 'PDF processing failed' : 'የPDF ዝግጅት አልተሳካም');
+            const detailText = isDone
+                ? (job.book_slug || '')
+                : (job.error_message || 'Processing failed');
+            const actionHref = (isDone && job.book_slug)
+                ? ('/books/' + encodeURIComponent(job.book_slug) + '/edit')
+                : ('/jobs/' + encodeURIComponent(job.job_id));
+            const actionLabel = isDone
+                ? (currentLang === 'en' ? 'Edit Draft' : 'ረቂቁን አርትዕ')
+                : (currentLang === 'en' ? 'View Status' : 'ሁኔታውን እይ');
+
+            banner.className = 'job-global-banner ' + (isDone ? 'is-success' : 'is-error');
+            banner.innerHTML = '';
+
+            const textWrap = document.createElement('div');
+            textWrap.className = 'job-global-banner-text';
+            const strong = document.createElement('strong');
+            strong.textContent = titleText;
+            const sub = document.createElement('span');
+            sub.textContent = detailText;
+            textWrap.appendChild(strong);
+            if (detailText) textWrap.appendChild(sub);
+
+            const actionsWrap = document.createElement('div');
+            actionsWrap.className = 'job-global-banner-actions';
+            const link = document.createElement('a');
+            link.href = actionHref;
+            link.className = 'btn-lapis job-global-cta';
+            link.textContent = actionLabel;
+            link.addEventListener('click', () => markSeen(job.job_id, job.status));
+
+            const closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'job-global-close';
+            closeBtn.setAttribute('aria-label', 'Dismiss notification');
+            closeBtn.textContent = '×';
+            closeBtn.addEventListener('click', () => {
+                markSeen(job.job_id, job.status);
+                banner.classList.add('hidden');
+            });
+
+            actionsWrap.appendChild(link);
+            actionsWrap.appendChild(closeBtn);
+            banner.appendChild(textWrap);
+            banner.appendChild(actionsWrap);
+        }
+
+        async function checkJobs() {
+            try {
+                const resp = await fetch('/api/jobs/notifications');
+                if (!resp.ok) return;
+                const data = await resp.json();
+                const seen = readSeen();
+
+                for (const job of (data.jobs || [])) {
+                    if (job.status === 'completed' || job.status === 'failed') {
+                        if (seen[job.job_id] !== job.status) {
+                            renderJobBanner(job);
+                            break;
+                        }
+                    }
+                }
+
+                if (data.has_active && !pollTimer) {
+                    pollTimer = setInterval(checkJobs, 8000);
+                } else if (!data.has_active && pollTimer) {
+                    clearInterval(pollTimer);
+                    pollTimer = null;
+                }
+            } catch (_) { /* ignore transient offline errors */ }
+        }
+
+        checkJobs();
+    }
+
+    initGlobalJobNotifications();
 });

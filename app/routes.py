@@ -42,8 +42,8 @@ def _viewer_context() -> tuple[bool, str | None, bool]:
 
 @bp.app_context_processor
 def inject_viewer_flags():
-    _, _, is_admin = _viewer_context()
-    return {'nav_is_admin': is_admin}
+    _, username, is_admin = _viewer_context()
+    return {'nav_is_admin': is_admin, 'nav_logged_in': bool(username)}
 
 
 def _build_book_card(book: dict, enrolled_counts: dict, book_likes: dict, user_states: dict, user_liked_slugs: set, ui_lang: str) -> dict:
@@ -985,6 +985,32 @@ def retry_job_api(job_id):
     }), 202
 
 
+@bp.route('/api/jobs/notifications')
+def job_notifications_api():
+    db_available, username, _ = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    jobs = current_app.pdf_job_repository.list_user_jobs(username, limit=5)
+    has_active = any(j.get('status') in JobStatus.ACTIVE for j in jobs)
+    return jsonify({
+        'has_active': has_active,
+        'jobs': [
+            {
+                'job_id': j['job_id'],
+                'status': j['status'],
+                'book_slug': j.get('book_slug'),
+                'stage_message': j.get('stage_message'),
+                'error_message': j.get('error_message'),
+                'updated_at': j.get('updated_at'),
+            }
+            for j in jobs
+        ],
+    }), 200
+
+
 # --- Draft Editor & Admin Moderation Routes (Phase 4) ---
 
 @bp.route('/books/<slug>/edit')
@@ -1008,6 +1034,10 @@ def draft_editor_page(slug):
             target_id = int(chapters_sidebar[0]['id'])
         selected_chapter = current_app.book_repository.get_chapter(slug, target_id)
 
+    secs_am = current_app.book_service.get_total_seconds(book, 'am')
+    secs_en = current_app.book_service.get_total_seconds(book, 'en')
+    cover_url = book.get('cover_static') or url_for('main.book_cover', slug=slug)
+
     return render_template(
         'draft_editor.html',
         ui_lang=ui_lang,
@@ -1015,6 +1045,10 @@ def draft_editor_page(slug):
         username=username,
         is_admin=is_admin,
         book=book,
+        cover_url=cover_url,
+        read_time_am=format_reading_time(secs_am, 'am'),
+        read_time_en=format_reading_time(secs_en, 'en'),
+        total_chapters=len(chapters_sidebar),
         chapters_sidebar=chapters_sidebar,
         selected_chapter=selected_chapter,
     )

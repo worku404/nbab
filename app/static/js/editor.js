@@ -1,4 +1,4 @@
-/* Draft Editor & Admin Moderation (Phase 4) */
+/* Inline Draft Editor & Admin Moderation (Phase 4) */
 (function () {
     'use strict';
 
@@ -11,114 +11,241 @@
         }
     }
 
-    function showNotice(el, msg) {
-        if (!el) return;
-        el.textContent = msg;
-        el.classList.remove('hidden');
+    function notify(msg, variant) {
+        if (window.NebabUI && typeof window.NebabUI.showToast === 'function') {
+            window.NebabUI.showToast(msg, variant || 'info');
+        }
     }
 
-    function hideNotice(el) {
-        if (!el) return;
-        el.textContent = '';
-        el.classList.add('hidden');
+    function getUiLang() {
+        return document.documentElement.getAttribute('lang') === 'en' ? 'en' : 'am';
     }
 
-    function initDraftEditor() {
-        const page = document.querySelector('.editor-page[data-slug]');
-        if (!page) return;
-        const slug = page.dataset.slug;
-        const feedbackEl = document.getElementById('editor-feedback');
-        const errorEl = document.getElementById('editor-error');
+    /* Convert editable DOM inside .law-content back to clean Markdown */
+    function serializeInline(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+            return node.nodeValue || '';
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) {
+            return '';
+        }
+        const tag = node.tagName.toLowerCase();
+        if (tag === 'br') return '\n';
+        if (tag === 'img') {
+            const alt = node.getAttribute('alt') || '';
+            const src = node.getAttribute('src') || '';
+            return src ? `![${alt}](${src})` : '';
+        }
+        const inner = Array.from(node.childNodes).map(serializeInline).join('');
+        if (tag === 'strong' || tag === 'b') return inner ? `**${inner}**` : '';
+        if (tag === 'em' || tag === 'i') return inner ? `*${inner}*` : '';
+        if (tag === 'code') return inner ? `\`${inner}\`` : '';
+        if (tag === 'a') {
+            const href = node.getAttribute('href') || '';
+            return href ? `[${inner}](${href})` : inner;
+        }
+        return inner;
+    }
 
-        function resetAlerts() {
-            hideNotice(feedbackEl);
-            hideNotice(errorEl);
+    function domToMarkdown(root) {
+        const blocks = [];
+        Array.from(root.childNodes).forEach((node) => {
+            if (node.nodeType === Node.TEXT_NODE) {
+                const txt = (node.nodeValue || '').trim();
+                if (txt) blocks.push(txt);
+                return;
+            }
+            if (node.nodeType !== Node.ELEMENT_NODE) return;
+            const tag = node.tagName.toLowerCase();
+            if (tag === 'h1' || tag === 'h2') {
+                const t = serializeInline(node).trim();
+                if (t) blocks.push(`## ${t}`);
+            } else if (tag === 'h3') {
+                const t = serializeInline(node).trim();
+                if (t) blocks.push(`### ${t}`);
+            } else if (tag === 'h4') {
+                const t = serializeInline(node).trim();
+                if (t) blocks.push(`#### ${t}`);
+            } else if (tag === 'blockquote') {
+                const lines = serializeInline(node).trim().split('\n').map((l) => `> ${l}`);
+                if (lines.length) blocks.push(lines.join('\n'));
+            } else if (tag === 'pre') {
+                const code = (node.textContent || '').trim();
+                if (code) blocks.push('```\n' + code + '\n```');
+            } else if (tag === 'ul') {
+                const items = Array.from(node.querySelectorAll(':scope > li'))
+                    .map((li) => `- ${serializeInline(li).trim()}`)
+                    .filter((s) => s !== '-');
+                if (items.length) blocks.push(items.join('\n'));
+            } else if (tag === 'ol') {
+                const items = Array.from(node.querySelectorAll(':scope > li'))
+                    .map((li, i) => `${i + 1}. ${serializeInline(li).trim()}`)
+                    .filter(Boolean);
+                if (items.length) blocks.push(items.join('\n'));
+            } else {
+                const t = serializeInline(node).trim();
+                if (t) blocks.push(t);
+            }
+        });
+        return blocks.join('\n\n').trim();
+    }
+
+    function initInlineDraftEditor() {
+        const shell = document.querySelector('.draft-shell[data-slug]');
+        if (!shell) return;
+
+        const slug = shell.dataset.slug;
+        const titleEl = document.getElementById('edit-title');
+        const authorEl = document.getElementById('edit-author');
+        const descEl = document.getElementById('edit-description');
+        const chapterArticle = document.getElementById('chapter-editor');
+        const chapterTitleEl = document.getElementById('edit-chapter-title');
+        const chapterBodyEl = document.getElementById('edit-chapter-body');
+        const eyebrowEl = document.getElementById('chapter-eyebrow-label');
+        const floatingSaveBtn = document.getElementById('floating-save-btn');
+        const saveButtons = Array.from(document.querySelectorAll('.js-save-all'));
+
+        const metaState = {
+            title_en: shell.dataset.titleEn || '',
+            title_am: shell.dataset.titleAm || '',
+            author_en: shell.dataset.authorEn || '',
+            author_am: shell.dataset.authorAm || '',
+            description_en: shell.dataset.descEn || '',
+            description_am: shell.dataset.descAm || '',
+        };
+        let activeLang = getUiLang();
+
+        function captureCurrentLangMetadata() {
+            const suf = activeLang === 'en' ? 'en' : 'am';
+            if (titleEl) metaState['title_' + suf] = titleEl.textContent.trim();
+            if (authorEl) metaState['author_' + suf] = authorEl.textContent.trim();
+            if (descEl) metaState['description_' + suf] = descEl.textContent.trim();
         }
 
-        const metaForm = document.getElementById('metadata-form');
-        if (metaForm) {
-            metaForm.addEventListener('submit', async function (evt) {
-                evt.preventDefault();
-                resetAlerts();
-                const btn = document.getElementById('save-metadata-btn');
-                setBusy(btn, true, 'Saving...');
-                try {
-                    const formData = new FormData(metaForm);
-                    const payload = {};
-                    formData.forEach((v, k) => { payload[k] = v; });
-                    const resp = await fetch('/api/books/' + encodeURIComponent(slug) + '/metadata', {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(payload),
-                    });
-                    const data = await resp.json();
-                    if (!resp.ok) throw new Error(data.error || 'Could not save metadata.');
-                    showNotice(feedbackEl, 'Book metadata saved.');
-                } catch (err) {
-                    showNotice(errorEl, err.message);
-                } finally {
-                    setBusy(btn, false);
-                }
+        function renderMetadataForLang(lang) {
+            const suf = lang === 'en' ? 'en' : 'am';
+            if (titleEl) titleEl.textContent = metaState['title_' + suf] || '';
+            if (authorEl) authorEl.textContent = metaState['author_' + suf] || '';
+            if (descEl) descEl.textContent = metaState['description_' + suf] || '';
+        }
+
+        const langBtn = document.getElementById('lang-btn');
+        if (langBtn) {
+            langBtn.addEventListener('click', function () {
+                captureCurrentLangMetadata();
+                setTimeout(() => {
+                    activeLang = getUiLang();
+                    renderMetadataForLang(activeLang);
+                }, 0);
             });
         }
 
-        const chapterForm = document.getElementById('chapter-form');
-        if (chapterForm) {
-            const chapterId = chapterForm.dataset.chapterId;
-            chapterForm.addEventListener('submit', async function (evt) {
-                evt.preventDefault();
-                resetAlerts();
-                const btn = document.getElementById('save-chapter-btn');
-                setBusy(btn, true, 'Saving...');
-                try {
-                    const payload = {
-                        title: chapterForm.elements.title.value,
-                        body_markdown: chapterForm.elements.body_markdown.value,
-                    };
-                    const resp = await fetch(
+        function markDirty() {
+            if (floatingSaveBtn) floatingSaveBtn.classList.remove('hidden');
+        }
+
+        [titleEl, authorEl, descEl, chapterTitleEl, chapterBodyEl].forEach((el) => {
+            if (!el) return;
+            el.addEventListener('input', markDirty);
+        });
+
+        if (chapterTitleEl && eyebrowEl) {
+            chapterTitleEl.addEventListener('input', () => {
+                eyebrowEl.textContent = chapterTitleEl.textContent.trim();
+            });
+        }
+
+        const sidebarToggle = document.getElementById('sidebar-toggle');
+        const sidebarClose = document.getElementById('sidebar-close');
+        const sidebar = document.getElementById('sidebar');
+        if (sidebarToggle && sidebar) {
+            sidebarToggle.addEventListener('click', () => {
+                if (window.innerWidth <= 900) {
+                    sidebar.classList.toggle('open');
+                } else {
+                    document.body.classList.toggle('sidebar-collapsed');
+                }
+            });
+        }
+        if (sidebarClose && sidebar) {
+            sidebarClose.addEventListener('click', () => {
+                sidebar.classList.remove('open');
+            });
+        }
+
+        async function saveAll() {
+            captureCurrentLangMetadata();
+            if (!metaState.title_en || !metaState.title_am) {
+                notify('Both English and Amharic titles are required.', 'error');
+                return;
+            }
+
+            saveButtons.forEach((b) => setBusy(b, true, 'Saving...'));
+            try {
+                const metaResp = await fetch('/api/books/' + encodeURIComponent(slug) + '/metadata', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(metaState),
+                });
+                const metaData = await metaResp.json();
+                if (!metaResp.ok) throw new Error(metaData.error || 'Could not save metadata.');
+
+                if (chapterArticle && chapterTitleEl && chapterBodyEl) {
+                    const chapterId = chapterArticle.dataset.chapterId;
+                    const chTitle = chapterTitleEl.textContent.trim();
+                    const chMarkdown = domToMarkdown(chapterBodyEl);
+                    if (!chTitle || !chMarkdown) {
+                        throw new Error('Chapter title and content cannot be empty.');
+                    }
+                    const chResp = await fetch(
                         '/api/books/' + encodeURIComponent(slug) + '/chapters/' + encodeURIComponent(chapterId),
                         {
                             method: 'PUT',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(payload),
+                            body: JSON.stringify({ title: chTitle, body_markdown: chMarkdown }),
                         }
                     );
+                    const chData = await chResp.json();
+                    if (!chResp.ok) throw new Error(chData.error || 'Could not save chapter.');
+                }
+
+                if (floatingSaveBtn) floatingSaveBtn.classList.add('hidden');
+                notify('Saved metadata and chapter!', 'success');
+            } catch (err) {
+                notify(err.message || 'Save failed.', 'error');
+            } finally {
+                saveButtons.forEach((b) => setBusy(b, false));
+            }
+        }
+
+        saveButtons.forEach((btn) => {
+            btn.addEventListener('click', saveAll);
+        });
+
+        const delChapterBtn = document.getElementById('delete-chapter-btn');
+        if (delChapterBtn && chapterArticle) {
+            delChapterBtn.addEventListener('click', async function () {
+                if (!window.confirm('Delete this chapter permanently?')) return;
+                setBusy(delChapterBtn, true, 'Deleting...');
+                try {
+                    const chapterId = chapterArticle.dataset.chapterId;
+                    const resp = await fetch(
+                        '/api/books/' + encodeURIComponent(slug) + '/chapters/' + encodeURIComponent(chapterId),
+                        { method: 'DELETE' }
+                    );
                     const data = await resp.json();
-                    if (!resp.ok) throw new Error(data.error || 'Could not save chapter.');
-                    showNotice(feedbackEl, 'Chapter saved.');
+                    if (!resp.ok) throw new Error(data.error || 'Could not delete chapter.');
+                    window.location.href = '/books/' + encodeURIComponent(slug) + '/edit';
                 } catch (err) {
-                    showNotice(errorEl, err.message);
-                } finally {
-                    setBusy(btn, false);
+                    notify(err.message, 'error');
+                    setBusy(delChapterBtn, false);
                 }
             });
-
-            const delChapterBtn = document.getElementById('delete-chapter-btn');
-            if (delChapterBtn) {
-                delChapterBtn.addEventListener('click', async function () {
-                    if (!window.confirm('Delete this chapter permanently?')) return;
-                    resetAlerts();
-                    setBusy(delChapterBtn, true, 'Deleting...');
-                    try {
-                        const resp = await fetch(
-                            '/api/books/' + encodeURIComponent(slug) + '/chapters/' + encodeURIComponent(chapterId),
-                            { method: 'DELETE' }
-                        );
-                        const data = await resp.json();
-                        if (!resp.ok) throw new Error(data.error || 'Could not delete chapter.');
-                        window.location.href = '/books/' + encodeURIComponent(slug) + '/edit';
-                    } catch (err) {
-                        showNotice(errorEl, err.message);
-                        setBusy(delChapterBtn, false);
-                    }
-                });
-            }
         }
 
         const submitBtn = document.getElementById('submit-review-btn');
         if (submitBtn) {
             submitBtn.addEventListener('click', async function () {
-                resetAlerts();
                 setBusy(submitBtn, true, 'Submitting...');
                 try {
                     const resp = await fetch('/api/books/' + encodeURIComponent(slug) + '/submit-review', {
@@ -127,16 +254,18 @@
                     const data = await resp.json();
                     if (!resp.ok) throw new Error(data.error || 'Could not submit for review.');
                     const pill = document.getElementById('book-status-pill');
+                    const stat = document.getElementById('detail-status-stat');
                     if (pill) {
                         pill.textContent = data.book.status;
                         pill.className = 'job-status-pill status-' + data.book.status;
                     }
+                    if (stat) stat.textContent = data.book.status;
                     setBusy(submitBtn, false);
                     submitBtn.disabled = true;
                     submitBtn.textContent = 'Pending Admin Review';
-                    showNotice(feedbackEl, 'Submitted for admin review.');
+                    notify('Submitted for public review!', 'success');
                 } catch (err) {
-                    showNotice(errorEl, err.message);
+                    notify(err.message, 'error');
                     setBusy(submitBtn, false);
                 }
             });
@@ -146,7 +275,6 @@
         if (deleteBookBtn) {
             deleteBookBtn.addEventListener('click', async function () {
                 if (!window.confirm('Delete this entire draft book permanently?')) return;
-                resetAlerts();
                 setBusy(deleteBookBtn, true, 'Deleting...');
                 try {
                     const resp = await fetch('/api/books/' + encodeURIComponent(slug), { method: 'DELETE' });
@@ -154,7 +282,7 @@
                     if (!resp.ok) throw new Error(data.error || 'Could not delete book.');
                     window.location.href = '/books';
                 } catch (err) {
-                    showNotice(errorEl, err.message);
+                    notify(err.message, 'error');
                     setBusy(deleteBookBtn, false);
                 }
             });
@@ -163,9 +291,17 @@
 
     function initModerationQueue() {
         const modError = document.getElementById('mod-error');
+        function showModError(msg) {
+            if (modError) {
+                modError.textContent = msg;
+                modError.classList.remove('hidden');
+            }
+            notify(msg, 'error');
+        }
+
         document.querySelectorAll('.js-mod-approve').forEach(function (btn) {
             btn.addEventListener('click', async function () {
-                hideNotice(modError);
+                if (modError) modError.classList.add('hidden');
                 const slug = btn.dataset.slug;
                 setBusy(btn, true, 'Publishing...');
                 try {
@@ -178,8 +314,9 @@
                     if (!resp.ok) throw new Error(data.error || 'Approval failed.');
                     const card = btn.closest('.mod-card');
                     if (card) card.remove();
+                    notify('Book approved and published!', 'success');
                 } catch (err) {
-                    showNotice(modError, err.message);
+                    showModError(err.message);
                     setBusy(btn, false);
                 }
             });
@@ -187,12 +324,12 @@
 
         document.querySelectorAll('.js-mod-reject').forEach(function (btn) {
             btn.addEventListener('click', async function () {
-                hideNotice(modError);
+                if (modError) modError.classList.add('hidden');
                 const slug = btn.dataset.slug;
                 const reasonInput = document.querySelector('.js-mod-reason[data-slug="' + slug + '"]');
                 const reason = reasonInput ? reasonInput.value.trim() : '';
                 if (!reason) {
-                    showNotice(modError, 'Please enter a rejection reason.');
+                    showModError('Please enter a rejection reason.');
                     return;
                 }
                 setBusy(btn, true, 'Rejecting...');
@@ -206,8 +343,9 @@
                     if (!resp.ok) throw new Error(data.error || 'Rejection failed.');
                     const card = btn.closest('.mod-card');
                     if (card) card.remove();
+                    notify('Book rejected with feedback.', 'info');
                 } catch (err) {
-                    showNotice(modError, err.message);
+                    showModError(err.message);
                     setBusy(btn, false);
                 }
             });
@@ -215,7 +353,7 @@
     }
 
     document.addEventListener('DOMContentLoaded', function () {
-        initDraftEditor();
+        initInlineDraftEditor();
         initModerationQueue();
     });
 })();

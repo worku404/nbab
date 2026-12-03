@@ -34,10 +34,10 @@
         href="https://fonts.googleapis.com/css2?family=Abyssinica+SIL&family=Cinzel:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Noto+Sans+Ethiopic:wght@400;500;600&family=Noto+Serif+Ethiopic:wght@400;500;600&display=swap"
         rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.0.6') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.0.8') }}">
 </head>
 
-<body class="platform-page">
+<body class="platform-page" data-logged-in="{{ 'true' if nav_logged_in else 'false' }}">
     <a class="skip-link" href="#platform-main">Skip to content</a>
 
     <header class="platform-header">
@@ -117,6 +117,42 @@
         </div>
     </footer>
 
+    <div id="job-global-banner" class="job-global-banner hidden" role="status" aria-live="polite"></div>
+
+    <nav class="bottom-nav" aria-label="Mobile navigation">
+        <a href="/" class="bottom-nav-item {% if request.endpoint == 'main.home' %}active{% endif %}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 10.5L12 3l9 7.5"/>
+                <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>
+            </svg>
+            <span data-am="መነሻ" data-en="Home">መነሻ</span>
+        </a>
+        <a href="/books" class="bottom-nav-item {% if request.endpoint in ('main.books_catalog', 'main.book_overview') %}active{% endif %}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z"/>
+                <path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z"/>
+            </svg>
+            <span data-am="መጻሕፍት" data-en="Books">መጻሕፍት</span>
+        </a>
+        <a href="/upload" class="bottom-nav-item {% if request.endpoint in ('main.upload_page', 'main.job_status_page') %}active{% endif %}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            <span data-am="ጫን" data-en="Upload">ጫን</span>
+        </a>
+        {% if nav_is_admin %}
+        <a href="/admin/moderation" class="bottom-nav-item {% if request.endpoint == 'main.admin_moderation_page' %}active{% endif %}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 11l3 3L22 4"/>
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+            </svg>
+            <span data-am="ግምገማ" data-en="Review">ግምገማ</span>
+        </a>
+        {% endif %}
+    </nav>
+
     <div id="toast-notification" class="toast" role="alert" aria-live="polite"></div>
 
     <!-- Shared Auth Modal -->
@@ -178,7 +214,7 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/platform.js', v='2.0.1') }}"></script>
+    <script src="{{ url_for('static', filename='js/platform.js', v='2.0.2') }}"></script>
     {% block scripts %}{% endblock %}
 </body>
 

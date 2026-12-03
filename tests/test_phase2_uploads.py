@@ -383,3 +383,22 @@ def test_retry_failed_job_reuses_b2_object_and_dispatches(phase2_app):
     assert retry_resp.status_code == 202
     assert retry_resp.get_json()["status"] == "queued"
     assert job_id in fake_dispatcher.dispatched_job_ids
+
+
+def test_job_notifications_endpoint_requires_auth_and_returns_user_jobs(phase2_app):
+    app, _, _ = phase2_app
+    guest = app.test_client()
+    alice = app.test_client()
+    _login(alice, "alice")
+
+    assert guest.get("/api/jobs/notifications").status_code == 401
+
+    alice.post(
+        "/api/uploads/presign",
+        json={"filename": "notify.pdf", "file_size_bytes": 1024, "content_type": "application/pdf"},
+    )
+    resp = alice.get("/api/jobs/notifications")
+    assert resp.status_code == 200
+    payload = resp.get_json()
+    assert payload["has_active"] is True
+    assert len(payload["jobs"]) == 1
