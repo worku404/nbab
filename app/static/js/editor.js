@@ -157,19 +157,26 @@
 
         const sidebarToggle = document.getElementById('sidebar-toggle');
         const sidebarClose = document.getElementById('sidebar-close');
-        const sidebar = document.getElementById('sidebar');
-        if (sidebarToggle && sidebar) {
+        const appContainer = document.querySelector('.app-container');
+        if (sidebarToggle && appContainer) {
             sidebarToggle.addEventListener('click', () => {
                 if (window.innerWidth <= 900) {
-                    sidebar.classList.toggle('open');
+                    appContainer.classList.toggle('sidebar-open');
                 } else {
                     document.body.classList.toggle('sidebar-collapsed');
                 }
             });
         }
-        if (sidebarClose && sidebar) {
+        if (sidebarClose && appContainer) {
             sidebarClose.addEventListener('click', () => {
-                sidebar.classList.remove('open');
+                appContainer.classList.remove('sidebar-open');
+            });
+        }
+        if (appContainer) {
+            appContainer.addEventListener('click', (e) => {
+                if (window.innerWidth <= 900 && appContainer.classList.contains('sidebar-open') && e.target === appContainer) {
+                    appContainer.classList.remove('sidebar-open');
+                }
             });
         }
 

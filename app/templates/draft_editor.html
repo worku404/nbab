@@ -75,9 +75,11 @@
                     <li>
                         <a href="{{ url_for('main.draft_editor_page', slug=book.slug, chapter=ch.id) }}"
                            class="sidebar-link {% if selected_chapter and selected_chapter.id == ch.id %}active{% endif %}"
+                           data-title-am="{{ ch.title }}"
+                           data-title-en="{{ ch.title_en }}"
                            {% if selected_chapter and selected_chapter.id == ch.id %}aria-current="page"{% endif %}>
                             <span class="law-number">{{ ch.id }}</span>
-                            <span class="law-name">{{ ch.title }}</span>
+                            <span class="law-name">{{ ch.title or ch.title_en }}</span>
                             <span class="law-dot filled" title="Draft chapter"></span>
                         </a>
                     </li>
@@ -296,7 +298,7 @@
     <div id="toast-notification" class="toast" role="alert" aria-live="polite"></div>
 
     <script src="{{ url_for('static', filename='js/platform.js', v='2.0.2') }}"></script>
-    <script src="{{ url_for('static', filename='js/editor.js', v='2.0.3') }}"></script>
+    <script src="{{ url_for('static', filename='js/editor.js', v='2.0.4') }}"></script>
 </body>
 
 </html>
