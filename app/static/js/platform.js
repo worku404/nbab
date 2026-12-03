@@ -208,6 +208,31 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    const accountMenuBtn = document.getElementById('account-menu-btn');
+    const accountMenuDropdown = document.getElementById('account-menu-dropdown');
+    if (accountMenuBtn && accountMenuDropdown) {
+        function closeAccountMenu() {
+            accountMenuDropdown.classList.add('hidden');
+            accountMenuBtn.setAttribute('aria-expanded', 'false');
+        }
+        accountMenuBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isHidden = accountMenuDropdown.classList.toggle('hidden');
+            accountMenuBtn.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+        });
+        document.addEventListener('click', (e) => {
+            if (!accountMenuDropdown.classList.contains('hidden') && !e.target.closest('#account-menu-wrap')) {
+                closeAccountMenu();
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !accountMenuDropdown.classList.contains('hidden')) {
+                closeAccountMenu();
+                accountMenuBtn.focus();
+            }
+        });
+    }
+
     const logoutBtn = document.getElementById('platform-logout-btn');
     if (logoutBtn) {
         logoutBtn.addEventListener('click', async () => {
