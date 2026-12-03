@@ -162,6 +162,8 @@
                     });
                     const data = await resp.json();
                     if (!resp.ok) throw new Error(data.error || 'Could not cancel job.');
+                    const banner = btn.closest('#active-job-banner');
+                    if (banner) banner.remove();
                     window.location.reload();
                 } catch (err) {
                     showError(err.message || 'Could not cancel job.');

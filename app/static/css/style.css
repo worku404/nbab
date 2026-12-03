@@ -2346,13 +2346,13 @@ li:last-child .toc-item {
 .upload-title {
     font-size: 1.65rem;
     line-height: 1.2;
-    color: var(--text-primary);
+    color: var(--ink);
 }
 
 .upload-subtitle {
     font-size: 0.94rem;
     line-height: 1.55;
-    color: var(--text-secondary);
+    color: var(--ink-soft);
 }
 
 .upload-quota-strip {
@@ -2360,8 +2360,8 @@ li:last-child .toc-item {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.65rem;
     padding: 0.85rem 1rem;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
     border-radius: 12px;
 }
 
@@ -2373,18 +2373,18 @@ li:last-child .toc-item {
 
 .quota-label {
     font-size: 0.75rem;
-    color: var(--text-muted);
+    color: var(--ink-faint);
 }
 
 .quota-value {
     font-size: 0.92rem;
     font-weight: 700;
-    color: var(--text-primary);
+    color: var(--ink);
 }
 
 .upload-card {
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
     border-radius: 14px;
     padding: 1.25rem;
     display: flex;
@@ -2394,13 +2394,13 @@ li:last-child .toc-item {
 
 .upload-card-title {
     font-size: 1.15rem;
-    color: var(--text-primary);
+    color: var(--ink);
 }
 
 .upload-card-desc {
     font-size: 0.92rem;
     line-height: 1.5;
-    color: var(--text-secondary);
+    color: var(--ink-soft);
 }
 
 .upload-auth-actions {
@@ -2418,9 +2418,9 @@ li:last-child .toc-item {
     gap: 0.5rem;
     padding: 2rem 1rem;
     min-height: 168px;
-    border: 1.5px dashed var(--border-strong);
+    border: 1.5px dashed var(--rule-strong);
     border-radius: 12px;
-    background: var(--bg-elevated);
+    background: var(--paper-sunk);
     cursor: pointer;
     transition: border-color 0.15s ease, background-color 0.15s ease;
 }
@@ -2428,7 +2428,7 @@ li:last-child .toc-item {
 .upload-dropzone:hover,
 .upload-dropzone.dragover {
     border-color: var(--lapis);
-    background: var(--lapis-tint);
+    background: var(--lapis-wash);
 }
 
 .upload-dropzone-icon {
@@ -2438,13 +2438,13 @@ li:last-child .toc-item {
 .upload-dropzone-title {
     font-size: 0.96rem;
     font-weight: 600;
-    color: var(--text-primary);
+    color: var(--ink);
     word-break: break-word;
 }
 
 .upload-dropzone-meta {
     font-size: 0.82rem;
-    color: var(--text-muted);
+    color: var(--ink-faint);
 }
 
 .upload-progress-wrap {
@@ -2458,16 +2458,16 @@ li:last-child .toc-item {
     display: flex;
     justify-content: space-between;
     font-size: 0.84rem;
-    color: var(--text-secondary);
+    color: var(--ink-soft);
 }
 
 .upload-progress-track {
     width: 100%;
     height: 8px;
-    background: var(--bg-elevated);
+    background: var(--paper-sunk);
     border-radius: 999px;
     overflow: hidden;
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--rule);
 }
 
 .upload-progress-bar {
@@ -2510,14 +2510,14 @@ li:last-child .toc-item {
 }
 
 .upload-alert-info {
-    background: var(--lapis-tint);
+    background: var(--lapis-wash);
     border: 1px solid var(--lapis);
-    color: var(--text-primary);
+    color: var(--ink);
 }
 
 .upload-alert-sub {
     font-size: 0.84rem;
-    color: var(--text-secondary);
+    color: var(--ink-soft);
     margin-top: 0.15rem;
 }
 
@@ -2529,7 +2529,7 @@ li:last-child .toc-item {
 
 .upload-history-title {
     font-size: 1.05rem;
-    color: var(--text-primary);
+    color: var(--ink);
 }
 
 .job-list {
@@ -2545,8 +2545,8 @@ li:last-child .toc-item {
     gap: 0.75rem;
     padding: 0.8rem 1rem;
     min-height: 48px;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
     border-radius: 10px;
     text-decoration: none;
     color: inherit;
@@ -2565,7 +2565,7 @@ li:last-child .toc-item {
 
 .job-row-stage {
     font-size: 0.88rem;
-    color: var(--text-primary);
+    color: var(--ink);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2576,7 +2576,7 @@ li:last-child .toc-item {
     align-items: center;
     gap: 0.65rem;
     font-size: 0.82rem;
-    color: var(--text-muted);
+    color: var(--ink-faint);
     flex-shrink: 0;
 }
 
@@ -2592,9 +2592,9 @@ li:last-child .toc-item {
     border-radius: 999px;
     font-size: 0.75rem;
     font-weight: 700;
-    background: var(--bg-elevated);
-    border: 1px solid var(--border-subtle);
-    color: var(--text-secondary);
+    background: var(--paper-sunk);
+    border: 1px solid var(--rule);
+    color: var(--ink-soft);
     flex-shrink: 0;
 }
 
@@ -2625,12 +2625,12 @@ li:last-child .toc-item {
 .job-tracker-pct {
     font-size: 0.95rem;
     font-weight: 700;
-    color: var(--text-primary);
+    color: var(--ink);
 }
 
 .job-stage-text {
     font-size: 0.95rem;
-    color: var(--text-primary);
+    color: var(--ink);
 }
 
 .job-meta-row {
@@ -2638,7 +2638,7 @@ li:last-child .toc-item {
     flex-wrap: wrap;
     gap: 1rem;
     font-size: 0.84rem;
-    color: var(--text-secondary);
+    color: var(--ink-soft);
 }
 
 .job-complete-actions,
@@ -2725,7 +2725,7 @@ li:last-child .toc-item {
 .editor-label {
     font-size: 0.82rem;
     font-weight: 600;
-    color: var(--text-secondary);
+    color: var(--ink-soft);
 }
 
 .editor-input,
@@ -2734,9 +2734,9 @@ li:last-child .toc-item {
     padding: 0.65rem 0.8rem;
     min-height: 42px;
     border-radius: 10px;
-    border: 1px solid var(--border-strong);
-    background: var(--bg-elevated);
-    color: var(--text-primary);
+    border: 1px solid var(--rule-strong);
+    background: var(--paper-sunk);
+    color: var(--ink);
     font-family: inherit;
     font-size: 0.92rem;
 }
@@ -2762,17 +2762,17 @@ li:last-child .toc-item {
 .editor-chapter-pill {
     padding: 0.4rem 0.75rem;
     border-radius: 999px;
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-elevated);
-    color: var(--text-secondary);
+    border: 1px solid var(--rule);
+    background: var(--paper-sunk);
+    color: var(--ink-soft);
     text-decoration: none;
     font-size: 0.84rem;
 }
 
 .editor-chapter-pill.active {
     border-color: var(--lapis);
-    background: var(--lapis-tint);
-    color: var(--text-primary);
+    background: var(--lapis-wash);
+    color: var(--ink);
     font-weight: 600;
 }
 
@@ -2809,7 +2809,7 @@ li:last-child .toc-item {
     flex-direction: column;
     gap: 0.75rem;
     padding-top: 0.5rem;
-    border-top: 1px solid var(--border-subtle);
+    border-top: 1px solid var(--rule);
 }
 
 .mod-reject-group {

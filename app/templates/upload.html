@@ -75,7 +75,7 @@
     </div>
 
     {% if active_job %}
-    <div class="upload-alert upload-alert-info" role="status">
+    <div class="upload-alert upload-alert-info" id="active-job-banner" role="status">
         <div>
             <strong data-am="በሂደት ላይ ያለ ሥራ አለዎት" data-en="You have an active job in progress">
                 {{ 'You have an active job in progress' if ui_lang == 'en' else 'በሂደት ላይ ያለ ሥራ አለዎት' }}
@@ -169,5 +169,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/upload.js') }}?v=2.0.3"></script>
+<script src="{{ url_for('static', filename='js/upload.js') }}?v=2.0.5"></script>
 {% endblock %}
