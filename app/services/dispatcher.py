@@ -82,7 +82,7 @@ class JobDispatcher(ABC):
 class GitHubActionsDispatcher(JobDispatcher):
     """Dispatches PDF processing jobs via GitHub Actions workflow_dispatch."""
 
-    REQUEST_TIMEOUT_SECONDS = 5
+    REQUEST_TIMEOUT_SECONDS = 15
 
     def __init__(
         self,
