@@ -45,8 +45,8 @@
             <span class="job-tracker-pct" id="job-progress-pct">{{ job.progress_percent or 0 }}%</span>
         </div>
 
-        <div class="upload-progress-track">
-            <div class="upload-progress-bar" id="job-progress-bar" style="width: {{ job.progress_percent or 0 }}%"></div>
+        <div class="progress-bar-tube" aria-hidden="true">
+            <div class="progress-bar-fill" id="job-progress-bar" style="width: {{ job.progress_percent or 0 }}%"></div>
         </div>
 
         <p class="job-stage-text" id="job-stage-message">
@@ -114,5 +114,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/upload.js') }}?v=2.0.4"></script>
+<script src="{{ url_for('static', filename='js/upload.js') }}?v=2.0.6"></script>
 {% endblock %}

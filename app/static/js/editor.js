@@ -217,7 +217,7 @@
                 }
 
                 if (floatingSaveBtn) floatingSaveBtn.classList.add('hidden');
-                notify('Saved metadata and chapter!', 'success');
+                notify('Saved metadata and chapter', 'success');
             } catch (err) {
                 notify(err.message || 'Save failed.', 'error');
             } finally {
@@ -270,7 +270,7 @@
                     setBusy(submitBtn, false);
                     submitBtn.disabled = true;
                     submitBtn.textContent = 'Pending Admin Review';
-                    notify('Submitted for public review!', 'success');
+                    notify('Submitted for public review', 'success');
                 } catch (err) {
                     notify(err.message, 'error');
                     setBusy(submitBtn, false);
@@ -321,7 +321,7 @@
                     if (!resp.ok) throw new Error(data.error || 'Approval failed.');
                     const card = btn.closest('.mod-card');
                     if (card) card.remove();
-                    notify('Book approved and published!', 'success');
+                    notify('Book approved and published', 'success');
                 } catch (err) {
                     showModError(err.message);
                     setBusy(btn, false);

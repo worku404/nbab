@@ -26,11 +26,21 @@
         {% for book in pending_books %}
         <article class="upload-card mod-card" data-slug="{{ book.slug }}">
             <div class="mod-card-head">
-                <div>
-                    <h2 class="upload-card-title">{{ book.title_en }}</h2>
-                    <p class="upload-card-desc">{{ book.title_am }} · Owner: <strong>{{ book.owner_username }}</strong></p>
+                <div class="mod-card-identity">
+                    {% if book.cover_static %}
+                    <img src="{{ book.cover_static }}" alt="{{ book.title_en }}" class="mod-card-cover" width="56" height="74">
+                    {% endif %}
+                    <div>
+                        <h2 class="upload-card-title">{{ book.title_en }}</h2>
+                        <p class="upload-card-desc">{{ book.title_am }}</p>
+                        <div class="mod-card-meta">
+                            <span>Owner: <strong>{{ book.owner_username }}</strong></span>
+                            {% set lang = book.languages[0] if book.languages else 'am' %}
+                            <span>{{ book.stats.get(lang, {}).get('chapter_count', 0) }} chapters</span>
+                        </div>
+                    </div>
                 </div>
-                <span class="job-status-pill">{{ book.status }}</span>
+                <span class="job-status-pill status-{{ book.status }}">{{ book.status }}</span>
             </div>
 
             <div class="mod-card-links">
@@ -59,5 +69,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/editor.js') }}?v=2.0.2"></script>
+<script src="{{ url_for('static', filename='js/editor.js') }}?v=2.0.5"></script>
 {% endblock %}

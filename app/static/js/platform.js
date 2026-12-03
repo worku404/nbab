@@ -277,7 +277,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (statEl) statEl.textContent = data.likes;
                 bookLikeBtn.classList.toggle('liked', Boolean(data.liked));
                 showToast(data.liked
-                    ? (currentLang === 'en' ? 'Liked book!' : 'መጽሐፉን ወድደውታል!')
+                    ? (currentLang === 'en' ? 'Book liked' : 'መጽሐፉን ወድደውታል')
                     : (currentLang === 'en' ? 'Like removed' : 'ምርጫዎን ሰርዘዋል'));
             } catch (e) {
                 showToast(currentLang === 'en' ? 'Could not update like' : 'ምርጫ ማዘመን አልተቻለም');

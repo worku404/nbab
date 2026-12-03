@@ -210,7 +210,7 @@
                     throw new Error(startData.error || 'Could not start processing job.');
                 }
 
-                setProgress('Queued! Redirecting...', 100);
+                setProgress('Queued. Opening status...', 100);
                 window.location.href = startData.status_url || ('/jobs/' + presignData.job_id);
             } catch (err) {
                 showError(err.message || 'Upload failed.');
