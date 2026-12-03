@@ -171,6 +171,19 @@ def test_delete_book_requires_owner_or_admin(phase4_app):
     _login(bob, "bob")
     _login(alice, "alice")
 
+    with phase4_app.app_context():
+        job = phase4_app.pdf_job_repository.create_job("alice", "uploads/alice/del.pdf", 1024)
+        phase4_app.pdf_job_repository.update_job(
+            job["job_id"],
+            status="completed",
+            book_slug="alice-draft",
+            stage_message="Ready for draft review",
+        )
+
     assert bob.delete("/api/books/alice-draft").status_code == 403
     assert alice.delete("/api/books/alice-draft").status_code == 200
     assert alice.get("/books/alice-draft").status_code == 404
+
+    job_data = alice.get(f"/api/jobs/{job['job_id']}").get_json()
+    assert job_data["book_slug"] is None
+    assert job_data["stage_message"] == "Book deleted"

@@ -147,6 +147,7 @@ def test_chapter_builder_rewrites_assets_and_splits_chapters():
         "## First Topic\n\n"
         "Paragraph one.\n\n"
         "![Diagram](images/fig1.png)\n\n"
+        "![Hallucinated](image_path.jpg)\n\n"
         "## Second Topic\n\n"
         "Paragraph two with more details."
     )
@@ -156,6 +157,7 @@ def test_chapter_builder_rewrites_assets_and_splits_chapters():
         filename_map={"fig1.png": "fig1.webp"},
     )
     assert "![Diagram](/api/books/sample-book/assets/fig1.webp)" in rewritten
+    assert "image_path.jpg" not in rewritten
 
     chapters = ChapterBuilder.split_into_chapters(rewritten, primary_language="en")
     assert len(chapters) == 2
