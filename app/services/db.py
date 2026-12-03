@@ -209,6 +209,72 @@ class DatabaseService:
                     applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS books (
+                    slug VARCHAR(120) PRIMARY KEY,
+                    owner_username VARCHAR(255) NOT NULL,
+                    title_en TEXT NOT NULL,
+                    title_am TEXT NOT NULL,
+                    author_en TEXT NOT NULL DEFAULT '',
+                    author_am TEXT NOT NULL DEFAULT '',
+                    description_en TEXT NOT NULL DEFAULT '',
+                    description_am TEXT NOT NULL DEFAULT '',
+                    cover_key TEXT,
+                    languages_json TEXT NOT NULL DEFAULT '["am"]',
+                    chapter_label_en VARCHAR(40) NOT NULL DEFAULT 'Chapter',
+                    chapter_label_am VARCHAR(40) NOT NULL DEFAULT 'ምዕራፍ',
+                    status VARCHAR(32) NOT NULL DEFAULT 'draft',
+                    rejection_reason TEXT,
+                    chapter_count INTEGER NOT NULL DEFAULT 0,
+                    word_count INTEGER NOT NULL DEFAULT 0,
+                    total_seconds INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (owner_username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_books_status_owner
+                ON books (status, owner_username)
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS book_chapters (
+                    book_slug VARCHAR(120) NOT NULL,
+                    chapter_id INTEGER NOT NULL,
+                    language VARCHAR(8) NOT NULL DEFAULT 'am',
+                    title TEXT NOT NULL,
+                    body_markdown TEXT NOT NULL,
+                    body_html TEXT NOT NULL,
+                    word_count INTEGER NOT NULL DEFAULT 0,
+                    reading_seconds INTEGER NOT NULL DEFAULT 0,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (book_slug, chapter_id),
+                    FOREIGN KEY (book_slug) REFERENCES books(slug) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS pdf_jobs (
+                    job_id VARCHAR(64) PRIMARY KEY,
+                    owner_username VARCHAR(255) NOT NULL,
+                    book_slug VARCHAR(120),
+                    pdf_b2_key TEXT NOT NULL,
+                    pdf_sha256 VARCHAR(64),
+                    file_size_bytes INTEGER NOT NULL,
+                    page_count INTEGER,
+                    is_scanned INTEGER,
+                    status VARCHAR(32) NOT NULL DEFAULT 'uploading',
+                    stage_message TEXT,
+                    progress_percent INTEGER NOT NULL DEFAULT 0,
+                    error_message TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (owner_username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_pdf_jobs_owner_created
+                ON pdf_jobs (owner_username, created_at DESC)
+            """)
         else:
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS users (
@@ -315,6 +381,72 @@ class DatabaseService:
                     applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS books (
+                    slug TEXT PRIMARY KEY,
+                    owner_username TEXT NOT NULL,
+                    title_en TEXT NOT NULL,
+                    title_am TEXT NOT NULL,
+                    author_en TEXT NOT NULL DEFAULT '',
+                    author_am TEXT NOT NULL DEFAULT '',
+                    description_en TEXT NOT NULL DEFAULT '',
+                    description_am TEXT NOT NULL DEFAULT '',
+                    cover_key TEXT,
+                    languages_json TEXT NOT NULL DEFAULT '["am"]',
+                    chapter_label_en TEXT NOT NULL DEFAULT 'Chapter',
+                    chapter_label_am TEXT NOT NULL DEFAULT 'ምዕራፍ',
+                    status TEXT NOT NULL DEFAULT 'draft',
+                    rejection_reason TEXT,
+                    chapter_count INTEGER NOT NULL DEFAULT 0,
+                    word_count INTEGER NOT NULL DEFAULT 0,
+                    total_seconds INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (owner_username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_books_status_owner
+                ON books (status, owner_username)
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS book_chapters (
+                    book_slug TEXT NOT NULL,
+                    chapter_id INTEGER NOT NULL,
+                    language TEXT NOT NULL DEFAULT 'am',
+                    title TEXT NOT NULL,
+                    body_markdown TEXT NOT NULL,
+                    body_html TEXT NOT NULL,
+                    word_count INTEGER NOT NULL DEFAULT 0,
+                    reading_seconds INTEGER NOT NULL DEFAULT 0,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (book_slug, chapter_id),
+                    FOREIGN KEY (book_slug) REFERENCES books(slug) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS pdf_jobs (
+                    job_id TEXT PRIMARY KEY,
+                    owner_username TEXT NOT NULL,
+                    book_slug TEXT,
+                    pdf_b2_key TEXT NOT NULL,
+                    pdf_sha256 TEXT,
+                    file_size_bytes INTEGER NOT NULL,
+                    page_count INTEGER,
+                    is_scanned INTEGER,
+                    status TEXT NOT NULL DEFAULT 'uploading',
+                    stage_message TEXT,
+                    progress_percent INTEGER NOT NULL DEFAULT 0,
+                    error_message TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (owner_username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_pdf_jobs_owner_created
+                ON pdf_jobs (owner_username, created_at DESC)
+            """)
 
         # One-time idempotent backfill of legacy single-book 48-Laws records
         cursor.execute(
@@ -365,6 +497,27 @@ class DatabaseService:
                 """)
             cursor.execute(
                 "INSERT INTO schema_migrations (name) VALUES ('v2_multibook_backfill')"
+            )
+
+        cursor.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = 'v3_uploaded_books_schema'"
+        )
+        if cursor.fetchone() is None:
+            if self.is_postgres():
+                cursor.execute("""
+                    ALTER TABLE users
+                    ADD COLUMN IF NOT EXISTS role VARCHAR(32) NOT NULL DEFAULT 'user'
+                """)
+            else:
+                cursor.execute("PRAGMA table_info(users)")
+                cols = {row[1] for row in cursor.fetchall()}
+                if 'role' not in cols:
+                    cursor.execute("""
+                        ALTER TABLE users
+                        ADD COLUMN role TEXT NOT NULL DEFAULT 'user'
+                    """)
+            cursor.execute(
+                "INSERT INTO schema_migrations (name) VALUES ('v3_uploaded_books_schema')"
             )
 
         conn.commit()

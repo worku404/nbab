@@ -1,14 +1,38 @@
+import os
 from werkzeug.security import generate_password_hash, check_password_hash
 
 DEFAULT_BOOK_SLUG = "the-48-laws-of-power"
 
 
 class UserService:
-    def __init__(self, db_service=None, db_path=None):
+    def __init__(self, db_service=None, db_path=None, admin_usernames=None):
         if db_service is None:
             from app.services.db import DatabaseService
             db_service = DatabaseService(db_path=db_path)
         self.db_service = db_service
+        self._admin_usernames = admin_usernames
+
+    @property
+    def admin_usernames(self) -> set[str]:
+        if self._admin_usernames is not None:
+            return self._admin_usernames
+        raw = os.environ.get("ADMIN_USERNAMES", "")
+        return {u.strip() for u in raw.split(",") if u.strip()}
+
+    def is_admin(self, username: str) -> bool:
+        """Returns True if the user is configured in ADMIN_USERNAMES or has role='admin' in DB."""
+        if not username or not username.strip():
+            return False
+        clean = username.strip()
+        if clean in self.admin_usernames:
+            return True
+        cursor = self.db_service.execute(
+            "SELECT role FROM users WHERE username = ?",
+            (clean,)
+        )
+        row = cursor.fetchone()
+        cursor.close()
+        return bool(row and row["role"] == "admin")
 
     def user_exists(self, username: str) -> bool:
         """Returns True if the username exists in the users table."""

@@ -4,6 +4,7 @@ import re
 from typing import Any, Optional
 
 from app.services.markdown_renderer import render_markdown
+from app.services.book_repository import BookAccessPolicy, BookStatus
 
 
 DEFAULT_BOOK_SLUG = "the-48-laws-of-power"
@@ -51,11 +52,12 @@ class BookService:
     Supports both JSON-based books (The 48 Laws of Power) and Markdown-folder books.
     """
 
-    def __init__(self, books_dir: str, content_service: Any = None):
+    def __init__(self, books_dir: str, content_service: Any = None, book_repository: Any = None):
         if not books_dir:
             raise BookValidationError("books_dir is required.")
         self.books_dir = books_dir
         self.content_service = content_service
+        self.book_repository = book_repository
         self._books_by_slug: Optional[dict[str, dict[str, Any]]] = None
         self._rendered_cache: dict[tuple[str, str, int], dict[str, Any]] = {}
 
@@ -80,6 +82,9 @@ class BookService:
 
             self._validate_manifest(manifest, manifest_path)
             manifest['_folder_path'] = folder_path
+            manifest['source'] = 'filesystem'
+            manifest['status'] = BookStatus.PUBLIC
+            manifest['owner_username'] = None
             if manifest["format"] == "markdown":
                 self._sync_markdown_chapters(manifest, folder_path)
             slug = manifest['slug']
@@ -187,21 +192,44 @@ class BookService:
                 f"Unsupported book format '{manifest['format']}' in {path}"
             )
 
-    def get_all_books(self) -> list[dict[str, Any]]:
-        """Returns all registered book manifests sorted deterministically."""
+    def get_all_books(
+        self, viewer_username: Optional[str] = None, is_admin: bool = False
+    ) -> list[dict[str, Any]]:
+        """Returns all built-in and visible DB books sorted deterministically."""
         self._ensure_loaded()
         assert self._books_by_slug is not None
+        combined: dict[str, dict[str, Any]] = dict(self._books_by_slug)
+
+        if self.book_repository is not None and self.book_repository.db_service.check_availability():
+            for db_book in self.book_repository.list_books(
+                viewer_username=viewer_username, is_admin=is_admin
+            ):
+                if db_book['slug'] not in combined:
+                    combined[db_book['slug']] = db_book
+
         # Keep flagship 48 Laws first, then alphabetical by title_en
         return sorted(
-            self._books_by_slug.values(),
+            combined.values(),
             key=lambda b: (0 if b['slug'] == DEFAULT_BOOK_SLUG else 1, b['title_en'].lower())
         )
 
-    def get_book(self, slug: str) -> Optional[dict[str, Any]]:
-        """Returns book manifest by slug, or None if not found."""
+    def get_book(
+        self, slug: str, viewer_username: Optional[str] = None, is_admin: bool = False
+    ) -> Optional[dict[str, Any]]:
+        """Returns book manifest by slug if visible to viewer, or None if not found/denied."""
         self._ensure_loaded()
         assert self._books_by_slug is not None
-        return self._books_by_slug.get(slug)
+        fs_book = self._books_by_slug.get(slug)
+        if fs_book is not None:
+            return fs_book
+
+        if self.book_repository is not None and self.book_repository.db_service.check_availability():
+            db_book = self.book_repository.get_book(slug)
+            if db_book and BookAccessPolicy.can_view(
+                db_book, viewer_username=viewer_username, is_admin=is_admin
+            ):
+                return db_book
+        return None
 
     def get_book_cover_file(self, slug: str) -> Optional[str]:
         """Returns the original cover-page image path inside the book folder if present."""
@@ -251,14 +279,19 @@ class BookService:
             return requested_lang, True
         return languages[0], False
 
-    def get_chapters_sidebar(self, slug: str) -> list[dict[str, Any]]:
+    def get_chapters_sidebar(
+        self, slug: str, viewer_username: Optional[str] = None, is_admin: bool = False
+    ) -> list[dict[str, Any]]:
         """
         Returns bilingual chapter list for the reader sidebar:
-        [{id, label, label_en, title, title_en, available_am, available_en}, ...]
+        [{id, label, label_en, title, title_en}, ...]
         """
-        book = self.get_book(slug)
+        book = self.get_book(slug, viewer_username=viewer_username, is_admin=is_admin)
         if not book:
             return []
+
+        if book.get('source') == 'database' and self.book_repository is not None:
+            return self.book_repository.get_chapters_sidebar(slug)
 
         if book['format'] == 'sections_json':
             sections_am = self.content_service.get_all_sections('am')
@@ -297,12 +330,19 @@ class BookService:
             })
         return items
 
-    def get_chapter(self, slug: str, chapter_id: int, lang: str = 'am') -> Optional[dict[str, Any]]:
+    def get_chapter(
+        self,
+        slug: str,
+        chapter_id: int,
+        lang: str = 'am',
+        viewer_username: Optional[str] = None,
+        is_admin: bool = False,
+    ) -> Optional[dict[str, Any]]:
         """
         Loads a single chapter for the requested book and language.
         For markdown books, converts Markdown -> sanitized HTML and caches in memory.
         """
-        book = self.get_book(slug)
+        book = self.get_book(slug, viewer_username=viewer_username, is_admin=is_admin)
         if not book:
             return None
 
@@ -312,6 +352,30 @@ class BookService:
             return None
 
         resolved_lang, exact_lang = self.resolve_content_lang(book, lang)
+
+        if book.get('source') == 'database' and self.book_repository is not None:
+            db_ch = self.book_repository.get_chapter(slug, chapter_id)
+            if not db_ch:
+                return None
+            ch_lang = db_ch['language']
+            exact = (ch_lang == lang)
+            label_prefix = (
+                book.get('chapter_label_en', 'Chapter')
+                if ch_lang == 'en'
+                else book.get('chapter_label_am', 'ምዕራፍ')
+            )
+            return {
+                'id': db_ch['id'],
+                'book_slug': slug,
+                'label': f"{label_prefix} {db_ch['id']}",
+                'title': db_ch['title'],
+                'body': db_ch['body'],
+                'body_html': db_ch['body_html'],
+                'format': 'markdown',
+                'language': ch_lang,
+                'exact_language': exact,
+                'reading_seconds': db_ch['reading_seconds'],
+            }
 
         if book['format'] == 'sections_json':
             sec = self.content_service.get_section(chapter_id, lang=resolved_lang)
