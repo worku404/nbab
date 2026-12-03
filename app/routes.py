@@ -1,7 +1,26 @@
 import math
 import os
-from flask import Blueprint, render_template, current_app, request, jsonify, send_file, session, redirect, url_for, abort
+import re
+import uuid
+from datetime import datetime, timezone
+from flask import Blueprint, render_template, current_app, request, jsonify, send_file, session, redirect, url_for, abort, make_response
 from app.services.books import DEFAULT_BOOK_SLUG, format_reading_time
+from app.services.book_repository import (
+    BookAccessError,
+    BookAccessPolicy,
+    BookNotFoundError,
+    BookRepositoryError,
+    BookStatus,
+)
+from app.services.dispatcher import DispatcherConfigError, DispatcherError
+from app.services.pdf_jobs import (
+    ActiveJobExistsError,
+    JobStatus,
+    PdfJobRepository,
+    PdfJobValidationError,
+    UploadQuotaExceededError,
+)
+from app.services.storage import StorageConfigurationError, StorageOperationError
 
 bp = Blueprint('main', __name__)
 
@@ -11,6 +30,20 @@ BOOKS_PER_PAGE = 12
 def _get_ui_lang() -> str:
     lang = request.args.get('lang') or request.cookies.get('lang') or 'am'
     return 'en' if lang == 'en' else 'am'
+
+
+def _viewer_context() -> tuple[bool, str | None, bool]:
+    """Returns (db_available, username, is_admin) for the current request."""
+    db_available = current_app.db_service.check_availability()
+    username = session.get('username') if db_available else None
+    is_admin = current_app.user_service.is_admin(username) if (db_available and username) else False
+    return db_available, username, is_admin
+
+
+@bp.app_context_processor
+def inject_viewer_flags():
+    _, _, is_admin = _viewer_context()
+    return {'nav_is_admin': is_admin}
 
 
 def _build_book_card(book: dict, enrolled_counts: dict, book_likes: dict, user_states: dict, user_liked_slugs: set, ui_lang: str) -> dict:
@@ -71,10 +104,9 @@ def home():
         return redirect(url_for('main.read_book', slug=DEFAULT_BOOK_SLUG, law=request.args.get('law')))
 
     ui_lang = _get_ui_lang()
-    db_available = current_app.db_service.check_availability()
-    username = session.get('username') if db_available else None
+    db_available, username, is_admin = _viewer_context()
 
-    books = current_app.book_service.get_all_books()
+    books = current_app.book_service.get_all_books(viewer_username=username, is_admin=is_admin)
     enrolled_counts = current_app.user_service.get_all_enrollment_counts() if db_available else {}
     book_likes = current_app.likes_service.get_all_book_likes() if db_available else {}
     user_states = current_app.user_service.get_user_book_states(username) if (db_available and username) else {}
@@ -114,8 +146,7 @@ def home():
 @bp.route('/books')
 def books_catalog():
     ui_lang = _get_ui_lang()
-    db_available = current_app.db_service.check_availability()
-    username = session.get('username') if db_available else None
+    db_available, username, is_admin = _viewer_context()
 
     page_str = request.args.get('page', '1')
     try:
@@ -123,7 +154,7 @@ def books_catalog():
     except ValueError:
         page = 1
 
-    books = current_app.book_service.get_all_books()
+    books = current_app.book_service.get_all_books(viewer_username=username, is_admin=is_admin)
     enrolled_counts = current_app.user_service.get_all_enrollment_counts() if db_available else {}
     book_likes = current_app.likes_service.get_all_book_likes() if db_available else {}
     user_states = current_app.user_service.get_user_book_states(username) if (db_available and username) else {}
@@ -157,13 +188,11 @@ def books_catalog():
 
 @bp.route('/books/<slug>')
 def book_overview(slug):
-    book = current_app.book_service.get_book(slug)
+    ui_lang = _get_ui_lang()
+    db_available, username, is_admin = _viewer_context()
+    book = current_app.book_service.get_book(slug, viewer_username=username, is_admin=is_admin)
     if not book:
         abort(404)
-
-    ui_lang = _get_ui_lang()
-    db_available = current_app.db_service.check_availability()
-    username = session.get('username') if db_available else None
 
     enrolled_count = current_app.user_service.get_enrollment_count(slug) if db_available else 0
     likes_count = current_app.likes_service.get_book_likes(slug) if db_available else 0
@@ -172,7 +201,7 @@ def book_overview(slug):
     enrollment = current_app.user_service.get_enrollment(username, slug) if (db_available and username) else None
     completed_chapters = set(current_app.user_service.get_progress(username, book_slug=slug)) if (db_available and username) else set()
 
-    chapters = current_app.book_service.get_chapters_sidebar(slug)
+    chapters = current_app.book_service.get_chapters_sidebar(slug, viewer_username=username, is_admin=is_admin)
     total_chapters = len(chapters)
     completed_count = len(completed_chapters)
     progress_percent = min(100, round((completed_count / total_chapters) * 100)) if total_chapters > 0 else 0
@@ -201,6 +230,14 @@ def book_overview(slug):
         'progress_percent': progress_percent,
         'read_time_am': format_reading_time(secs_am, 'am'),
         'read_time_en': format_reading_time(secs_en, 'en'),
+        'source': book.get('source', 'filesystem'),
+        'status': book.get('status', 'public'),
+        'rejection_reason': book.get('rejection_reason'),
+        'can_edit': bool(
+            username
+            and book.get('source') == 'database'
+            and BookAccessPolicy.can_edit(book, username, is_admin=is_admin)
+        ),
     }
 
     return render_template(
@@ -216,12 +253,10 @@ def book_overview(slug):
 
 @bp.route('/books/<slug>/enroll', methods=['POST'])
 def enroll_book(slug):
-    book = current_app.book_service.get_book(slug)
+    db_available, username, is_admin = _viewer_context()
+    book = current_app.book_service.get_book(slug, viewer_username=username, is_admin=is_admin)
     if not book:
         abort(404)
-
-    db_available = current_app.db_service.check_availability()
-    username = session.get('username') if db_available else None
 
     if username and db_available:
         current_app.user_service.enroll_book(username, slug, chapter_id=1)
@@ -229,11 +264,38 @@ def enroll_book(slug):
     return redirect(url_for('main.read_book', slug=slug, chapter=1))
 
 
+_SAFE_ASSET_FILENAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(?:webp|png|jpe?g)$', re.IGNORECASE)
+_SHA256_RE = re.compile(r'^[0-9a-f]{64}$')
+
+
+def _apply_asset_cache_headers(response, book: dict):
+    if book.get('status') == 'public':
+        response.headers['Cache-Control'] = 'public, max-age=3600'
+    else:
+        response.headers['Cache-Control'] = 'private, max-age=300'
+    return response
+
+
 @bp.route('/books/<slug>/cover')
 def book_cover(slug):
-    book = current_app.book_service.get_book(slug)
+    db_available, username, is_admin = _viewer_context()
+    book = current_app.book_service.get_book(slug, viewer_username=username, is_admin=is_admin)
     if not book:
         abort(404)
+
+    if book.get('source') == 'database':
+        cover_key = book.get('cover_key')
+        if not cover_key:
+            abort(404)
+        try:
+            signed_url = current_app.storage_service.create_presigned_download_url(
+                cover_key,
+                expires_in=3600,
+            )
+        except (StorageConfigurationError, StorageOperationError):
+            abort(503)
+        response = make_response(redirect(signed_url, code=302))
+        return _apply_asset_cache_headers(response, book)
 
     cover_path = current_app.book_service.get_book_cover_file(slug)
     if not cover_path or not os.path.exists(cover_path):
@@ -264,15 +326,13 @@ def favicon():
 
 @bp.route('/books/<slug>/read')
 def read_book(slug):
-    book = current_app.book_service.get_book(slug)
+    ui_lang = _get_ui_lang()
+    db_available, username, is_admin = _viewer_context()
+    book = current_app.book_service.get_book(slug, viewer_username=username, is_admin=is_admin)
     if not book:
         abort(404)
 
-    ui_lang = _get_ui_lang()
-    db_available = current_app.db_service.check_availability()
-    username = session.get('username') if db_available else None
-
-    sections = current_app.book_service.get_chapters_sidebar(slug)
+    sections = current_app.book_service.get_chapters_sidebar(slug, viewer_username=username, is_admin=is_admin)
     valid_ids = {s['id'] for s in sections}
 
     # Resolve requested chapter (?chapter= or legacy ?law=)
@@ -294,10 +354,14 @@ def read_book(slug):
     if chapter_id is None:
         chapter_id = sections[0]['id'] if sections else 1
 
-    active_section = current_app.book_service.get_chapter(slug, chapter_id, lang=ui_lang)
+    active_section = current_app.book_service.get_chapter(
+        slug, chapter_id, lang=ui_lang, viewer_username=username, is_admin=is_admin
+    )
     if not active_section:
         chapter_id = sections[0]['id'] if sections else 1
-        active_section = current_app.book_service.get_chapter(slug, chapter_id, lang=ui_lang)
+        active_section = current_app.book_service.get_chapter(
+            slug, chapter_id, lang=ui_lang, viewer_username=username, is_admin=is_admin
+        )
 
     completed_laws = []
     if username and db_available:
@@ -344,16 +408,16 @@ def read_book(slug):
 # --- Multi-Book APIs ---
 
 def _chapter_json_payload(slug: str, chapter_id: int, lang: str):
-    book = current_app.book_service.get_book(slug)
+    db_available, username, is_admin = _viewer_context()
+    book = current_app.book_service.get_book(slug, viewer_username=username, is_admin=is_admin)
     if not book:
         return jsonify({'error': 'Book not found'}), 404
 
-    chapter = current_app.book_service.get_chapter(slug, chapter_id, lang=lang)
+    chapter = current_app.book_service.get_chapter(
+        slug, chapter_id, lang=lang, viewer_username=username, is_admin=is_admin
+    )
     if not chapter:
         return jsonify({'error': 'Section not found'}), 404
-
-    db_available = current_app.db_service.check_availability()
-    username = session.get('username') if db_available else None
     if db_available and username:
         likes_count = current_app.likes_service.get_likes(chapter_id, book_slug=slug)
         has_liked = current_app.likes_service.has_liked(username, chapter_id, book_slug=slug)
@@ -390,14 +454,16 @@ def get_book_chapter_api(slug, chapter_id):
 
 @bp.route('/api/books/<slug>/chapters/<int:chapter_id>/like', methods=['POST'])
 def like_book_chapter_api(slug, chapter_id):
-    if not current_app.db_service.check_availability():
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
         return jsonify({'error': 'የውሂብ ጎታው መስመር ላይ አይደለም። (Database is offline. Liking is temporarily unavailable.)'}), 503
 
-    chapter = current_app.book_service.get_chapter(slug, chapter_id)
+    chapter = current_app.book_service.get_chapter(
+        slug, chapter_id, viewer_username=username, is_admin=is_admin
+    )
     if not chapter:
         return jsonify({'error': 'Section not found'}), 404
 
-    username = session.get('username')
     if not username:
         return jsonify({
             'error': 'ሕጉን ለመውደድ እባክዎ ይግቡ (Please log in to like this law.)',
@@ -413,14 +479,14 @@ def like_book_chapter_api(slug, chapter_id):
 
 @bp.route('/api/books/<slug>/like', methods=['POST'])
 def like_book_api(slug):
-    if not current_app.db_service.check_availability():
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
         return jsonify({'error': 'የውሂብ ጎታው መስመር ላይ አይደለም። (Database is offline.)'}), 503
 
-    book = current_app.book_service.get_book(slug)
+    book = current_app.book_service.get_book(slug, viewer_username=username, is_admin=is_admin)
     if not book:
         return jsonify({'error': 'Book not found'}), 404
 
-    username = session.get('username')
     if not username:
         return jsonify({
             'error': 'መጽሐፉን ለመውደድ እባክዎ ይግቡ (Please log in to like this book.)',
@@ -585,3 +651,487 @@ def complete_law(slug=None):
             'book_slug': target_slug
         }), 200
     return jsonify({'error': 'Failed to save progress.'}), 500
+
+
+# --- Protected Book Assets & PDF Upload / Job APIs ---
+
+@bp.route('/api/books/<slug>/assets/<path:filename>')
+def book_asset(slug, filename):
+    db_available, username, is_admin = _viewer_context()
+    book = current_app.book_service.get_book(slug, viewer_username=username, is_admin=is_admin)
+    if not book:
+        abort(404)
+
+    if (
+        not filename
+        or '/' in filename
+        or '\\' in filename
+        or '..' in filename
+        or not _SAFE_ASSET_FILENAME_RE.match(filename)
+    ):
+        abort(400)
+
+    object_key = f"books/{slug}/images/{filename}"
+    try:
+        signed_url = current_app.storage_service.create_presigned_download_url(
+            object_key,
+            expires_in=3600,
+        )
+    except (StorageConfigurationError, StorageOperationError):
+        abort(503)
+
+    response = make_response(redirect(signed_url, code=302))
+    return _apply_asset_cache_headers(response, book)
+
+
+@bp.route('/upload')
+def upload_page():
+    db_available, username, is_admin = _viewer_context()
+    ui_lang = _get_ui_lang()
+    recent_jobs = []
+    used_today = 0
+    active_job = None
+    remaining_today = PdfJobRepository.DAILY_USER_LIMIT
+
+    if db_available and username:
+        recent_jobs = current_app.pdf_job_repository.list_user_jobs(username, limit=10)
+        used_today = current_app.pdf_job_repository.count_recent_jobs(username, hours=24)
+        active_job = next((j for j in recent_jobs if j.get('status') in JobStatus.ACTIVE), None)
+        remaining_today = None if is_admin else max(0, PdfJobRepository.DAILY_USER_LIMIT - used_today)
+
+    return render_template(
+        'upload.html',
+        ui_lang=ui_lang,
+        db_available=db_available,
+        username=username,
+        is_admin=is_admin,
+        recent_jobs=recent_jobs,
+        used_today=used_today,
+        remaining_today=remaining_today,
+        daily_limit=PdfJobRepository.DAILY_USER_LIMIT,
+        max_size_mb=PdfJobRepository.MAX_FILE_SIZE_BYTES // (1024 * 1024),
+        max_pages=PdfJobRepository.MAX_PAGES,
+        active_job=active_job,
+    )
+
+
+@bp.route('/api/uploads/presign', methods=['POST'])
+def presign_pdf_upload():
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'JSON request body is required.'}), 400
+
+    filename = str(data.get('filename') or '').strip()
+    if not filename or not filename.lower().endswith('.pdf'):
+        return jsonify({'error': 'Only .pdf files are supported.'}), 400
+
+    content_type = str(data.get('content_type') or '').strip().lower()
+    if content_type != 'application/pdf':
+        return jsonify({'error': 'content_type must be application/pdf.'}), 400
+
+    raw_size = data.get('file_size_bytes')
+    if isinstance(raw_size, bool) or not isinstance(raw_size, int):
+        return jsonify({'error': 'file_size_bytes must be an integer.'}), 400
+
+    raw_sha256 = data.get('sha256')
+    pdf_sha256 = None
+    if raw_sha256 is not None and str(raw_sha256).strip() != '':
+        pdf_sha256 = str(raw_sha256).strip().lower()
+        if not _SHA256_RE.match(pdf_sha256):
+            return jsonify({'error': 'sha256 must be a 64-character hex digest.'}), 400
+
+    pdf_b2_key = f"uploads/{username}/{uuid.uuid4().hex}.pdf"
+
+    try:
+        job = current_app.pdf_job_repository.create_job(
+            owner_username=username,
+            pdf_b2_key=pdf_b2_key,
+            file_size_bytes=raw_size,
+            pdf_sha256=pdf_sha256,
+            is_admin=is_admin,
+        )
+    except PdfJobValidationError as exc:
+        return jsonify({'error': str(exc)}), 400
+    except ActiveJobExistsError as exc:
+        return jsonify({'error': str(exc)}), 409
+    except UploadQuotaExceededError as exc:
+        return jsonify({'error': str(exc)}), 429
+
+    try:
+        upload_url = current_app.storage_service.create_presigned_upload_url(
+            pdf_b2_key,
+            content_type='application/pdf',
+            expires_in=900,
+        )
+    except (StorageConfigurationError, StorageOperationError) as exc:
+        current_app.pdf_job_repository.update_job(
+            job['job_id'],
+            status=JobStatus.FAILED,
+            error_message=str(exc),
+        )
+        return jsonify({'error': str(exc)}), 503
+
+    return jsonify({
+        'job_id': job['job_id'],
+        'upload_url': upload_url,
+        'pdf_b2_key': pdf_b2_key,
+        'max_size_bytes': PdfJobRepository.MAX_FILE_SIZE_BYTES,
+    }), 200
+
+
+@bp.route('/api/uploads/<job_id>/start', methods=['POST'])
+def start_pdf_upload_job(job_id):
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    job = current_app.pdf_job_repository.get_job(job_id)
+    if not job or (job['owner_username'] != username and not is_admin):
+        return jsonify({'error': 'Job not found'}), 404
+
+    if job['status'] != JobStatus.UPLOADING:
+        return jsonify({'error': f"Job cannot be started from status '{job['status']}'."}), 409
+
+    try:
+        exists = current_app.storage_service.object_exists(job['pdf_b2_key'])
+    except (StorageConfigurationError, StorageOperationError) as exc:
+        return jsonify({'error': str(exc)}), 503
+
+    if not exists:
+        return jsonify({'error': 'Uploaded PDF was not found in object storage.'}), 400
+
+    current_app.pdf_job_repository.update_job(
+        job_id,
+        status=JobStatus.QUEUED,
+        stage_message='Queued for background worker',
+        progress_percent=5,
+    )
+
+    try:
+        current_app.job_dispatcher.dispatch_pdf_job(job_id)
+    except DispatcherConfigError as exc:
+        current_app.pdf_job_repository.update_job(
+            job_id,
+            status=JobStatus.FAILED,
+            error_message=str(exc),
+        )
+        return jsonify({'error': str(exc)}), 503
+    except DispatcherError as exc:
+        current_app.pdf_job_repository.update_job(
+            job_id,
+            status=JobStatus.FAILED,
+            error_message=str(exc),
+        )
+        return jsonify({'error': str(exc)}), 502
+
+    return jsonify({
+        'job_id': job_id,
+        'status': JobStatus.QUEUED,
+        'status_url': url_for('main.job_status_page', job_id=job_id),
+    }), 202
+
+
+@bp.route('/jobs/<job_id>')
+def job_status_page(job_id):
+    db_available, username, is_admin = _viewer_context()
+    ui_lang = _get_ui_lang()
+    if not db_available:
+        abort(503)
+    if not username:
+        return render_template(
+            'job_status.html',
+            ui_lang=ui_lang,
+            db_available=db_available,
+            username=None,
+            is_admin=False,
+            job=None,
+            auth_required=True,
+        )
+
+    job = current_app.pdf_job_repository.get_job(job_id)
+    if not job or (job['owner_username'] != username and not is_admin):
+        abort(404)
+
+    return render_template(
+        'job_status.html',
+        ui_lang=ui_lang,
+        db_available=db_available,
+        username=username,
+        is_admin=is_admin,
+        job=job,
+        auth_required=False,
+    )
+
+
+@bp.route('/api/jobs/<job_id>')
+def get_job_status(job_id):
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    job = current_app.pdf_job_repository.get_job(job_id)
+    if not job or (job['owner_username'] != username and not is_admin):
+        return jsonify({'error': 'Job not found'}), 404
+
+    return jsonify({
+        'job_id': job['job_id'],
+        'owner_username': job['owner_username'],
+        'book_slug': job.get('book_slug'),
+        'status': job['status'],
+        'stage_message': job.get('stage_message'),
+        'progress_percent': job.get('progress_percent', 0),
+        'page_count': job.get('page_count'),
+        'file_size_bytes': job.get('file_size_bytes'),
+        'error_message': job.get('error_message'),
+        'created_at': job.get('created_at'),
+        'updated_at': job.get('updated_at'),
+    }), 200
+
+
+# --- Draft Editor & Admin Moderation Routes (Phase 4) ---
+
+@bp.route('/books/<slug>/edit')
+def draft_editor_page(slug):
+    db_available, username, is_admin = _viewer_context()
+    ui_lang = _get_ui_lang()
+    if not db_available:
+        abort(503)
+
+    book = current_app.book_repository.get_book(slug)
+    if not book or not username or not BookAccessPolicy.can_edit(book, username, is_admin=is_admin):
+        abort(404)
+
+    chapters_sidebar = current_app.book_repository.get_chapters_sidebar(slug)
+    raw_chapter = request.args.get('chapter')
+    selected_chapter = None
+    if chapters_sidebar:
+        try:
+            target_id = int(raw_chapter) if raw_chapter else int(chapters_sidebar[0]['id'])
+        except (ValueError, TypeError):
+            target_id = int(chapters_sidebar[0]['id'])
+        selected_chapter = current_app.book_repository.get_chapter(slug, target_id)
+
+    return render_template(
+        'draft_editor.html',
+        ui_lang=ui_lang,
+        db_available=db_available,
+        username=username,
+        is_admin=is_admin,
+        book=book,
+        chapters_sidebar=chapters_sidebar,
+        selected_chapter=selected_chapter,
+    )
+
+
+@bp.route('/api/books/<slug>/metadata', methods=['PATCH'])
+def update_book_metadata_api(slug):
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'JSON request body is required.'}), 400
+
+    allowed_fields = ('title_en', 'title_am', 'author_en', 'author_am', 'description_en', 'description_am')
+    updates = {}
+    for key in allowed_fields:
+        if key in data:
+            val = str(data[key] or '').strip()
+            if key in ('title_en', 'title_am') and not val:
+                return jsonify({'error': f'{key} cannot be empty.'}), 400
+            updates[key] = val
+
+    try:
+        updated = current_app.book_repository.update_book_metadata(
+            slug,
+            actor_username=username,
+            is_admin=is_admin,
+            **updates,
+        )
+    except BookNotFoundError as exc:
+        return jsonify({'error': str(exc)}), 404
+    except BookAccessError as exc:
+        return jsonify({'error': str(exc)}), 403
+    except BookRepositoryError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+    return jsonify({'book': updated}), 200
+
+
+@bp.route('/api/books/<slug>/chapters/<int:chapter_id>', methods=['PUT'])
+def update_book_chapter_api(slug, chapter_id):
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'JSON request body is required.'}), 400
+
+    title = str(data.get('title') or '').strip()
+    body_markdown = str(data.get('body_markdown') or '')
+
+    try:
+        updated = current_app.book_repository.update_chapter(
+            slug,
+            chapter_id,
+            actor_username=username,
+            title=title,
+            body_markdown=body_markdown,
+            is_admin=is_admin,
+        )
+    except BookNotFoundError as exc:
+        return jsonify({'error': str(exc)}), 404
+    except BookAccessError as exc:
+        return jsonify({'error': str(exc)}), 403
+    except BookRepositoryError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+    return jsonify({'chapter': updated}), 200
+
+
+@bp.route('/api/books/<slug>/chapters/<int:chapter_id>', methods=['DELETE'])
+def delete_book_chapter_api(slug, chapter_id):
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    try:
+        current_app.book_repository.delete_chapter(
+            slug,
+            chapter_id,
+            actor_username=username,
+            is_admin=is_admin,
+        )
+    except BookNotFoundError as exc:
+        return jsonify({'error': str(exc)}), 404
+    except BookAccessError as exc:
+        return jsonify({'error': str(exc)}), 403
+    except BookRepositoryError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+    return jsonify({'deleted': chapter_id}), 200
+
+
+@bp.route('/api/books/<slug>/submit-review', methods=['POST'])
+def submit_book_review_api(slug):
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    try:
+        updated = current_app.book_repository.request_public_review(
+            slug,
+            actor_username=username,
+            is_admin=is_admin,
+        )
+    except BookNotFoundError as exc:
+        return jsonify({'error': str(exc)}), 404
+    except BookAccessError as exc:
+        return jsonify({'error': str(exc)}), 403
+    except BookRepositoryError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+    return jsonify({'book': updated}), 200
+
+
+@bp.route('/api/books/<slug>', methods=['DELETE'])
+def delete_book_api(slug):
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    try:
+        current_app.book_repository.delete_book(
+            slug,
+            actor_username=username,
+            is_admin=is_admin,
+        )
+    except BookNotFoundError as exc:
+        return jsonify({'error': str(exc)}), 404
+    except BookAccessError as exc:
+        return jsonify({'error': str(exc)}), 403
+    except BookRepositoryError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+    return jsonify({'deleted': slug}), 200
+
+
+@bp.route('/admin/moderation')
+def admin_moderation_page():
+    db_available, username, is_admin = _viewer_context()
+    ui_lang = _get_ui_lang()
+    if not db_available:
+        abort(503)
+    if not username or not is_admin:
+        abort(403)
+
+    pending_books = current_app.book_repository.list_pending_books()
+    return render_template(
+        'admin_moderation.html',
+        ui_lang=ui_lang,
+        db_available=db_available,
+        username=username,
+        is_admin=is_admin,
+        pending_books=pending_books,
+    )
+
+
+@bp.route('/api/admin/books/<slug>/moderate', methods=['POST'])
+def moderate_book_api(slug):
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+    if not is_admin:
+        return jsonify({'error': 'Forbidden'}), 403
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'JSON request body is required.'}), 400
+
+    action = str(data.get('action') or '').strip().lower()
+    if action not in ('approve', 'reject'):
+        return jsonify({'error': "action must be 'approve' or 'reject'."}), 400
+
+    reason = str(data.get('reason') or '').strip()
+    if action == 'reject' and not reason:
+        return jsonify({'error': 'Rejection reason is required.'}), 400
+
+    try:
+        updated = current_app.book_repository.moderate_book(
+            slug,
+            approve=(action == 'approve'),
+            is_admin=is_admin,
+            reason=reason if action == 'reject' else None,
+        )
+    except BookNotFoundError as exc:
+        return jsonify({'error': str(exc)}), 404
+    except BookAccessError as exc:
+        return jsonify({'error': str(exc)}), 403
+    except BookRepositoryError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+    return jsonify({'book': updated}), 200

@@ -4,6 +4,10 @@ from datetime import timedelta
 from flask import Flask, request, g
 from app.services.content import ContentService
 from app.services.books import BookService
+from app.services.book_repository import DatabaseBookRepository
+from app.services.pdf_jobs import PdfJobRepository
+from app.services.storage import B2StorageService
+from app.services.dispatcher import GitHubActionsDispatcher
 from app.services.likes import LikesService
 from app.services.tts import TTSService
 from app.services.user import UserService
@@ -60,9 +64,13 @@ def create_app(test_config=None):
         data_path=app.config['CONTENT_JSON_PATH'],
         data_path_en=app.config.get('CONTENT_EN_JSON_PATH')
     )
+    book_repository = DatabaseBookRepository(db_service=db_service)
+    pdf_job_repository = PdfJobRepository(db_service=db_service)
+    storage_service = B2StorageService()
     book_service = BookService(
         books_dir=app.config['BOOKS_DIR'],
-        content_service=content_service
+        content_service=content_service,
+        book_repository=book_repository
     )
     likes_service = LikesService(db_service=db_service)
     tts_service = TTSService(
@@ -74,6 +82,10 @@ def create_app(test_config=None):
     # Store services on the app object for easy retrieval in blueprints/routes
     app.db_service = db_service
     app.content_service = content_service
+    app.book_repository = book_repository
+    app.pdf_job_repository = pdf_job_repository
+    app.storage_service = storage_service
+    app.job_dispatcher = GitHubActionsDispatcher()
     app.book_service = book_service
     app.likes_service = likes_service
     app.tts_service = tts_service

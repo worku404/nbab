@@ -82,9 +82,23 @@
             <a href="/books/{{ book.slug }}/read?chapter=1" class="btn-lapis detail-primary-cta"
                 data-am="በነፃ ያንብቡ" data-en="Start Reading">በነፃ ያንብቡ</a>
             {% if db_available %}
+            {% if book.can_edit %}
+            <a href="/books/{{ book.slug }}/edit" class="btn-outline"
+                data-am="ረቂቅ አርትዕ ({{ book.status }})" data-en="Edit Draft ({{ book.status }})">
+                {{ ('Edit Draft (' ~ book.status ~ ')') if ui_lang == 'en' else ('ረቂቅ አርትዕ (' ~ book.status ~ ')') }}
+            </a>
+            {% endif %}
+
             <button type="button" class="btn-outline js-open-auth"
                 data-am="እድገትዎን ለማስቀመጥ ይግቡ" data-en="Login to track progress">እድገትዎን ለማስቀመጥ ይግቡ</button>
             {% endif %}
+            {% endif %}
+
+            {% if book.can_edit %}
+            <a href="/books/{{ book.slug }}/edit" class="btn-outline"
+                data-am="ረቂቅ አርትዕ ({{ book.status }})" data-en="Edit Draft ({{ book.status }})">
+                {{ ('Edit Draft (' ~ book.status ~ ')') if ui_lang == 'en' else ('ረቂቅ አርትዕ (' ~ book.status ~ ')') }}
+            </a>
             {% endif %}
 
             <button type="button"

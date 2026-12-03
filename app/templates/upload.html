@@ -1,0 +1,166 @@
+{% extends "base_platform.html" %}
+
+{% block title %}Upload PDF — Nebab{% endblock %}
+
+{% block content %}
+<section class="upload-page">
+    <header class="upload-header">
+        <p class="upload-eyebrow" data-am="PDF ወደ የንባብ መጽሐፍ" data-en="PDF to Reading Book">
+            {{ 'PDF to Reading Book' if ui_lang == 'en' else 'PDF ወደ የንባብ መጽሐፍ' }}
+        </p>
+        <h1 class="upload-title" data-am="መጽሐፍ ስቀል" data-en="Upload a PDF">
+            {{ 'Upload a PDF' if ui_lang == 'en' else 'መጽሐፍ ስቀል' }}
+        </h1>
+        <p class="upload-subtitle"
+           data-am="ጽሑፍንና ስዕሎችን አውጥተን በምዕራፍ ከፍለን በግል ረቂቅ ውስጥ እናዘጋጅልዎታለን።"
+           data-en="We extract text and inline figures, organize chapters, and save a private draft for your review.">
+            {{ 'We extract text and inline figures, organize chapters, and save a private draft for your review.' if ui_lang == 'en' else 'ጽሑፍንና ስዕሎችን አውጥተን በምዕራፍ ከፍለን በግል ረቂቅ ውስጥ እናዘጋጅልዎታለን።' }}
+        </p>
+    </header>
+
+    {% if not db_available %}
+    <div class="upload-alert upload-alert-error" role="alert"
+         data-am="የውሂብ ጎታው መስመር ላይ አይደለም። መጽሐፍ መስቀል ለጊዜው አይቻልም።"
+         data-en="Database is offline. PDF uploads are temporarily unavailable.">
+        {{ 'Database is offline. PDF uploads are temporarily unavailable.' if ui_lang == 'en' else 'የውሂብ ጎታው መስመር ላይ አይደለም። መጽሐፍ መስቀል ለጊዜው አይቻልም።' }}
+    </div>
+    {% elif not username %}
+    <div class="upload-card upload-auth-card">
+        <h2 class="upload-card-title" data-am="ለመስቀል መግባት ያስፈልጋል" data-en="Sign in to upload">
+            {{ 'Sign in to upload' if ui_lang == 'en' else 'ለመስቀል መግባት ያስፈልጋል' }}
+        </h2>
+        <p class="upload-card-desc"
+           data-am="የሚሰቅሏቸው መጻሕፍት በነባሪ በእርስዎ መለያ ውስጥ በግል ረቂቅ ይቀመጣሉ።"
+           data-en="Uploaded books are saved as private drafts in your account by default.">
+            {{ 'Uploaded books are saved as private drafts in your account by default.' if ui_lang == 'en' else 'የሚሰቅሏቸው መጻሕፍት በነባሪ በእርስዎ መለያ ውስጥ በግል ረቂቅ ይቀመጣሉ።' }}
+        </p>
+        <div class="upload-auth-actions">
+            <button type="button" class="btn-lapis" onclick="openAuthModal('login')"
+                    data-am="ግባ" data-en="Sign In">
+                {{ 'Sign In' if ui_lang == 'en' else 'ግባ' }}
+            </button>
+            <button type="button" class="btn-outline" onclick="openAuthModal('register')"
+                    data-am="አካውንት ፍጠር" data-en="Create Account">
+                {{ 'Create Account' if ui_lang == 'en' else 'አካውንት ፍጠር' }}
+            </button>
+        </div>
+    </div>
+    {% else %}
+
+    <div class="upload-quota-strip" aria-label="Upload limits">
+        <div class="quota-item">
+            <span class="quota-label" data-am="የዛሬ ቀሪ ዕድል" data-en="Daily quota">
+                {{ 'Daily quota' if ui_lang == 'en' else 'የዛሬ ቀሪ ዕድል' }}
+            </span>
+            <strong class="quota-value">
+                {% if is_admin %}
+                <span data-am="ያልተገደበ (አስተዳዳሪ)" data-en="Unlimited (Admin)">{{ 'Unlimited (Admin)' if ui_lang == 'en' else 'ያልተገደበ (አስተዳዳሪ)' }}</span>
+                {% else %}
+                {{ remaining_today }} / {{ daily_limit }}
+                {% endif %}
+            </strong>
+        </div>
+        <div class="quota-item">
+            <span class="quota-label" data-am="ከፍተኛ መጠን" data-en="Max file size">
+                {{ 'Max file size' if ui_lang == 'en' else 'ከፍተኛ መጠን' }}
+            </span>
+            <strong class="quota-value">{{ max_size_mb }} MB</strong>
+        </div>
+        <div class="quota-item">
+            <span class="quota-label" data-am="ከፍተኛ ገጾች" data-en="Max pages">
+                {{ 'Max pages' if ui_lang == 'en' else 'ከፍተኛ ገጾች' }}
+            </span>
+            <strong class="quota-value">{{ max_pages }}</strong>
+        </div>
+    </div>
+
+    {% if active_job %}
+    <div class="upload-alert upload-alert-info" role="status">
+        <div>
+            <strong data-am="በሂደት ላይ ያለ ሥራ አለዎት" data-en="You have an active job in progress">
+                {{ 'You have an active job in progress' if ui_lang == 'en' else 'በሂደት ላይ ያለ ሥራ አለዎት' }}
+            </strong>
+            <p class="upload-alert-sub">{{ active_job.stage_message or active_job.status }}</p>
+        </div>
+        <a href="{{ url_for('main.job_status_page', job_id=active_job.job_id) }}" class="btn-outline upload-alert-cta"
+           data-am="ሁኔታውን እይ" data-en="View Status">
+            {{ 'View Status' if ui_lang == 'en' else 'ሁኔታውን እይ' }}
+        </a>
+    </div>
+    {% endif %}
+
+    <div class="upload-card">
+        <form id="pdf-upload-form"
+              data-max-bytes="{{ max_size_mb * 1024 * 1024 }}"
+              data-blocked="{{ 'true' if (active_job or (not is_admin and remaining_today == 0)) else 'false' }}">
+            <label for="pdf-file-input" class="upload-dropzone" id="pdf-dropzone">
+                <input type="file" id="pdf-file-input" accept="application/pdf,.pdf" class="sr-only">
+                <svg class="upload-dropzone-icon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                    <line x1="12" y1="18" x2="12" y2="12"/>
+                    <polyline points="9 15 12 12 15 15"/>
+                </svg>
+                <span class="upload-dropzone-title" id="pdf-file-name"
+                      data-am="PDF ፋይል ይምረጡ ወይም እዚህ ይጣሉ"
+                      data-en="Choose a PDF file or drop it here">
+                    {{ 'Choose a PDF file or drop it here' if ui_lang == 'en' else 'PDF ፋይል ይምረጡ ወይም እዚህ ይጣሉ' }}
+                </span>
+                <span class="upload-dropzone-meta" id="pdf-file-meta"
+                      data-am="እስከ {{ max_size_mb }} MB እና {{ max_pages }} ገጾች"
+                      data-en="Up to {{ max_size_mb }} MB and {{ max_pages }} pages">
+                    {{ ('Up to ' ~ max_size_mb ~ ' MB and ' ~ max_pages ~ ' pages') if ui_lang == 'en' else ('እስከ ' ~ max_size_mb ~ ' MB እና ' ~ max_pages ~ ' ገጾች') }}
+                </span>
+            </label>
+
+            <div class="upload-progress-wrap hidden" id="upload-progress-wrap" aria-live="polite">
+                <div class="upload-progress-header">
+                    <span id="upload-progress-label">Preparing upload...</span>
+                    <span id="upload-progress-pct">0%</span>
+                </div>
+                <div class="upload-progress-track">
+                    <div class="upload-progress-bar" id="upload-progress-bar" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <div class="upload-alert upload-alert-error hidden" id="upload-error-box" role="alert"></div>
+
+            <div class="upload-form-actions">
+                <button type="submit" class="btn-lapis upload-submit-btn" id="upload-submit-btn" disabled
+                        data-am="ስቀል እና አዘጋጅ" data-en="Upload & Process PDF">
+                    {{ 'Upload & Process PDF' if ui_lang == 'en' else 'ስቀል እና አዘጋጅ' }}
+                </button>
+            </div>
+        </form>
+    </div>
+
+    {% if recent_jobs %}
+    <section class="upload-history">
+        <h2 class="upload-history-title" data-am="የቅርብ ጊዜ ሥራዎች" data-en="Recent uploads">
+            {{ 'Recent uploads' if ui_lang == 'en' else 'የቅርብ ጊዜ ሥራዎች' }}
+        </h2>
+        <div class="job-list">
+            {% for job in recent_jobs %}
+            <a href="{{ url_for('main.job_status_page', job_id=job.job_id) }}" class="job-row">
+                <div class="job-row-main">
+                    <span class="job-status-pill status-{{ job.status }}">{{ job.status }}</span>
+                    <span class="job-row-stage">{{ job.stage_message or job.pdf_b2_key.rsplit('/', 1)[-1] }}</span>
+                </div>
+                <div class="job-row-meta">
+                    <span>{{ job.progress_percent or 0 }}%</span>
+                    {% if job.book_slug %}
+                    <span class="job-row-link" data-am="ክፈት" data-en="Open">{{ 'Open' if ui_lang == 'en' else 'ክፈት' }}</span>
+                    {% endif %}
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/upload.js') }}?v=2.0.0"></script>
+{% endblock %}

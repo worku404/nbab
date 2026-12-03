@@ -34,7 +34,7 @@
         href="https://fonts.googleapis.com/css2?family=Abyssinica+SIL&family=Cinzel:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Noto+Sans+Ethiopic:wght@400;500;600&family=Noto+Serif+Ethiopic:wght@400;500;600&display=swap"
         rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.0.2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.0.4') }}">
 </head>
 
 <body class="platform-page">
@@ -52,6 +52,12 @@
                     data-am="መነሻ" data-en="Home">መነሻ</a>
                 <a href="/books" class="nav-pill {% if request.endpoint in ('main.books_catalog', 'main.book_overview') %}active{% endif %}"
                     data-am="መጻሕፍት" data-en="Books">መጻሕፍት</a>
+                <a href="/upload" class="nav-pill {% if request.endpoint in ('main.upload_page', 'main.job_status_page') %}active{% endif %}"
+                    data-am="ስቀል" data-en="Upload">ስቀል</a>
+                {% if nav_is_admin %}
+                <a href="/admin/moderation" class="nav-pill {% if request.endpoint == 'main.admin_moderation_page' %}active{% endif %}"
+                    data-am="ግምገማ" data-en="Review">ግምገማ</a>
+                {% endif %}
             </nav>
 
             <div class="platform-actions">

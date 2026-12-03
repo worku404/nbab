@@ -1,0 +1,103 @@
+{% extends "base_platform.html" %}
+
+{% block title %}Processing Status — Nebab{% endblock %}
+
+{% block content %}
+<section class="upload-page">
+    {% if auth_required %}
+    <div class="upload-card upload-auth-card">
+        <h1 class="upload-card-title" data-am="የሥራውን ሁኔታ ለማየት ይግቡ" data-en="Sign in to view job status">
+            {{ 'Sign in to view job status' if ui_lang == 'en' else 'የሥራውን ሁኔታ ለማየት ይግቡ' }}
+        </h1>
+        <p class="upload-card-desc"
+           data-am="ይህ የመጽሐፍ ዝግጅት ሁኔታ ለባለቤቱ ብቻ የተገደበ ነው።"
+           data-en="This processing job is private to the uploader.">
+            {{ 'This processing job is private to the uploader.' if ui_lang == 'en' else 'ይህ የመጽሐፍ ዝግጅት ሁኔታ ለባለቤቱ ብቻ የተገደበ ነው።' }}
+        </p>
+        <div class="upload-auth-actions">
+            <button type="button" class="btn-lapis" onclick="openAuthModal('login')"
+                    data-am="ግባ" data-en="Sign In">
+                {{ 'Sign In' if ui_lang == 'en' else 'ግባ' }}
+            </button>
+        </div>
+    </div>
+    {% else %}
+    <header class="upload-header">
+        <p class="upload-eyebrow" data-am="የPDF ዝግጅት ሁኔታ" data-en="PDF Processing Status">
+            {{ 'PDF Processing Status' if ui_lang == 'en' else 'የPDF ዝግጅት ሁኔታ' }}
+        </p>
+        <h1 class="upload-title" data-am="መጽሐፍ በመዘጋጀት ላይ" data-en="Job Status">
+            {{ 'Job Status' if ui_lang == 'en' else 'መጽሐፍ በመዘጋጀት ላይ' }}
+        </h1>
+        <p class="upload-subtitle"
+           data-am="ይህ ገጽ በየጥቂት ሰከንዱ ይታደሳል። ገጹን ትተው በኋላ መመለስ ይችላሉ።"
+           data-en="This page updates automatically. You can leave this page and check back later from Upload.">
+            {{ 'This page updates automatically. You can leave this page and check back later from Upload.' if ui_lang == 'en' else 'ይህ ገጽ በየጥቂት ሰከንዱ ይታደሳል። ገጹን ትተው በኋላ መመለስ ይችላሉ።' }}
+        </p>
+    </header>
+
+    <div class="upload-card job-tracker-card"
+         id="job-tracker"
+         data-job-id="{{ job.job_id }}"
+         data-job-status="{{ job.status }}">
+        <div class="job-tracker-top">
+            <span class="job-status-pill status-{{ job.status }}" id="job-status-pill">{{ job.status }}</span>
+            <span class="job-tracker-pct" id="job-progress-pct">{{ job.progress_percent or 0 }}%</span>
+        </div>
+
+        <div class="upload-progress-track">
+            <div class="upload-progress-bar" id="job-progress-bar" style="width: {{ job.progress_percent or 0 }}%"></div>
+        </div>
+
+        <p class="job-stage-text" id="job-stage-message">
+            {{ job.stage_message or 'Waiting for worker...' }}
+        </p>
+
+        <div class="job-meta-row">
+            <span class="job-meta-item">
+                <span data-am="መጠን:" data-en="Size:">{{ 'Size:' if ui_lang == 'en' else 'መጠን:' }}</span>
+                <strong>{{ (job.file_size_bytes / (1024 * 1024)) | round(2) }} MB</strong>
+            </span>
+            <span class="job-meta-item {% if not job.page_count %}hidden{% endif %}" id="job-pages-wrap">
+                <span data-am="ገጾች:" data-en="Pages:">{{ 'Pages:' if ui_lang == 'en' else 'ገጾች:' }}</span>
+                <strong id="job-page-count">{{ job.page_count or '' }}</strong>
+            </span>
+        </div>
+
+        <div class="upload-alert upload-alert-error {% if job.status != 'failed' %}hidden{% endif %}" id="job-error-box" role="alert">
+            {{ job.error_message or 'Processing failed.' }}
+        </div>
+
+        <div class="job-complete-actions {% if not (job.status == 'completed' and job.book_slug) %}hidden{% endif %}" id="job-complete-actions">
+            <a href="{{ url_for('main.draft_editor_page', slug=job.book_slug) if job.book_slug else '#' }}"
+               class="btn-lapis"
+               id="job-edit-book-link"
+               data-am="ረቂቁን አርትዕ" data-en="Edit Draft">
+                {{ 'Edit Draft' if ui_lang == 'en' else 'ረቂቁን አርትዕ' }}
+            </a>
+            <a href="{{ url_for('main.book_overview', slug=job.book_slug) if job.book_slug else '#' }}"
+               class="btn-outline"
+               id="job-open-book-link"
+               data-am="መጽሐፉን ክፈት" data-en="Read Book">
+                {{ 'Read Book' if ui_lang == 'en' else 'መጽሐፉን ክፈት' }}
+            </a>
+            <a href="{{ url_for('main.upload_page') }}" class="btn-outline"
+               data-am="ወደ መስቀያ ተመለስ" data-en="Back to Upload">
+                {{ 'Back to Upload' if ui_lang == 'en' else 'ወደ መስቀያ ተመለስ' }}
+            </a>
+        </div>
+
+        <div class="job-pending-actions {% if job.status in ('completed', 'failed') %}hidden{% endif %}" id="job-pending-actions">
+            <a href="{{ url_for('main.upload_page') }}" class="btn-outline"
+               data-am="ወደ መስቀያ ተመለስ" data-en="Back to Upload">
+                {{ 'Back to Upload' if ui_lang == 'en' else 'ወደ መስቀያ ተመለስ' }}
+            </a>
+        </div>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/upload.js') }}?v=2.0.0"></script>
+{% endblock %}

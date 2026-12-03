@@ -1,0 +1,63 @@
+{% extends "base_platform.html" %}
+
+{% block title %}Moderation Queue — Nebab{% endblock %}
+
+{% block content %}
+<section class="editor-page">
+    <header class="upload-header">
+        <p class="upload-eyebrow" data-am="የአስተዳዳሪ ግምገማ" data-en="Admin Moderation">
+            {{ 'Admin Moderation' if ui_lang == 'en' else 'የአስተዳዳሪ ግምገማ' }}
+        </p>
+        <h1 class="upload-title" data-am="ለሕዝብ ይሁንታ የቀረቡ መጻሕፍት" data-en="Pending Public Reviews">
+            {{ 'Pending Public Reviews' if ui_lang == 'en' else 'ለሕዝብ ይሁንታ የቀረቡ መጻሕፍት' }}
+        </h1>
+    </header>
+
+    <div class="upload-alert upload-alert-error hidden" id="mod-error" role="alert"></div>
+
+    {% if not pending_books %}
+    <div class="upload-card">
+        <p class="upload-card-desc" data-am="በአሁኑ ጊዜ በግምገማ ላይ ያለ መጽሐፍ የለም።" data-en="There are no books waiting for review right now.">
+            {{ 'There are no books waiting for review right now.' if ui_lang == 'en' else 'በአሁኑ ጊዜ በግምገማ ላይ ያለ መጽሐፍ የለም።' }}
+        </p>
+    </div>
+    {% else %}
+    <div class="mod-list">
+        {% for book in pending_books %}
+        <article class="upload-card mod-card" data-slug="{{ book.slug }}">
+            <div class="mod-card-head">
+                <div>
+                    <h2 class="upload-card-title">{{ book.title_en }}</h2>
+                    <p class="upload-card-desc">{{ book.title_am }} · Owner: <strong>{{ book.owner_username }}</strong></p>
+                </div>
+                <span class="job-status-pill">{{ book.status }}</span>
+            </div>
+
+            <div class="mod-card-links">
+                <a href="/books/{{ book.slug }}" class="btn-outline" data-am="መጽሐፉን እይ" data-en="Preview">Preview</a>
+                <a href="/books/{{ book.slug }}/edit" class="btn-outline" data-am="አርትዕ" data-en="Edit">Edit</a>
+            </div>
+
+            <div class="mod-actions">
+                <button type="button" class="btn-lapis js-mod-approve" data-slug="{{ book.slug }}"
+                        data-am="አጽድቅ እና አትም" data-en="Approve & Publish">
+                    Approve & Publish
+                </button>
+                <div class="mod-reject-group">
+                    <input type="text" class="editor-input js-mod-reason" data-slug="{{ book.slug }}"
+                           placeholder="Rejection reason (required to reject)">
+                    <button type="button" class="btn-outline btn-danger-outline js-mod-reject" data-slug="{{ book.slug }}">
+                        Reject
+                    </button>
+                </div>
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/editor.js') }}?v=2.0.0"></script>
+{% endblock %}

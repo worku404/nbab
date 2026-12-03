@@ -1,0 +1,135 @@
+{% extends "base_platform.html" %}
+
+{% block title %}Edit Draft — {{ book.title_en }}{% endblock %}
+
+{% block content %}
+<section class="editor-page" data-slug="{{ book.slug }}">
+    <header class="editor-header">
+        <div class="editor-header-main">
+            <p class="upload-eyebrow" data-am="የረቂቅ አርታኢ" data-en="Draft Editor">
+                {{ 'Draft Editor' if ui_lang == 'en' else 'የረቂቅ አርታኢ' }}
+            </p>
+            <h1 class="upload-title">{{ book.title_am if ui_lang == 'am' else book.title_en }}</h1>
+            <div class="editor-status-row">
+                <span class="job-status-pill status-{{ book.status }}" id="book-status-pill">{{ book.status }}</span>
+                <a href="/books/{{ book.slug }}" class="editor-text-link" data-am="መጽሐፉን እይ" data-en="Preview Book">
+                    {{ 'Preview Book' if ui_lang == 'en' else 'መጽሐፉን እይ' }}
+                </a>
+            </div>
+        </div>
+        <div class="editor-header-actions">
+            {% if book.status != 'public' %}
+            <button type="button" class="btn-lapis" id="submit-review-btn"
+                    {% if book.status == 'pending_approval' %}disabled{% endif %}
+                    data-am="ለሕዝብ ግምገማ ላክ" data-en="Submit for Public Review">
+                {{ 'Pending Admin Review' if book.status == 'pending_approval' else ('Submit for Public Review' if ui_lang == 'en' else 'ለሕዝብ ግምገማ ላክ') }}
+            </button>
+            {% endif %}
+            <button type="button" class="btn-outline btn-danger-outline" id="delete-book-btn"
+                    data-am="መጽሐፉን ሰርዝ" data-en="Delete Book">
+                {{ 'Delete Book' if ui_lang == 'en' else 'መጽሐፉን ሰርዝ' }}
+            </button>
+        </div>
+    </header>
+
+    {% if book.status == 'rejected' and book.rejection_reason %}
+    <div class="upload-alert upload-alert-error" role="alert">
+        <div>
+            <strong data-am="ተቀባይነት አላገኘም" data-en="Changes requested">
+                {{ 'Changes requested' if ui_lang == 'en' else 'ተቀባይነት አላገኘም' }}
+            </strong>
+            <p class="upload-alert-sub">{{ book.rejection_reason }}</p>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="upload-alert upload-alert-info hidden" id="editor-feedback" role="status"></div>
+    <div class="upload-alert upload-alert-error hidden" id="editor-error" role="alert"></div>
+
+    <div class="upload-card">
+        <h2 class="upload-card-title" data-am="የመጽሐፍ መረጃ" data-en="Book Metadata">
+            {{ 'Book Metadata' if ui_lang == 'en' else 'የመጽሐፍ መረጃ' }}
+        </h2>
+        <form id="metadata-form" class="editor-form">
+            <div class="editor-grid-2">
+                <label class="editor-field">
+                    <span class="editor-label">Title (English)</span>
+                    <input type="text" name="title_en" value="{{ book.title_en }}" required class="editor-input">
+                </label>
+                <label class="editor-field">
+                    <span class="editor-label">Title (Amharic)</span>
+                    <input type="text" name="title_am" value="{{ book.title_am }}" required class="editor-input">
+                </label>
+                <label class="editor-field">
+                    <span class="editor-label">Author (English)</span>
+                    <input type="text" name="author_en" value="{{ book.author_en }}" class="editor-input">
+                </label>
+                <label class="editor-field">
+                    <span class="editor-label">Author (Amharic)</span>
+                    <input type="text" name="author_am" value="{{ book.author_am }}" class="editor-input">
+                </label>
+            </div>
+            <label class="editor-field">
+                <span class="editor-label">Description (English)</span>
+                <textarea name="description_en" rows="2" class="editor-textarea">{{ book.description_en }}</textarea>
+            </label>
+            <label class="editor-field">
+                <span class="editor-label">Description (Amharic)</span>
+                <textarea name="description_am" rows="2" class="editor-textarea">{{ book.description_am }}</textarea>
+            </label>
+            <div class="editor-form-footer">
+                <button type="submit" class="btn-lapis" id="save-metadata-btn"
+                        data-am="መረጃ አስቀምጥ" data-en="Save Metadata">
+                    {{ 'Save Metadata' if ui_lang == 'en' else 'መረጃ አስቀምጥ' }}
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <div class="upload-card">
+        <h2 class="upload-card-title" data-am="ምዕራፎች ({{ chapters_sidebar | length }})" data-en="Chapters ({{ chapters_sidebar | length }})">
+            {{ ('Chapters (' ~ (chapters_sidebar | length) ~ ')') if ui_lang == 'en' else ('ምዕራፎች (' ~ (chapters_sidebar | length) ~ ')') }}
+        </h2>
+
+        {% if chapters_sidebar %}
+        <div class="editor-chapter-pills" role="navigation" aria-label="Chapters">
+            {% for ch in chapters_sidebar %}
+            <a href="{{ url_for('main.draft_editor_page', slug=book.slug, chapter=ch.id) }}"
+               class="editor-chapter-pill {% if selected_chapter and selected_chapter.id == ch.id %}active{% endif %}">
+                {{ ch.id }}. {{ ch.title }}
+            </a>
+            {% endfor %}
+        </div>
+
+        {% if selected_chapter %}
+        <form id="chapter-form" class="editor-form" data-chapter-id="{{ selected_chapter.id }}">
+            <label class="editor-field">
+                <span class="editor-label">Chapter Title</span>
+                <input type="text" name="title" value="{{ selected_chapter.title }}" required class="editor-input">
+            </label>
+            <label class="editor-field">
+                <span class="editor-label">Markdown Content</span>
+                <textarea name="body_markdown" rows="16" required class="editor-textarea editor-markdown-area">{{ selected_chapter.body }}</textarea>
+            </label>
+            <div class="editor-form-footer">
+                <button type="submit" class="btn-lapis" id="save-chapter-btn"
+                        data-am="ምዕራፍ አስቀምጥ" data-en="Save Chapter">
+                    {{ 'Save Chapter' if ui_lang == 'en' else 'ምዕራፍ አስቀምጥ' }}
+                </button>
+                <button type="button" class="btn-outline btn-danger-outline" id="delete-chapter-btn"
+                        data-am="ምዕራፍ ሰርዝ" data-en="Delete Chapter">
+                    {{ 'Delete Chapter' if ui_lang == 'en' else 'ምዕራፍ ሰርዝ' }}
+                </button>
+            </div>
+        </form>
+        {% endif %}
+        {% else %}
+        <p class="upload-card-desc">No chapters remain in this draft.</p>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/editor.js') }}?v=2.0.0"></script>
+{% endblock %}
