@@ -7,6 +7,7 @@ import json
 import os
 import re
 import threading
+import time
 from typing import Callable, Mapping, Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -91,34 +92,44 @@ class GeminiKeyPool:
 class GeminiFormatter:
     """Calls Gemini 3.1 Flash Lite to extract metadata/TOC and clean OCR markdown."""
 
+    DEFAULT_BACKOFF_SECONDS = (2.0, 4.0, 8.0, 16.0)
+
     def __init__(
         self,
         config: Optional[GeminiConfig] = None,
         urlopen_fn: Callable[..., object] = urlopen,
+        sleep_fn: Callable[[float], None] = time.sleep,
+        backoff_seconds: tuple[float, ...] = DEFAULT_BACKOFF_SECONDS,
     ) -> None:
         self._config = config or GeminiConfig.from_env()
         self._pool = GeminiKeyPool(self._config.api_keys)
         self._urlopen = urlopen_fn
+        self._sleep = sleep_fn
+        self._backoff_seconds = backoff_seconds
 
     @property
     def model(self) -> str:
         return self._config.model
 
     def generate_text(self, prompt: str, temperature: float = 0.2) -> str:
-        """Send a prompt to Gemini, rotating across configured keys on 429/5xx."""
+        """Send a prompt to Gemini, rotating keys and backing off on 429/5xx."""
         if not prompt or not prompt.strip():
             raise ValueError("Prompt must not be empty.")
 
-        max_attempts = max(2, self._pool.size * 2)
+        max_rounds = len(self._backoff_seconds) + 1
         last_error: Optional[Exception] = None
 
-        for _ in range(max_attempts):
-            api_key = self._pool.next_key()
-            try:
-                return self._call_api(api_key, prompt, temperature=temperature)
-            except GeminiRateLimitError as exc:
-                last_error = exc
-                continue
+        for round_idx in range(max_rounds):
+            for _ in range(self._pool.size):
+                api_key = self._pool.next_key()
+                try:
+                    return self._call_api(api_key, prompt, temperature=temperature)
+                except GeminiRateLimitError as exc:
+                    last_error = exc
+                    continue
+
+            if round_idx < len(self._backoff_seconds):
+                self._sleep(self._backoff_seconds[round_idx])
 
         raise GeminiError(
             f"All Gemini API keys failed or were rate-limited: {last_error}"

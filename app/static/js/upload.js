@@ -223,7 +223,7 @@
 
         const jobId = tracker.dataset.jobId;
         const initialStatus = tracker.dataset.jobStatus;
-        if (!jobId || initialStatus === 'completed' || initialStatus === 'failed') return;
+        if (!jobId) return;
 
         const pill = document.getElementById('job-status-pill');
         const pctEl = document.getElementById('job-progress-pct');
@@ -233,11 +233,54 @@
         const pageCountEl = document.getElementById('job-page-count');
         const errorBox = document.getElementById('job-error-box');
         const completeActions = document.getElementById('job-complete-actions');
+        const failedActions = document.getElementById('job-failed-actions');
         const pendingActions = document.getElementById('job-pending-actions');
         const openBookLink = document.getElementById('job-open-book-link');
         const editBookLink = document.getElementById('job-edit-book-link');
         const cancelBtn = document.getElementById('job-cancel-btn');
+        const retryBtn = document.getElementById('job-retry-btn');
         let timer = null;
+
+        function startPolling() {
+            if (timer) clearInterval(timer);
+            timer = setInterval(pollOnce, 4000);
+        }
+
+        if (retryBtn) {
+            retryBtn.addEventListener('click', async function () {
+                if (window.NebabUI && typeof window.NebabUI.setButtonBusy === 'function') {
+                    window.NebabUI.setButtonBusy(retryBtn, true, 'Retrying...');
+                } else {
+                    retryBtn.disabled = true;
+                    retryBtn.textContent = 'Retrying...';
+                }
+                try {
+                    const resp = await fetch('/api/jobs/' + encodeURIComponent(jobId) + '/retry', {
+                        method: 'POST',
+                    });
+                    const data = await resp.json();
+                    if (!resp.ok) throw new Error(data.error || 'Could not retry job.');
+                    errorBox.classList.add('hidden');
+                    if (failedActions) failedActions.classList.add('hidden');
+                    pendingActions.classList.remove('hidden');
+                    pill.textContent = data.status;
+                    pill.className = 'job-status-pill status-' + data.status;
+                    pctEl.textContent = '5%';
+                    barEl.style.width = '5%';
+                    stageEl.textContent = data.stage_message || 'Re-queued for background worker';
+                    startPolling();
+                } catch (err) {
+                    errorBox.textContent = err.message || 'Could not retry job.';
+                    errorBox.classList.remove('hidden');
+                } finally {
+                    if (window.NebabUI && typeof window.NebabUI.setButtonBusy === 'function') {
+                        window.NebabUI.setButtonBusy(retryBtn, false);
+                    } else {
+                        retryBtn.disabled = false;
+                    }
+                }
+            });
+        }
 
         if (cancelBtn) {
             cancelBtn.addEventListener('click', async function () {
@@ -259,6 +302,7 @@
                     pill.className = 'job-status-pill status-' + data.status;
                     stageEl.textContent = data.stage_message || 'Cancelled by user';
                     pendingActions.classList.add('hidden');
+                    if (failedActions) failedActions.classList.remove('hidden');
                     errorBox.textContent = data.error_message || 'Cancelled by user';
                     errorBox.classList.remove('hidden');
                 } catch (err) {
@@ -292,8 +336,9 @@
                 }
 
                 if (job.status === 'completed') {
-                    clearInterval(timer);
+                    if (timer) clearInterval(timer);
                     pendingActions.classList.add('hidden');
+                    if (failedActions) failedActions.classList.add('hidden');
                     if (job.book_slug && openBookLink) {
                         openBookLink.href = '/books/' + encodeURIComponent(job.book_slug);
                     }
@@ -302,8 +347,9 @@
                     }
                     completeActions.classList.remove('hidden');
                 } else if (job.status === 'failed') {
-                    clearInterval(timer);
+                    if (timer) clearInterval(timer);
                     pendingActions.classList.add('hidden');
+                    if (failedActions) failedActions.classList.remove('hidden');
                     errorBox.textContent = job.error_message || 'Processing failed.';
                     errorBox.classList.remove('hidden');
                 }
@@ -312,7 +358,9 @@
             }
         }
 
-        timer = setInterval(pollOnce, 4000);
+        if (initialStatus !== 'completed' && initialStatus !== 'failed') {
+            startPolling();
+        }
     }
 
     document.addEventListener('DOMContentLoaded', function () {

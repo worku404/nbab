@@ -68,6 +68,17 @@
             {{ job.error_message or 'Processing failed.' }}
         </div>
 
+        <div class="job-complete-actions {% if job.status != 'failed' %}hidden{% endif %}" id="job-failed-actions">
+            <button type="button" class="btn-lapis" id="job-retry-btn"
+                    data-am="እንደገና ሞክር" data-en="Retry Job">
+                {{ 'Retry Job' if ui_lang == 'en' else 'እንደገና ሞክር' }}
+            </button>
+            <a href="{{ url_for('main.upload_page') }}" class="btn-outline"
+               data-am="ወደ መጫኛ ተመለስ" data-en="Back to Upload">
+                {{ 'Back to Upload' if ui_lang == 'en' else 'ወደ መጫኛ ተመለስ' }}
+            </a>
+        </div>
+
         <div class="job-complete-actions {% if not (job.status == 'completed' and job.book_slug) %}hidden{% endif %}" id="job-complete-actions">
             <a href="{{ url_for('main.draft_editor_page', slug=job.book_slug) if job.book_slug else '#' }}"
                class="btn-lapis"
@@ -103,5 +114,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/upload.js') }}?v=2.0.3"></script>
+<script src="{{ url_for('static', filename='js/upload.js') }}?v=2.0.4"></script>
 {% endblock %}

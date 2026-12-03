@@ -349,3 +349,37 @@ def test_cancel_active_job_unblocks_user_and_enforces_ownership(phase2_app):
         json={"filename": "next.pdf", "file_size_bytes": 1024, "content_type": "application/pdf"},
     )
     assert next_resp.status_code == 200
+
+
+def test_retry_failed_job_reuses_b2_object_and_dispatches(phase2_app):
+    app, fake_s3, fake_dispatcher = phase2_app
+    guest = app.test_client()
+    alice = app.test_client()
+    bob = app.test_client()
+    _login(alice, "alice")
+    _login(bob, "bob")
+
+    presign = alice.post(
+        "/api/uploads/presign",
+        json={"filename": "retry.pdf", "file_size_bytes": 1024, "content_type": "application/pdf"},
+    ).get_json()
+    job_id = presign["job_id"]
+    b2_key = presign["pdf_b2_key"]
+
+    # Cannot retry an active job
+    assert alice.post(f"/api/jobs/{job_id}/retry").status_code == 409
+
+    # Mark failed, check auth/ownership/missing-B2
+    with app.app_context():
+        app.pdf_job_repository.update_job(job_id, status=JobStatus.FAILED, error_message="503")
+
+    assert guest.post(f"/api/jobs/{job_id}/retry").status_code == 401
+    assert bob.post(f"/api/jobs/{job_id}/retry").status_code == 404
+    assert alice.post(f"/api/jobs/{job_id}/retry").status_code == 400
+
+    # Put PDF in B2 -> retry succeeds with 202
+    fake_s3.objects[b2_key] = (b"%PDF-1.4\n", "application/pdf")
+    retry_resp = alice.post(f"/api/jobs/{job_id}/retry")
+    assert retry_resp.status_code == 202
+    assert retry_resp.get_json()["status"] == "queued"
+    assert job_id in fake_dispatcher.dispatched_job_ids

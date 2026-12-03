@@ -927,6 +927,64 @@ def cancel_job_api(job_id):
     }), 200
 
 
+@bp.route('/api/jobs/<job_id>/retry', methods=['POST'])
+def retry_job_api(job_id):
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    job = current_app.pdf_job_repository.get_job(job_id)
+    if not job or (job['owner_username'] != username and not is_admin):
+        return jsonify({'error': 'Job not found'}), 404
+
+    if job['status'] != JobStatus.FAILED:
+        return jsonify({'error': f"Only failed jobs can be retried (current: '{job['status']}')."}), 409
+
+    if not is_admin and current_app.pdf_job_repository.has_active_job(username):
+        return jsonify({'error': 'You already have an active PDF processing job.'}), 409
+
+    try:
+        exists = current_app.storage_service.object_exists(job['pdf_b2_key'])
+    except (StorageConfigurationError, StorageOperationError) as exc:
+        return jsonify({'error': str(exc)}), 503
+
+    if not exists:
+        return jsonify({'error': 'Source PDF is no longer in storage. Please upload again.'}), 400
+
+    current_app.pdf_job_repository.update_job(
+        job_id,
+        status=JobStatus.QUEUED,
+        stage_message='Re-queued for background worker',
+        progress_percent=5,
+        error_message='',
+    )
+
+    try:
+        current_app.job_dispatcher.dispatch_pdf_job(job_id)
+    except DispatcherConfigError as exc:
+        current_app.pdf_job_repository.update_job(
+            job_id,
+            status=JobStatus.FAILED,
+            error_message=str(exc),
+        )
+        return jsonify({'error': str(exc)}), 503
+    except DispatcherError as exc:
+        current_app.pdf_job_repository.update_job(
+            job_id,
+            status=JobStatus.FAILED,
+            error_message=str(exc),
+        )
+        return jsonify({'error': str(exc)}), 502
+
+    return jsonify({
+        'job_id': job_id,
+        'status': JobStatus.QUEUED,
+        'stage_message': 'Re-queued for background worker',
+    }), 202
+
+
 # --- Draft Editor & Admin Moderation Routes (Phase 4) ---
 
 @bp.route('/books/<slug>/edit')

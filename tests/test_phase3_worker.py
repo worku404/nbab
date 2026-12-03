@@ -91,7 +91,13 @@ def test_gemini_formatter_rotates_keys_on_429_and_fails_loudly():
         return FakeResp("Cleaned text")
 
     cfg = GeminiConfig(api_keys=("k1", "k2"), model="gemini-3.1-flash-lite")
-    formatter = GeminiFormatter(config=cfg, urlopen_fn=fake_urlopen)
+    sleeps: list[float] = []
+    formatter = GeminiFormatter(
+        config=cfg,
+        urlopen_fn=fake_urlopen,
+        sleep_fn=sleeps.append,
+        backoff_seconds=(2.0, 4.0),
+    )
 
     result = formatter.generate_text("Clean this")
     assert result == "Cleaned text"
@@ -102,9 +108,16 @@ def test_gemini_formatter_rotates_keys_on_429_and_fails_loudly():
     def always_429(req, timeout):
         raise HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(b""))
 
-    failing = GeminiFormatter(config=cfg, urlopen_fn=always_429)
+    fail_sleeps: list[float] = []
+    failing = GeminiFormatter(
+        config=cfg,
+        urlopen_fn=always_429,
+        sleep_fn=fail_sleeps.append,
+        backoff_seconds=(2.0, 4.0),
+    )
     with pytest.raises(GeminiError, match="rate-limited"):
         failing.generate_text("Clean this")
+    assert fail_sleeps == [2.0, 4.0]
 
 
 def test_gemini_metadata_validation():
