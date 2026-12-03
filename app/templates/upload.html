@@ -8,8 +8,8 @@
         <p class="upload-eyebrow" data-am="PDF ወደ የንባብ መጽሐፍ" data-en="PDF to Reading Book">
             {{ 'PDF to Reading Book' if ui_lang == 'en' else 'PDF ወደ የንባብ መጽሐፍ' }}
         </p>
-        <h1 class="upload-title" data-am="መጽሐፍ ስቀል" data-en="Upload a PDF">
-            {{ 'Upload a PDF' if ui_lang == 'en' else 'መጽሐፍ ስቀል' }}
+        <h1 class="upload-title" data-am="መጽሐፍ ጫን" data-en="Upload a PDF">
+            {{ 'Upload a PDF' if ui_lang == 'en' else 'መጽሐፍ ጫን' }}
         </h1>
         <p class="upload-subtitle"
            data-am="ጽሑፍንና ስዕሎችን አውጥተን በምዕራፍ ከፍለን በግል ረቂቅ ውስጥ እናዘጋጅልዎታለን።"
@@ -26,20 +26,20 @@
     </div>
     {% elif not username %}
     <div class="upload-card upload-auth-card">
-        <h2 class="upload-card-title" data-am="ለመስቀል መግባት ያስፈልጋል" data-en="Sign in to upload">
-            {{ 'Sign in to upload' if ui_lang == 'en' else 'ለመስቀል መግባት ያስፈልጋል' }}
+        <h2 class="upload-card-title" data-am="ለመጫን መግባት ያስፈልጋል" data-en="Sign in to upload">
+            {{ 'Sign in to upload' if ui_lang == 'en' else 'ለመጫን መግባት ያስፈልጋል' }}
         </h2>
         <p class="upload-card-desc"
-           data-am="የሚሰቅሏቸው መጻሕፍት በነባሪ በእርስዎ መለያ ውስጥ በግል ረቂቅ ይቀመጣሉ።"
+           data-am="የሚጭኗቸው መጻሕፍት በነባሪ በእርስዎ መለያ ውስጥ በግል ረቂቅ ይቀመጣሉ።"
            data-en="Uploaded books are saved as private drafts in your account by default.">
-            {{ 'Uploaded books are saved as private drafts in your account by default.' if ui_lang == 'en' else 'የሚሰቅሏቸው መጻሕፍት በነባሪ በእርስዎ መለያ ውስጥ በግል ረቂቅ ይቀመጣሉ።' }}
+            {{ 'Uploaded books are saved as private drafts in your account by default.' if ui_lang == 'en' else 'የሚጭኗቸው መጻሕፍት በነባሪ በእርስዎ መለያ ውስጥ በግል ረቂቅ ይቀመጣሉ።' }}
         </p>
         <div class="upload-auth-actions">
-            <button type="button" class="btn-lapis" onclick="openAuthModal('login')"
+            <button type="button" class="btn-lapis js-open-auth" data-auth-tab="login"
                     data-am="ግባ" data-en="Sign In">
                 {{ 'Sign In' if ui_lang == 'en' else 'ግባ' }}
             </button>
-            <button type="button" class="btn-outline" onclick="openAuthModal('register')"
+            <button type="button" class="btn-outline js-open-auth" data-auth-tab="register"
                     data-am="አካውንት ፍጠር" data-en="Create Account">
                 {{ 'Create Account' if ui_lang == 'en' else 'አካውንት ፍጠር' }}
             </button>
@@ -134,8 +134,8 @@
 
             <div class="upload-form-actions">
                 <button type="submit" class="btn-lapis upload-submit-btn" id="upload-submit-btn" disabled
-                        data-am="ስቀል እና አዘጋጅ" data-en="Upload & Process PDF">
-                    {{ 'Upload & Process PDF' if ui_lang == 'en' else 'ስቀል እና አዘጋጅ' }}
+                        data-am="ጫን እና አዘጋጅ" data-en="Upload & Process PDF">
+                    {{ 'Upload & Process PDF' if ui_lang == 'en' else 'ጫን እና አዘጋጅ' }}
                 </button>
             </div>
         </form>
@@ -169,5 +169,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/upload.js') }}?v=2.0.0"></script>
+<script src="{{ url_for('static', filename='js/upload.js') }}?v=2.0.3"></script>
 {% endblock %}

@@ -2828,3 +2828,57 @@ li:last-child .toc-item {
         grid-template-columns: 1fr;
     }
 }
+
+/* ============================================================
+   SHARED BUTTON INTERACTION & BUSY STATES
+   ============================================================ */
+
+.btn-lapis,
+.btn-outline,
+.platform-login-btn,
+.platform-logout-btn,
+.submit-auth-btn {
+    transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease, transform 0.1s ease;
+}
+
+.btn-lapis:active:not(:disabled),
+.btn-outline:active:not(:disabled),
+.platform-login-btn:active:not(:disabled),
+.platform-logout-btn:active:not(:disabled),
+.submit-auth-btn:active:not(:disabled) {
+    transform: scale(0.98);
+}
+
+.btn-lapis:disabled,
+.btn-outline:disabled,
+.platform-login-btn:disabled,
+.platform-logout-btn:disabled,
+.submit-auth-btn:disabled,
+.is-loading {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.is-loading {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+}
+
+.is-loading::before {
+    content: "";
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    border-top-color: transparent;
+    animation: nebab-spin 0.7s linear infinite;
+    flex-shrink: 0;
+}
+
+@keyframes nebab-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}

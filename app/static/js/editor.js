@@ -2,6 +2,15 @@
 (function () {
     'use strict';
 
+    function setBusy(btn, busy, label) {
+        if (window.NebabUI && typeof window.NebabUI.setButtonBusy === 'function') {
+            window.NebabUI.setButtonBusy(btn, busy, label);
+        } else if (btn) {
+            btn.disabled = busy;
+            if (busy && label) btn.textContent = label;
+        }
+    }
+
     function showNotice(el, msg) {
         if (!el) return;
         el.textContent = msg;
@@ -32,7 +41,7 @@
                 evt.preventDefault();
                 resetAlerts();
                 const btn = document.getElementById('save-metadata-btn');
-                btn.disabled = true;
+                setBusy(btn, true, 'Saving...');
                 try {
                     const formData = new FormData(metaForm);
                     const payload = {};
@@ -48,7 +57,7 @@
                 } catch (err) {
                     showNotice(errorEl, err.message);
                 } finally {
-                    btn.disabled = false;
+                    setBusy(btn, false);
                 }
             });
         }
@@ -60,7 +69,7 @@
                 evt.preventDefault();
                 resetAlerts();
                 const btn = document.getElementById('save-chapter-btn');
-                btn.disabled = true;
+                setBusy(btn, true, 'Saving...');
                 try {
                     const payload = {
                         title: chapterForm.elements.title.value,
@@ -80,7 +89,7 @@
                 } catch (err) {
                     showNotice(errorEl, err.message);
                 } finally {
-                    btn.disabled = false;
+                    setBusy(btn, false);
                 }
             });
 
@@ -89,7 +98,7 @@
                 delChapterBtn.addEventListener('click', async function () {
                     if (!window.confirm('Delete this chapter permanently?')) return;
                     resetAlerts();
-                    delChapterBtn.disabled = true;
+                    setBusy(delChapterBtn, true, 'Deleting...');
                     try {
                         const resp = await fetch(
                             '/api/books/' + encodeURIComponent(slug) + '/chapters/' + encodeURIComponent(chapterId),
@@ -100,7 +109,7 @@
                         window.location.href = '/books/' + encodeURIComponent(slug) + '/edit';
                     } catch (err) {
                         showNotice(errorEl, err.message);
-                        delChapterBtn.disabled = false;
+                        setBusy(delChapterBtn, false);
                     }
                 });
             }
@@ -110,7 +119,7 @@
         if (submitBtn) {
             submitBtn.addEventListener('click', async function () {
                 resetAlerts();
-                submitBtn.disabled = true;
+                setBusy(submitBtn, true, 'Submitting...');
                 try {
                     const resp = await fetch('/api/books/' + encodeURIComponent(slug) + '/submit-review', {
                         method: 'POST',
@@ -122,11 +131,13 @@
                         pill.textContent = data.book.status;
                         pill.className = 'job-status-pill status-' + data.book.status;
                     }
+                    setBusy(submitBtn, false);
+                    submitBtn.disabled = true;
                     submitBtn.textContent = 'Pending Admin Review';
                     showNotice(feedbackEl, 'Submitted for admin review.');
                 } catch (err) {
                     showNotice(errorEl, err.message);
-                    submitBtn.disabled = false;
+                    setBusy(submitBtn, false);
                 }
             });
         }
@@ -136,7 +147,7 @@
             deleteBookBtn.addEventListener('click', async function () {
                 if (!window.confirm('Delete this entire draft book permanently?')) return;
                 resetAlerts();
-                deleteBookBtn.disabled = true;
+                setBusy(deleteBookBtn, true, 'Deleting...');
                 try {
                     const resp = await fetch('/api/books/' + encodeURIComponent(slug), { method: 'DELETE' });
                     const data = await resp.json();
@@ -144,7 +155,7 @@
                     window.location.href = '/books';
                 } catch (err) {
                     showNotice(errorEl, err.message);
-                    deleteBookBtn.disabled = false;
+                    setBusy(deleteBookBtn, false);
                 }
             });
         }
@@ -156,7 +167,7 @@
             btn.addEventListener('click', async function () {
                 hideNotice(modError);
                 const slug = btn.dataset.slug;
-                btn.disabled = true;
+                setBusy(btn, true, 'Publishing...');
                 try {
                     const resp = await fetch('/api/admin/books/' + encodeURIComponent(slug) + '/moderate', {
                         method: 'POST',
@@ -169,7 +180,7 @@
                     if (card) card.remove();
                 } catch (err) {
                     showNotice(modError, err.message);
-                    btn.disabled = false;
+                    setBusy(btn, false);
                 }
             });
         });
@@ -184,7 +195,7 @@
                     showNotice(modError, 'Please enter a rejection reason.');
                     return;
                 }
-                btn.disabled = true;
+                setBusy(btn, true, 'Rejecting...');
                 try {
                     const resp = await fetch('/api/admin/books/' + encodeURIComponent(slug) + '/moderate', {
                         method: 'POST',
@@ -197,7 +208,7 @@
                     if (card) card.remove();
                 } catch (err) {
                     showNotice(modError, err.message);
-                    btn.disabled = false;
+                    setBusy(btn, false);
                 }
             });
         });

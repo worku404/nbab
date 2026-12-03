@@ -141,12 +141,21 @@
             }
         });
 
+        function setBusy(btn, busy, label) {
+            if (window.NebabUI && typeof window.NebabUI.setButtonBusy === 'function') {
+                window.NebabUI.setButtonBusy(btn, busy, label);
+            } else if (btn) {
+                btn.disabled = busy;
+                if (busy && label) btn.textContent = label;
+            }
+        }
+
         document.querySelectorAll('.js-cancel-job').forEach(function (btn) {
             btn.addEventListener('click', async function () {
                 const jid = btn.dataset.jobId;
                 if (!jid) return;
                 clearError();
-                btn.disabled = true;
+                setBusy(btn, true, 'Cancelling...');
                 try {
                     const resp = await fetch('/api/jobs/' + encodeURIComponent(jid) + '/cancel', {
                         method: 'POST',
@@ -156,7 +165,7 @@
                     window.location.reload();
                 } catch (err) {
                     showError(err.message || 'Could not cancel job.');
-                    btn.disabled = false;
+                    setBusy(btn, false);
                 }
             });
         });
@@ -166,7 +175,7 @@
             if (!selectedFile || isBlocked) return;
 
             clearError();
-            submitBtn.disabled = true;
+            setBusy(submitBtn, true, 'Uploading...');
             setProgress('Requesting upload slot...', 5);
 
             try {
@@ -203,7 +212,7 @@
                 window.location.href = startData.status_url || ('/jobs/' + presignData.job_id);
             } catch (err) {
                 showError(err.message || 'Upload failed.');
-                submitBtn.disabled = false;
+                setBusy(submitBtn, false);
             }
         });
     }
@@ -232,7 +241,13 @@
 
         if (cancelBtn) {
             cancelBtn.addEventListener('click', async function () {
-                cancelBtn.disabled = true;
+                if (window.NebabUI && typeof window.NebabUI.setButtonBusy === 'function') {
+                    window.NebabUI.setButtonBusy(cancelBtn, true, 'Cancelling...');
+                } else {
+                    cancelBtn.disabled = true;
+                    cancelBtn.textContent = 'Cancelling...';
+                }
+                stageEl.textContent = 'Cancelling job...';
                 try {
                     const resp = await fetch('/api/jobs/' + encodeURIComponent(jobId) + '/cancel', {
                         method: 'POST',
@@ -249,7 +264,11 @@
                 } catch (err) {
                     errorBox.textContent = err.message || 'Could not cancel job.';
                     errorBox.classList.remove('hidden');
-                    cancelBtn.disabled = false;
+                    if (window.NebabUI && typeof window.NebabUI.setButtonBusy === 'function') {
+                        window.NebabUI.setButtonBusy(cancelBtn, false);
+                    } else {
+                        cancelBtn.disabled = false;
+                    }
                 }
             });
         }

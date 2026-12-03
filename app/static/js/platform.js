@@ -94,16 +94,41 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    function openAuthModal() {
+    function setButtonBusy(btn, busy, busyLabel) {
+        if (!btn) return;
+        if (busy) {
+            if (!btn.dataset.origLabel) {
+                btn.dataset.origLabel = btn.textContent;
+            }
+            btn.disabled = true;
+            btn.classList.add('is-loading');
+            btn.setAttribute('aria-busy', 'true');
+            if (busyLabel) btn.textContent = busyLabel;
+        } else {
+            if (btn.dataset.origLabel) {
+                btn.textContent = btn.dataset.origLabel;
+            }
+            btn.disabled = false;
+            btn.classList.remove('is-loading');
+            btn.removeAttribute('aria-busy');
+        }
+    }
+
+    window.NebabUI = { setButtonBusy };
+
+    function openAuthModal(initialTab) {
         if (!authModal) return;
+        const tab = initialTab === 'register' ? 'register' : 'login';
         authModal.style.display = 'flex';
         requestAnimationFrame(() => authModal.classList.add('show'));
-        switchAuthTab('login');
+        switchAuthTab(tab);
         setTimeout(() => {
-            const input = document.getElementById('login-username');
+            const input = document.getElementById(tab === 'register' ? 'register-username' : 'login-username');
             if (input) input.focus();
         }, 60);
     }
+
+    window.openAuthModal = openAuthModal;
 
     function closeAuthModal() {
         if (!authModal) return;
@@ -114,9 +139,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const headerLoginBtn = document.getElementById('platform-login-btn');
-    if (headerLoginBtn) headerLoginBtn.addEventListener('click', openAuthModal);
+    if (headerLoginBtn) headerLoginBtn.addEventListener('click', () => openAuthModal('login'));
     document.querySelectorAll('.js-open-auth').forEach((btn) => {
-        btn.addEventListener('click', openAuthModal);
+        btn.addEventListener('click', () => openAuthModal(btn.dataset.authTab || 'login'));
     });
 
     if (closeModalBtn) closeModalBtn.addEventListener('click', closeAuthModal);
@@ -139,7 +164,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const submitBtn = form.querySelector('[type="submit"]');
 
         if (errEl) errEl.style.display = 'none';
-        if (submitBtn) submitBtn.disabled = true;
+        const isRegister = url.includes('register');
+        setButtonBusy(submitBtn, true, isRegister ? 'Creating account...' : 'Signing in...');
 
         try {
             const res = await fetch(url, {
@@ -161,7 +187,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 errEl.style.display = 'block';
             }
         } finally {
-            if (submitBtn) submitBtn.disabled = false;
+            setButtonBusy(submitBtn, false);
         }
     }
 
@@ -182,10 +208,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const logoutBtn = document.getElementById('platform-logout-btn');
     if (logoutBtn) {
         logoutBtn.addEventListener('click', async () => {
+            setButtonBusy(logoutBtn, true, currentLang === 'en' ? 'Logging out...' : 'በመውጣት ላይ...');
             try {
                 await fetch('/api/auth/logout', { method: 'POST' });
                 window.location.reload();
             } catch (e) {
+                setButtonBusy(logoutBtn, false);
                 showToast(currentLang === 'en' ? 'Logout failed' : 'መውጣት አልተቻለም');
             }
         });
