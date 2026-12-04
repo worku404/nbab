@@ -243,6 +243,38 @@ class DatabaseBookRepository:
         cur.close()
         return [self._row_to_book_dict(row) for row in rows]
 
+    def _insert_chapter_rows(
+        self, book_slug: str, book_default_lang: str, chapters: list[dict[str, Any]]
+    ) -> None:
+        seen_ids: set[int] = set()
+        for ch in chapters:
+            cid = int(ch["id"])
+            if cid in seen_ids:
+                raise BookRepositoryError(f"Duplicate chapter id {cid}.", code="DUPLICATE_CHAPTER")
+            seen_ids.add(cid)
+
+            lang = ch.get("language") or book_default_lang
+            title = (ch.get("title") or "").strip()
+            if not title:
+                raise BookRepositoryError(f"Chapter {cid} missing title.", code="INVALID_CHAPTER")
+            body_md = ch.get("body_markdown")
+            if body_md is None or not str(body_md).strip():
+                raise BookRepositoryError(f"Chapter {cid} missing body_markdown.", code="INVALID_CHAPTER")
+
+            body_html = str(render_markdown(body_md))
+            wc, secs = _compute_word_stats(body_md)
+
+            ins = self.db_service.execute(
+                """
+                INSERT INTO book_chapters (
+                    book_slug, chapter_id, language, title, body_markdown,
+                    body_html, word_count, reading_seconds
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (book_slug, cid, lang, title, body_md, body_html, wc, secs),
+            )
+            ins.close()
+
     def upsert_chapters(self, book_slug: str, chapters: list[dict[str, Any]]) -> dict[str, Any]:
         book = self.get_book(book_slug)
         if not book:
@@ -255,36 +287,7 @@ class DatabaseBookRepository:
                 "DELETE FROM book_chapters WHERE book_slug = ?", (book_slug,)
             )
             del_cur.close()
-
-            seen_ids: set[int] = set()
-            for ch in chapters:
-                cid = int(ch["id"])
-                if cid in seen_ids:
-                    raise BookRepositoryError(f"Duplicate chapter id {cid}.", code="DUPLICATE_CHAPTER")
-                seen_ids.add(cid)
-
-                lang = ch.get("language") or book["languages"][0]
-                title = (ch.get("title") or "").strip()
-                if not title:
-                    raise BookRepositoryError(f"Chapter {cid} missing title.", code="INVALID_CHAPTER")
-                body_md = ch.get("body_markdown")
-                if body_md is None or not str(body_md).strip():
-                    raise BookRepositoryError(f"Chapter {cid} missing body_markdown.", code="INVALID_CHAPTER")
-
-                body_html = str(render_markdown(body_md))
-                wc, secs = _compute_word_stats(body_md)
-
-                ins = self.db_service.execute(
-                    """
-                    INSERT INTO book_chapters (
-                        book_slug, chapter_id, language, title, body_markdown,
-                        body_html, word_count, reading_seconds
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (book_slug, cid, lang, title, body_md, body_html, wc, secs),
-                )
-                ins.close()
-
+            self._insert_chapter_rows(book_slug, book["languages"][0], chapters)
             self._recalculate_totals(book_slug)
             self.db_service.commit()
         except BookRepositoryError:
@@ -293,6 +296,29 @@ class DatabaseBookRepository:
         except Exception as exc:
             self.db_service.rollback()
             raise BookRepositoryError(f"Failed saving chapters for '{book_slug}': {exc}") from exc
+
+        updated = self.get_book(book_slug)
+        assert updated is not None
+        return updated
+
+    def append_chapters(self, book_slug: str, chapters: list[dict[str, Any]]) -> dict[str, Any]:
+        """Append completed chapters incrementally without removing previously saved chapters."""
+        book = self.get_book(book_slug)
+        if not book:
+            raise BookNotFoundError(f"Book '{book_slug}' not found.")
+        if not chapters:
+            return book
+
+        try:
+            self._insert_chapter_rows(book_slug, book["languages"][0], chapters)
+            self._recalculate_totals(book_slug)
+            self.db_service.commit()
+        except BookRepositoryError:
+            self.db_service.rollback()
+            raise
+        except Exception as exc:
+            self.db_service.rollback()
+            raise BookRepositoryError(f"Failed appending chapters for '{book_slug}': {exc}") from exc
 
         updated = self.get_book(book_slug)
         assert updated is not None

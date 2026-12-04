@@ -14,6 +14,35 @@ from urllib.request import Request, urlopen
 
 
 DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
+
+_STRUCTURED_CHUNK_SCHEMA: dict = {
+    "type": "OBJECT",
+    "properties": {
+        "closed_chapters": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "title": {"type": "STRING"},
+                    "start_page": {"type": "INTEGER"},
+                    "end_page": {"type": "INTEGER"},
+                    "markdown": {"type": "STRING"},
+                },
+                "required": ["title", "start_page", "end_page", "markdown"],
+            },
+        },
+        "open_chapter_tail": {
+            "type": "OBJECT",
+            "properties": {
+                "title": {"type": "STRING"},
+                "last_page_processed": {"type": "INTEGER"},
+                "markdown": {"type": "STRING"},
+            },
+            "required": ["title", "last_page_processed", "markdown"],
+        },
+    },
+    "required": ["closed_chapters"],
+}
 _KEY_ENV_NAMES = (
     "GEMINI_API_KEY",
     "API1_KEY",
@@ -111,7 +140,12 @@ class GeminiFormatter:
     def model(self) -> str:
         return self._config.model
 
-    def generate_text(self, prompt: str, temperature: float = 0.2) -> str:
+    def generate_text(
+        self,
+        prompt: str,
+        temperature: float = 0.2,
+        response_schema: Optional[dict] = None,
+    ) -> str:
         """Send a prompt to Gemini, rotating keys and backing off on 429/5xx."""
         if not prompt or not prompt.strip():
             raise ValueError("Prompt must not be empty.")
@@ -123,7 +157,12 @@ class GeminiFormatter:
             for _ in range(self._pool.size):
                 api_key = self._pool.next_key()
                 try:
-                    return self._call_api(api_key, prompt, temperature=temperature)
+                    return self._call_api(
+                        api_key,
+                        prompt,
+                        temperature=temperature,
+                        response_schema=response_schema,
+                    )
                 except GeminiRateLimitError as exc:
                     last_error = exc
                     continue
@@ -135,15 +174,26 @@ class GeminiFormatter:
             f"All Gemini API keys failed or were rate-limited: {last_error}"
         ) from last_error
 
-    def _call_api(self, api_key: str, prompt: str, temperature: float) -> str:
+    def _call_api(
+        self,
+        api_key: str,
+        prompt: str,
+        temperature: float,
+        response_schema: Optional[dict] = None,
+    ) -> str:
         url = (
             f"{self._config.api_base_url.rstrip('/')}/models/{self._config.model}"
             f":generateContent?key={api_key}"
         )
+        gen_cfg: dict = {"temperature": temperature}
+        if response_schema is not None:
+            gen_cfg["responseMimeType"] = "application/json"
+            gen_cfg["responseSchema"] = response_schema
+
         body = json.dumps(
             {
                 "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": temperature},
+                "generationConfig": gen_cfg,
             }
         ).encode("utf-8")
 
@@ -236,6 +286,58 @@ class GeminiFormatter:
             f"Chunk {chunk_index + 1}:\n{chunk_md}"
         )
         return self.generate_text(prompt, temperature=0.15)
+
+    def process_structured_chunk(
+        self,
+        chunk_md: str,
+        previous_tail_title: Optional[str],
+        toc_titles: list[str],
+        chunk_index: int,
+        total_chunks: int,
+    ) -> dict:
+        """Clean one chunk and return `{closed_chapters, open_chapter_tail?}` JSON."""
+        toc_hint = "\n".join(f"- {t}" for t in toc_titles[:60]) if toc_titles else "(none)"
+        prev_line = (
+            f"Previous unfinished chapter title: {previous_tail_title}\n"
+            if previous_tail_title
+            else "Previous unfinished chapter title: (none - this is a fresh start)\n"
+        )
+        is_final_chunk = (chunk_index + 1) >= total_chunks
+        prompt = (
+            "You are organizing and cleaning one sequential PDF chunk into clean chapters for a reading app.\n"
+            "Strict editing rules:\n"
+            "1. Fix OCR typos, broken Ethiopic/Latin encoding, split words, and unwrap broken single-line OCR wraps into clean paragraphs.\n"
+            "2. Remove repeated book/author running headers, footers, and standalone page numbers.\n"
+            "3. NEVER invent, summarize, or add any new text. Keep all real author content intact.\n"
+            "4. Preserve EVERY image tag ![...](...) that exists in the supplied chunk verbatim. NEVER invent placeholder images.\n"
+            "5. Detect ONLY true chapter / major topic boundaries (using TOC hints if helpful; never split subheadings, quotes, or running headers into separate chapters).\n"
+            "6. Continuation rules:\n"
+            "   - If `Previous unfinished chapter title` is set and this chunk begins with leftover text continuing that chapter before any new chapter begins, either:\n"
+            "     (a) close that continued chapter as the FIRST entry of `closed_chapters` using that exact previous title when a new chapter boundary appears after it, OR\n"
+            "     (b) if the entire chunk stays inside that same chapter with no new chapter boundary, return `closed_chapters: []` and put this chunk's cleaned text in `open_chapter_tail` using that exact previous title.\n"
+            "   - If this chunk immediately starts with a brand new chapter boundary, put any finished chapters in `closed_chapters`.\n"
+            f"   - {'This is the FINAL chunk of the book: close every chapter cleanly into `closed_chapters` and omit `open_chapter_tail`.' if is_final_chunk else 'Put any trailing unfinished chapter that continues past the end of this chunk into `open_chapter_tail` (omit `open_chapter_tail` if no unfinished text remains).'}\n"
+            "7. Each chapter's `markdown` should use `###` for subsections inside the chapter.\n"
+            "8. Return ONLY JSON matching the schema (`closed_chapters` and optional `open_chapter_tail`). Do NOT add `continue`, `warnings`, `confidence`, or top-level `last_page_processed`.\n\n"
+            f"Chunk {chunk_index + 1} of {total_chunks}\n"
+            f"{prev_line}"
+            f"TOC / Topic Hints:\n{toc_hint}\n\n"
+            f"Source Chunk:\n{chunk_md}"
+        )
+        raw = self.generate_text(
+            prompt,
+            temperature=0.1,
+            response_schema=_STRUCTURED_CHUNK_SCHEMA,
+        )
+        cleaned = _strip_json_fences(raw)
+        try:
+            parsed = json.loads(cleaned)
+        except json.JSONDecodeError as exc:
+            raise GeminiError(f"Gemini returned invalid structured chunk JSON: {exc}") from exc
+
+        if not isinstance(parsed, dict) or not isinstance(parsed.get("closed_chapters"), list):
+            raise GeminiError("Gemini structured response missing closed_chapters list.")
+        return parsed
 
 
 def _strip_json_fences(raw: str) -> str:

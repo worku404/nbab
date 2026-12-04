@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 import re
 import uuid
@@ -11,6 +12,8 @@ from typing import Callable
 _IMAGE_LINK_RE = re.compile(r"!\[([^\]]*)\]\((?:images/)?([^)\s]+)\)")
 _H2_RE = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
 _SLUG_STRIP_RE = re.compile(r"[^a-z0-9]+")
+_PAGE_MARKER_RE = re.compile(r"<!--\s*page\s+(\d+)\s*-->")
+_EDGE_PAGE_NUM_RE = re.compile(r"^[\-\[\|\s]*\d{1,4}[\-\]\|\s]*$")
 
 
 @dataclass(frozen=True)
@@ -27,8 +30,58 @@ class ChapterPayload:
 class ChapterBuilder:
     """Splits cleaned book markdown into ordered chapters with protected asset URLs."""
 
-    MAX_CHUNK_CHARS = 11000
+    MAX_CHUNK_CHARS = 9000
     FALLBACK_WORDS_PER_SECTION = 1800
+
+    @staticmethod
+    def strip_recurring_margin_lines(raw_markdown: str) -> str:
+        """Remove recurring running headers/footers and edge page numbers across pages."""
+        text = (raw_markdown or "").strip()
+        if not text:
+            return ""
+
+        blocks = re.split(r"(?=<!-- page \d+ -->)", text)
+        edge_counts: Counter[str] = Counter()
+        parsed_blocks: list[list[str]] = []
+
+        for block in blocks:
+            lines = block.splitlines()
+            parsed_blocks.append(lines)
+            non_empty = [
+                ln.strip()
+                for ln in lines
+                if ln.strip() and not ln.strip().startswith("<!--") and not ln.strip().startswith("![")
+            ]
+            for cand in (non_empty[:2] + non_empty[-2:]):
+                if len(cand) <= 80 and not _EDGE_PAGE_NUM_RE.match(cand):
+                    edge_counts[cand] += 1
+
+        recurring = {txt for txt, cnt in edge_counts.items() if cnt >= 3}
+        cleaned_blocks: list[str] = []
+        for lines in parsed_blocks:
+            content_idx = [
+                idx
+                for idx, ln in enumerate(lines)
+                if ln.strip() and not ln.strip().startswith("<!--")
+            ]
+            edge_indices = set(content_idx[:2] + content_idx[-2:])
+            kept: list[str] = []
+            for idx, ln in enumerate(lines):
+                stripped = ln.strip()
+                if idx in edge_indices and (stripped in recurring or _EDGE_PAGE_NUM_RE.match(stripped)):
+                    continue
+                kept.append(ln)
+            cleaned_blocks.append("\n".join(kept))
+
+        return "\n".join(cleaned_blocks).strip()
+
+    @staticmethod
+    def extract_page_range(chunk_md: str) -> tuple[int, int]:
+        """Return (start_page, end_page) found in `<!-- page N -->` markers."""
+        pages = [int(m.group(1)) for m in _PAGE_MARKER_RE.finditer(chunk_md or "")]
+        if not pages:
+            return (1, 1)
+        return (min(pages), max(pages))
 
     @staticmethod
     def build_slug(title_en: str, exists_fn: Callable[[str], bool]) -> str:

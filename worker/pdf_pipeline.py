@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import importlib.util
 import io
@@ -16,6 +15,7 @@ from typing import Any, Optional
 from app.services.book_repository import BookStatus, DatabaseBookRepository
 from app.services.pdf_jobs import JobStatus, PdfJobError, PdfJobRepository
 from app.services.storage import ObjectStorage
+from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter
 from worker.chapter_builder import ChapterBuilder
 from worker.gemini_client import GeminiFormatter
 
@@ -201,6 +201,39 @@ class PdfJobProcessor:
                 code="JOB_CANCELLED",
             )
 
+    def _persist_closed_chapters(
+        self,
+        slug: str,
+        closed_chapters: list[ClosedChapter],
+        primary_lang: str,
+        filename_map: dict[str, str],
+        start_chapter_id: int,
+    ) -> int:
+        if not closed_chapters:
+            return start_chapter_id
+
+        rows: list[dict[str, Any]] = []
+        cid = start_chapter_id
+        for ch in closed_chapters:
+            body_md = ChapterBuilder.rewrite_asset_urls(
+                ch.markdown, slug=slug, filename_map=filename_map
+            ).strip()
+            if not body_md:
+                continue
+            rows.append(
+                {
+                    "id": cid,
+                    "language": primary_lang,
+                    "title": ch.title[:200],
+                    "body_markdown": body_md,
+                }
+            )
+            cid += 1
+
+        if rows:
+            self._book_repo.append_chapters(slug, rows)
+        return cid
+
     def process_job(self, job_id: str) -> str:
         """Execute the full pipeline for `job_id` and return the created `book_slug`."""
         job = self._job_repo.get_job(job_id)
@@ -229,64 +262,28 @@ class PdfJobProcessor:
                     stage_message="Extracting text, figures, and OCR...",
                 )
                 extracted = self._extractor.extract(local_pdf, work_dir)
+                cleaned_raw = ChapterBuilder.strip_recurring_margin_lines(extracted.raw_markdown)
 
                 self._job_repo.update_job(
                     job_id,
                     status=JobStatus.FORMATTING,
-                    progress_percent=50,
+                    progress_percent=45,
                     page_count=extracted.page_count,
                     is_scanned=extracted.is_scanned,
-                    stage_message="Analyzing structure with Gemini 3.1 Flash Lite...",
+                    stage_message="Analyzing book metadata and table of contents...",
                 )
 
                 meta = self._formatter.extract_toc_and_metadata(
-                    extracted.raw_markdown, extracted.pdf_meta
+                    cleaned_raw, extracted.pdf_meta
                 )
                 toc_titles = [str(t).strip() for t in (meta.get("toc_titles") or []) if str(t).strip()]
-                chunks = ChapterBuilder.chunk_markdown(extracted.raw_markdown)
+                chunks = ChapterBuilder.chunk_markdown(cleaned_raw)
                 if not chunks:
                     raise PdfExtractionError("No readable text could be extracted from this PDF.")
 
-                max_workers = max(1, min(4, len(chunks)))
-                with ThreadPoolExecutor(max_workers=max_workers) as pool:
-                    cleaned_chunks = list(
-                        pool.map(
-                            lambda item: self._formatter.clean_markdown_chunk(
-                                item[1], toc_titles, item[0]
-                            ),
-                            enumerate(chunks),
-                        )
-                    )
-
-                cleaned_md = "\n\n".join(cleaned_chunks)
                 slug = ChapterBuilder.build_slug(
                     meta["title_en"],
                     lambda candidate: self._book_repo.get_book(candidate) is not None,
-                )
-                rewritten_md = ChapterBuilder.rewrite_asset_urls(
-                    cleaned_md, slug=slug, filename_map=extracted.filename_map
-                )
-
-                languages = [str(lang).strip().lower() for lang in meta["languages"] if str(lang).strip()]
-                primary_lang = languages[0] if languages else "am"
-                chapter_label = (
-                    meta.get("chapter_label_am") if primary_lang == "am" else meta.get("chapter_label_en")
-                ) or "Chapter"
-
-                chapters = ChapterBuilder.split_into_chapters(
-                    rewritten_md,
-                    primary_language=primary_lang,
-                    chapter_label=chapter_label,
-                )
-                if not chapters:
-                    raise PdfExtractionError("Failed to organize extracted text into chapters.")
-
-                self._ensure_not_cancelled(job_id)
-                self._job_repo.update_job(
-                    job_id,
-                    status=JobStatus.FORMATTING,
-                    progress_percent=85,
-                    stage_message="Uploading cover & figures and saving draft book...",
                 )
 
                 cover_key = None
@@ -300,6 +297,9 @@ class PdfJobProcessor:
                         img.data,
                         img.content_type,
                     )
+
+                languages = [str(lang).strip().lower() for lang in meta["languages"] if str(lang).strip()]
+                primary_lang = languages[0] if languages else "am"
 
                 self._book_repo.create_book(
                     slug=slug,
@@ -316,19 +316,59 @@ class PdfJobProcessor:
                     chapter_label_am=str(meta.get("chapter_label_am") or "ምዕራፍ").strip(),
                     status=BookStatus.DRAFT,
                 )
-
-                self._book_repo.upsert_chapters(
-                    slug,
-                    [
-                        {
-                            "id": ch.chapter_number,
-                            "language": ch.language,
-                            "title": ch.title,
-                            "body_markdown": ch.markdown_body,
-                        }
-                        for ch in chapters
-                    ],
+                self._job_repo.update_job(
+                    job_id,
+                    status=JobStatus.FORMATTING,
+                    progress_percent=50,
+                    book_slug=slug,
+                    stage_message=f"Structuring chapters (0/{len(chunks)} chunks)...",
                 )
+
+                accumulator = ChapterContinuationAccumulator()
+                next_chapter_id = 1
+                total_chunks = len(chunks)
+
+                for idx, chunk_md in enumerate(chunks):
+                    self._ensure_not_cancelled(job_id)
+                    structured = self._formatter.process_structured_chunk(
+                        chunk_md=chunk_md,
+                        previous_tail_title=accumulator.previous_tail_title,
+                        toc_titles=toc_titles,
+                        chunk_index=idx,
+                        total_chunks=total_chunks,
+                    )
+                    chunk_start_page, _ = ChapterBuilder.extract_page_range(chunk_md)
+                    newly_closed = accumulator.apply_chunk_result(
+                        structured,
+                        default_start_page=chunk_start_page,
+                    )
+                    next_chapter_id = self._persist_closed_chapters(
+                        slug=slug,
+                        closed_chapters=newly_closed,
+                        primary_lang=primary_lang,
+                        filename_map=extracted.filename_map,
+                        start_chapter_id=next_chapter_id,
+                    )
+                    pct = 50 + int(((idx + 1) / total_chunks) * 42)
+                    ready_count = next_chapter_id - 1
+                    self._job_repo.update_job(
+                        job_id,
+                        status=JobStatus.FORMATTING,
+                        progress_percent=pct,
+                        stage_message=f"Structured {ready_count} chapters ({idx + 1}/{total_chunks} chunks)...",
+                    )
+
+                self._ensure_not_cancelled(job_id)
+                trailing = accumulator.finalize()
+                next_chapter_id = self._persist_closed_chapters(
+                    slug=slug,
+                    closed_chapters=trailing,
+                    primary_lang=primary_lang,
+                    filename_map=extracted.filename_map,
+                    start_chapter_id=next_chapter_id,
+                )
+                if next_chapter_id <= 1:
+                    raise PdfExtractionError("Failed to organize extracted text into chapters.")
 
                 self._storage.delete_object(job["pdf_b2_key"])
 
