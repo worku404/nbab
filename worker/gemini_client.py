@@ -266,27 +266,6 @@ class GeminiFormatter:
             raise GeminiError("Gemini metadata response missing languages list.")
         return parsed
 
-    def clean_markdown_chunk(
-        self,
-        chunk_md: str,
-        toc_titles: list[str],
-        chunk_index: int,
-    ) -> str:
-        """Fix OCR/encoding artifacts and standardize headings while preserving images."""
-        toc_hint = "\n".join(f"- {t}" for t in toc_titles[:60]) if toc_titles else "(none)"
-        prompt = (
-            "You are cleaning extracted PDF Markdown for a reading platform.\n"
-            "Rules:\n"
-            "1. Fix OCR typos, broken Ethiopic/Amharic encoding, split words, and stray line breaks.\n"
-            "2. Remove running page headers/footers and standalone page numbers.\n"
-            "3. Preserve EVERY Markdown image tag like ![...](...) from the chunk EXACTLY as written — never drop, rename, or invent placeholder image paths like image_path.jpg.\n"
-            "4. Use `## Title` for top-level chapters or major TOC topics (matching the TOC list when applicable) and `### Subtitle` for subsections.\n"
-            "5. Output ONLY the cleaned Markdown, with no commentary or outer code fences.\n\n"
-            f"TOC / Topic Hints:\n{toc_hint}\n\n"
-            f"Chunk {chunk_index + 1}:\n{chunk_md}"
-        )
-        return self.generate_text(prompt, temperature=0.15)
-
     def process_structured_chunk(
         self,
         chunk_md: str,

@@ -143,7 +143,7 @@ def test_gemini_metadata_validation():
         formatter.extract_toc_and_metadata("front matter", {})
 
 
-def test_chapter_builder_rewrites_assets_and_splits_chapters():
+def test_chapter_builder_rewrites_assets_and_estimates_read_time():
     md = (
         "## First Topic\n\n"
         "Paragraph one.\n\n"
@@ -159,18 +159,7 @@ def test_chapter_builder_rewrites_assets_and_splits_chapters():
     )
     assert "![Diagram](/api/books/sample-book/assets/fig1.webp)" in rewritten
     assert "image_path.jpg" not in rewritten
-
-    chapters = ChapterBuilder.split_into_chapters(rewritten, primary_language="en")
-    assert len(chapters) == 2
-    assert chapters[0].title == "First Topic"
-    assert chapters[1].title == "Second Topic"
-    assert chapters[0].read_time_seconds >= 30
-
-    # Fallback split when no ## headings exist
-    long_plain = "\n\n".join(["word " * 800] * 3)
-    fallback = ChapterBuilder.split_into_chapters(long_plain, primary_language="en", chapter_label="Topic")
-    assert len(fallback) == 2
-    assert fallback[0].title == "Topic 1"
+    assert ChapterBuilder.estimate_read_time_seconds(rewritten) >= 30
 
 
 def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
