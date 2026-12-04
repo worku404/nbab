@@ -892,7 +892,7 @@ def get_job_status(job_id):
     if job.get('book_slug'):
         ready_chapters = len(current_app.book_repository.get_chapters_sidebar(job['book_slug']))
 
-    return jsonify({
+    response_payload = {
         'job_id': job['job_id'],
         'owner_username': job['owner_username'],
         'book_slug': job.get('book_slug'),
@@ -905,7 +905,10 @@ def get_job_status(job_id):
         'error_message': job.get('error_message'),
         'created_at': job.get('created_at'),
         'updated_at': job.get('updated_at'),
-    }), 200
+    }
+    log_payload = {key: value for key, value in response_payload.items() if key != 'owner_username'}
+    current_app.logger.info("PDF job status response to frontend (owner omitted): %s", log_payload)
+    return jsonify(response_payload), 200
 
 
 @bp.route('/api/jobs/<job_id>/cancel', methods=['POST'])

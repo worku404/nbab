@@ -56,6 +56,13 @@ class ChapterContinuationAccumulator:
     def closed_count(self) -> int:
         return self._closed_count
 
+    @property
+    def pending_tail_chars(self) -> int:
+        """Character count buffered for the unfinished chapter, without exposing its text."""
+        if self._pending_tail is None:
+            return 0
+        return sum(len(part) for part in self._pending_tail.markdown_parts)
+
     def apply_chunk_result(
         self,
         result: dict[str, Any],

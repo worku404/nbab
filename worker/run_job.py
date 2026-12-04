@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import sys
 
@@ -12,6 +13,10 @@ from worker.pdf_pipeline import PdfJobProcessor, PyMuPdfExtractor
 
 
 def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     parser = argparse.ArgumentParser(description="Process an uploaded PDF job.")
     parser.add_argument("--job-id", required=True, help="PDF job UUID to process.")
     args = parser.parse_args(argv)

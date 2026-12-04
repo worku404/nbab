@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 import importlib.util
 import io
+import logging
 import math
 from pathlib import Path
 import sys
@@ -18,6 +19,9 @@ from app.services.storage import ObjectStorage
 from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter
 from worker.chapter_builder import ChapterBuilder
 from worker.gemini_client import GeminiFormatter
+
+
+logger = logging.getLogger(__name__)
 
 
 class PdfExtractionError(RuntimeError):
@@ -220,6 +224,16 @@ class PdfJobProcessor:
             ).strip()
             if not body_md:
                 continue
+            logger.info(
+                "PDF chapter persisted: slug=%s chapter_id=%d title_chars=%d pages=%d-%d markdown_chars=%d",
+                slug,
+                cid,
+                len(ch.title),
+                ch.start_page,
+                ch.end_page,
+                len(body_md),
+            )
+            logger.info("PDF chapter body chapter_id=%d BEGIN\n%s\nPDF chapter body chapter_id=%d END", cid, body_md, cid)
             rows.append(
                 {
                     "id": cid,
@@ -262,7 +276,23 @@ class PdfJobProcessor:
                     stage_message="Extracting text, figures, and OCR...",
                 )
                 extracted = self._extractor.extract(local_pdf, work_dir)
+                logger.info(
+                    "PDF Stage 4 extraction complete: job_id=%s pages=%d scanned=%s raw_markdown_chars=%d images=%d",
+                    job_id,
+                    extracted.page_count,
+                    extracted.is_scanned,
+                    len(extracted.raw_markdown),
+                    len(extracted.images),
+                )
+                logger.info("PDF Stage 4 raw Markdown BEGIN job_id=%s\n%s\nPDF Stage 4 raw Markdown END job_id=%s", job_id, extracted.raw_markdown, job_id)
                 cleaned_raw = ChapterBuilder.strip_recurring_margin_lines(extracted.raw_markdown)
+                logger.info(
+                    "PDF Stage 4 margin cleanup: job_id=%s markdown_chars_before=%d after=%d",
+                    job_id,
+                    len(extracted.raw_markdown),
+                    len(cleaned_raw),
+                )
+                logger.info("PDF Stage 4 cleaned Markdown BEGIN job_id=%s\n%s\nPDF Stage 4 cleaned Markdown END job_id=%s", job_id, cleaned_raw, job_id)
 
                 self._job_repo.update_job(
                     job_id,
@@ -270,16 +300,33 @@ class PdfJobProcessor:
                     progress_percent=45,
                     page_count=extracted.page_count,
                     is_scanned=extracted.is_scanned,
-                    stage_message="Analyzing book metadata and table of contents...",
+                    stage_message="Analyzing book metadata...",
                 )
 
-                meta = self._formatter.extract_toc_and_metadata(
+                meta = self._formatter.extract_metadata(
                     cleaned_raw, extracted.pdf_meta
                 )
-                toc_titles = [str(t).strip() for t in (meta.get("toc_titles") or []) if str(t).strip()]
                 chunks = ChapterBuilder.chunk_markdown(cleaned_raw)
                 if not chunks:
                     raise PdfExtractionError("No readable text could be extracted from this PDF.")
+                logger.info(
+                    "PDF chunking complete: job_id=%s max_chunk_chars=%d chunks=%d chunk_sizes=%s",
+                    job_id,
+                    ChapterBuilder.MAX_CHUNK_CHARS,
+                    len(chunks),
+                    [len(chunk) for chunk in chunks],
+                )
+                for chunk_index, chunk_text in enumerate(chunks, start=1):
+                    logger.info(
+                        "PDF raw Gemini chunk BEGIN job_id=%s chunk=%d/%d\n%s\nPDF raw Gemini chunk END job_id=%s chunk=%d/%d",
+                        job_id,
+                        chunk_index,
+                        len(chunks),
+                        chunk_text,
+                        job_id,
+                        chunk_index,
+                        len(chunks),
+                    )
 
                 slug = ChapterBuilder.build_slug(
                     meta["title_en"],
@@ -333,14 +380,37 @@ class PdfJobProcessor:
                     structured = self._formatter.process_structured_chunk(
                         chunk_md=chunk_md,
                         previous_tail_title=accumulator.previous_tail_title,
-                        toc_titles=toc_titles,
                         chunk_index=idx,
                         total_chunks=total_chunks,
                     )
                     chunk_start_page, _ = ChapterBuilder.extract_page_range(chunk_md)
+                    previous_tail_title = accumulator.previous_tail_title
                     newly_closed = accumulator.apply_chunk_result(
                         structured,
                         default_start_page=chunk_start_page,
+                    )
+                    logger.info(
+                        "PDF chunk assembled: job_id=%s chunk=%d/%d previous_tail_title_present=%s newly_closed_count=%d pending_tail_title_present=%s pending_tail_chars=%d",
+                        job_id,
+                        idx + 1,
+                        total_chunks,
+                        bool(previous_tail_title),
+                        len(newly_closed),
+                        bool(accumulator.previous_tail_title),
+                        accumulator.pending_tail_chars,
+                    )
+                    logger.info(
+                        "PDF assembled closed chapters BEGIN job_id=%s chunk=%d/%d\n%s\nPDF assembled closed chapters END job_id=%s chunk=%d/%d",
+                        job_id,
+                        idx + 1,
+                        total_chunks,
+                        "\n\n".join(
+                            f"## {chapter.title} (pages {chapter.start_page}-{chapter.end_page})\n\n{chapter.markdown}"
+                            for chapter in newly_closed
+                        ),
+                        job_id,
+                        idx + 1,
+                        total_chunks,
                     )
                     next_chapter_id = self._persist_closed_chapters(
                         slug=slug,
@@ -357,9 +427,31 @@ class PdfJobProcessor:
                         progress_percent=pct,
                         stage_message=f"Structured {ready_count} chapters ({idx + 1}/{total_chunks} chunks)...",
                     )
+                    logger.info(
+                        "PDF frontend status updated: job_id=%s progress=%d ready_chapters=%d chunk=%d/%d",
+                        job_id,
+                        pct,
+                        ready_count,
+                        idx + 1,
+                        total_chunks,
+                    )
 
                 self._ensure_not_cancelled(job_id)
                 trailing = accumulator.finalize()
+                logger.info(
+                    "PDF final tail finalized: job_id=%s chapter_count=%d",
+                    job_id,
+                    len(trailing),
+                )
+                logger.info(
+                    "PDF final chapters BEGIN job_id=%s\n%s\nPDF final chapters END job_id=%s",
+                    job_id,
+                    "\n\n".join(
+                        f"## {chapter.title} (pages {chapter.start_page}-{chapter.end_page})\n\n{chapter.markdown}"
+                        for chapter in trailing
+                    ),
+                    job_id,
+                )
                 next_chapter_id = self._persist_closed_chapters(
                     slug=slug,
                     closed_chapters=trailing,

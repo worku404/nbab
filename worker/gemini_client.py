@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import logging
 import os
 import re
 import threading
@@ -14,6 +15,7 @@ from urllib.request import Request, urlopen
 
 
 DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
+logger = logging.getLogger(__name__)
 
 _STRUCTURED_CHUNK_SCHEMA: dict = {
     "type": "OBJECT",
@@ -119,7 +121,7 @@ class GeminiKeyPool:
 
 
 class GeminiFormatter:
-    """Calls Gemini 3.1 Flash Lite to extract metadata/TOC and clean OCR markdown."""
+    """Calls Gemini 3.1 Flash Lite to extract metadata and structure OCR markdown."""
 
     DEFAULT_BACKOFF_SECONDS = (2.0, 4.0, 8.0, 16.0)
 
@@ -230,8 +232,8 @@ class GeminiFormatter:
             raise GeminiError("Gemini API returned an empty response.")
         return text
 
-    def extract_toc_and_metadata(self, front_matter_md: str, pdf_meta: dict) -> dict:
-        """Infer bilingual book metadata and TOC/topic titles from the front matter."""
+    def extract_metadata(self, front_matter_md: str, pdf_meta: dict) -> dict:
+        """Infer bilingual book metadata from the front matter."""
         prompt = (
             "You are preparing an uploaded PDF book for a bilingual Amharic/English reading app.\n"
             "Analyze the PDF metadata and the front-matter markdown below.\n"
@@ -246,7 +248,6 @@ class GeminiFormatter:
             '  "languages": ["am"] or ["en"] or ["am", "en"],\n'
             '  "chapter_label_en": "Chapter" or "Topic",\n'
             '  "chapter_label_am": "ምዕራፍ" or "ርዕስ",\n'
-            '  "toc_titles": ["Ordered list of chapter or topic titles if visible in TOC, else []"]\n'
             "}\n\n"
             f"PDF Metadata: {json.dumps(pdf_meta, ensure_ascii=False)}\n\n"
             f"Front Matter:\n{front_matter_md[:14000]}"
@@ -270,12 +271,10 @@ class GeminiFormatter:
         self,
         chunk_md: str,
         previous_tail_title: Optional[str],
-        toc_titles: list[str],
         chunk_index: int,
         total_chunks: int,
     ) -> dict:
         """Clean one chunk and return `{closed_chapters, open_chapter_tail?}` JSON."""
-        toc_hint = "\n".join(f"- {t}" for t in toc_titles[:60]) if toc_titles else "(none)"
         prev_line = (
             f"Previous unfinished chapter title: {previous_tail_title}\n"
             if previous_tail_title
@@ -289,7 +288,7 @@ class GeminiFormatter:
             "2. Remove repeated book/author running headers, footers, and standalone page numbers.\n"
             "3. NEVER invent, summarize, or add any new text. Keep all real author content intact.\n"
             "4. Preserve EVERY image tag ![...](...) that exists in the supplied chunk verbatim. NEVER invent placeholder images.\n"
-            "5. Detect ONLY true chapter / major topic boundaries (using TOC hints if helpful; never split subheadings, quotes, or running headers into separate chapters).\n"
+            "5. Detect ONLY true chapter / major topic boundaries present in this chunk; never split subheadings, quotes, or running headers into separate chapters.\n"
             "6. Continuation rules:\n"
             "   - If `Previous unfinished chapter title` is set and this chunk begins with leftover text continuing that chapter before any new chapter begins, either:\n"
             "     (a) close that continued chapter as the FIRST entry of `closed_chapters` using that exact previous title when a new chapter boundary appears after it, OR\n"
@@ -300,13 +299,38 @@ class GeminiFormatter:
             "8. Return ONLY JSON matching the schema (`closed_chapters` and optional `open_chapter_tail`). Do NOT add `continue`, `warnings`, `confidence`, or top-level `last_page_processed`.\n\n"
             f"Chunk {chunk_index + 1} of {total_chunks}\n"
             f"{prev_line}"
-            f"TOC / Topic Hints:\n{toc_hint}\n\n"
             f"Source Chunk:\n{chunk_md}"
+        )
+        pages = [int(page) for page in re.findall(r"<!--\s*page\s+(\d+)\s*-->", chunk_md)]
+        page_range = f"{min(pages)}-{max(pages)}" if pages else "not present"
+        logger.info(
+            "PDF Gemini input chunk=%d/%d pages=%s chars=%d previous_tail_title_present=%s",
+            chunk_index + 1,
+            total_chunks,
+            page_range,
+            len(chunk_md),
+            bool(previous_tail_title),
+        )
+        logger.info(
+            "PDF Gemini full prompt BEGIN chunk=%d/%d\n%s\nPDF Gemini full prompt END chunk=%d/%d",
+            chunk_index + 1,
+            total_chunks,
+            prompt,
+            chunk_index + 1,
+            total_chunks,
         )
         raw = self.generate_text(
             prompt,
             temperature=0.1,
             response_schema=_STRUCTURED_CHUNK_SCHEMA,
+        )
+        logger.info(
+            "PDF Gemini raw response BEGIN chunk=%d/%d\n%s\nPDF Gemini raw response END chunk=%d/%d",
+            chunk_index + 1,
+            total_chunks,
+            raw,
+            chunk_index + 1,
+            total_chunks,
         )
         cleaned = _strip_json_fences(raw)
         try:
@@ -316,6 +340,31 @@ class GeminiFormatter:
 
         if not isinstance(parsed, dict) or not isinstance(parsed.get("closed_chapters"), list):
             raise GeminiError("Gemini structured response missing closed_chapters list.")
+        closed_summary = [
+            {
+                "title_chars": len(item.get("title", "")) if isinstance(item.get("title"), str) else None,
+                "start_page": item.get("start_page"),
+                "end_page": item.get("end_page"),
+                "markdown_chars": len(item["markdown"]) if isinstance(item.get("markdown"), str) else None,
+            }
+            for item in parsed["closed_chapters"]
+            if isinstance(item, dict)
+        ]
+        tail = parsed.get("open_chapter_tail")
+        tail_summary = None
+        if isinstance(tail, dict):
+            tail_summary = {
+                "title_chars": len(tail.get("title", "")) if isinstance(tail.get("title"), str) else None,
+                "last_page_processed": tail.get("last_page_processed"),
+                "markdown_chars": len(tail["markdown"]) if isinstance(tail.get("markdown"), str) else None,
+            }
+        logger.info(
+            "PDF Gemini output chunk=%d/%d closed=%s tail=%s",
+            chunk_index + 1,
+            total_chunks,
+            json.dumps(closed_summary, ensure_ascii=False),
+            json.dumps(tail_summary, ensure_ascii=False),
+        )
         return parsed
 
 
