@@ -566,13 +566,37 @@ class Ocr:
             return None
         im = Ocr._trim_borders(im)
         w, h = im.size
-        if max(w, h) < 1400:
-            s = min(3.0, 1400.0 / max(w, h))
+        target_max = 1800.0
+        if max(w, h) < target_max:
+            s = min(3.0, target_max / max(w, h))
             im = im.resize((int(w * s), int(h * s)), Image.LANCZOS)
         im = ImageOps.autocontrast(im, cutoff=1)
         if ImageStat.Stat(im).mean[0] < 110:        # light text on dark background
             im = ImageOps.invert(im)
         return ImageOps.expand(im, border=20, fill=255)
+
+    @staticmethod
+    def _split_two_page_spread(im):
+        """Split a landscape 2-page book scan cleanly along its brightest center gutter."""
+        from PIL import ImageOps
+        w, h = im.size
+        if w <= int(h * 1.15):
+            return [im]
+        lo = int(w * 0.44)
+        hi = int(w * 0.56)
+        gray = im.convert("L")
+        px = gray.load()
+        best_x = w // 2
+        best_score = -1
+        step_y = max(1, h // 120)
+        for x in range(lo, hi):
+            col_sum = sum(px[x, y] for y in range(0, h, step_y))
+            if col_sum > best_score:
+                best_score = col_sum
+                best_x = x
+        left = ImageOps.expand(im.crop((0, 0, best_x, h)), border=20, fill=255)
+        right = ImageOps.expand(im.crop((best_x, 0, w, h)), border=20, fill=255)
+        return [left, right]
 
     def _effective_psm(self, scan):
         if self.cfg.get("psm") is not None:
@@ -591,7 +615,18 @@ class Ocr:
         try:
             im = self._prep(abs_path)
             if im is not None:
-                res = self._tess(im, psm) if self.engine == "tesseract" else self._paddle(im)
+                slices = self._split_two_page_spread(im) if scan else [im]
+                parts, confs = [], []
+                for piece in slices:
+                    part = self._tess(piece, psm) if self.engine == "tesseract" else self._paddle(piece)
+                    if part and part.get("text"):
+                        parts.append(part["text"])
+                        confs.append(part["conf"])
+                if parts:
+                    res = {
+                        "text": "\n\n".join(parts),
+                        "conf": round(sum(confs) / len(confs), 1),
+                    }
         except Exception as e:
             print(f"[ocr] failed on {abs_path}: {e}", file=sys.stderr)
         self.cache[key] = res
@@ -620,14 +655,32 @@ class Ocr:
         if psm not in self.PROSE_PSMS:
             rows.sort(key=lambda r: (r[3], r[4]))
             return self._finish([r[5] for r in rows], [c for r in rows for c in r[6]])
-        out_lines, confs, prev_bp = [], [], None
+        paragraphs, confs, prev_bp, buf = [], [], None, []
+
+        def _flush_buf():
+            if buf:
+                paragraphs.append(" ".join(buf))
+                buf.clear()
+
         for blk, par, _ln, _top, _left, txt, wconfs in rows:
             bp = (blk, par)
-            if prev_bp is not None and bp != prev_bp and out_lines and out_lines[-1] != "":
-                out_lines.append("")
-            out_lines.append(txt)
+            if prev_bp is not None and bp != prev_bp:
+                _flush_buf()
+            is_short_heading = (len(txt) <= 45 and not txt.endswith((".", "!", "?", "።", "::", ",", "፣")))
+            if is_short_heading and not buf:
+                paragraphs.append(txt)
+            elif is_short_heading and buf and len(rows) > 1:
+                buf.append(txt)
+            else:
+                buf.append(txt)
             confs.extend(wconfs)
             prev_bp = bp
+        _flush_buf()
+        out_lines = []
+        for idx, para in enumerate(paragraphs):
+            if idx > 0:
+                out_lines.append("")
+            out_lines.append(para)
         return self._finish(out_lines, confs)
 
     def _paddle(self, im):
