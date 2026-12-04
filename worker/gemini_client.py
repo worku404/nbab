@@ -30,8 +30,10 @@ _TOC_EXTRACTION_SCHEMA: dict = {
             "label": {"type": "STRING"},
             "title": {"type": "STRING"},
             "page": {"type": "INTEGER", "nullable": True},
+            "source_pdf_page": {"type": "INTEGER"},
+            "source_text": {"type": "STRING"},
         },
-        "required": ["label", "title", "page"],
+        "required": ["label", "title", "page", "source_pdf_page", "source_text"],
     },
 }
 
@@ -280,19 +282,22 @@ class GeminiFormatter:
             raise GeminiError("Gemini metadata response missing languages list.")
         return parsed
 
-    def extract_toc_from_pages(self, first_pages_md: str) -> list[dict]:
-        """Extract printed TOC entries [{label, title, page}] from the first pages only."""
+    def extract_toc_from_pages(self, toc_pages_md: str) -> list[dict]:
+        """Extract printed TOC entries from selected contents-page OCR."""
         prompt = (
-            "You are inspecting the raw extracted text from the first pages of a book PDF.\n"
-            "Task: Extract the Table of Contents ONLY if a table of contents is actually printed in this text.\n"
+            "You are reading OCR text from the PDF page or pages identified as the book's printed table of contents.\n"
+            "Extract only chapter entries that belong to the contents list under its contents heading.\n"
             "Rules:\n"
-            "1. Return ONLY a JSON array of objects: {\"label\": string, \"title\": string, \"page\": integer or null}.\n"
-            "2. Include ONLY entries that are actually printed in the TOC text. NEVER invent, guess, or extrapolate entries.\n"
-            "3. Copy titles VERBATIM (including Amharic / Ethiopic script and original spelling).\n"
+            "1. Return ONLY a JSON array of objects with label, title, page, source_pdf_page, and source_text.\n"
+            "2. Read only contents rows. A later supplied page is part of the contents only while the list continues; stop at ordinary chapter body text.\n"
+            "3. Preserve the original language and script. Correct OCR noise in label/title only when the intended printed text is clear from this contents page; never invent missing titles.\n"
             "4. Put structural prefixes like 'Chapter 1', 'CHAPTER I', 'Lesson 2', or 'ምዕራፍ አንድ' into 'label' and the descriptive chapter title into 'title'. If there is no descriptive title, copy the label into 'title'.\n"
-            "5. If a page number is printed for the entry, set 'page' to that integer; otherwise set 'page' to null.\n"
-            "6. If there is NO printed Table of Contents in the text below, return an empty array [].\n\n"
-            f"First Pages Raw Text:\n{first_pages_md}"
+            "5. 'page' is the printed chapter page number, not the physical PDF page number. Use null if no printed page is legible.\n"
+            "6. Copy 'source_pdf_page' from the nearest <!-- page N --> marker containing the row.\n"
+            "7. 'source_text' must quote the exact OCR span from the supplied page that supports this entry.\n"
+            "8. Return entries in printed reading order. Exclude the contents heading, front matter, and non-chapter text.\n"
+            "9. If no chapter rows are present on the supplied contents pages, return an empty array [].\n\n"
+            f"Selected TOC page OCR:\n{toc_pages_md}"
         )
         raw = self.generate_text(
             prompt,

@@ -364,7 +364,10 @@ class PdfJobProcessor:
                     len(toc_result.entries),
                     len(toc_result.all_entries) - len(toc_result.entries),
                     toc_result.page_offset,
-                    [(e.index, e.title, e.page_hint) for e in toc_result.entries],
+                    [
+                        (e.index, e.source_pdf_page, e.label, e.title, e.page_hint)
+                        for e in toc_result.entries
+                    ],
                 )
 
                 self._job_repo.update_job(

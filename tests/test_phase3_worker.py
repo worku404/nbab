@@ -235,7 +235,7 @@ def test_toc_detection_uses_level1_bookmarks_without_fallback():
         def extract_toc_from_pages(self, first_pages_md):
             return []
 
-    with pytest.raises(PdfExtractionError, match="No usable table of contents"):
+    with pytest.raises(PdfExtractionError, match="No contents heading found"):
         detect_toc(
             raw_markdown=body,
             pdf_toc=(
@@ -248,9 +248,41 @@ def test_toc_detection_uses_level1_bookmarks_without_fallback():
 
 
 def test_toc_detection_english_regex_newline_and_dotted_leaders():
-    class NoCallFormatter:
+    class ContentsFormatter:
         def extract_toc_from_pages(self, first_pages_md):
-            raise AssertionError("Gemini should not run when English regex succeeds.")
+            if "See Things for What They Are" in first_pages_md:
+                return [
+                    {
+                        "label": "Chapter 1",
+                        "title": "See Things for What They Are",
+                        "page": None,
+                        "source_pdf_page": 1,
+                        "source_text": "Chapter 1 See Things for What They Are",
+                    },
+                    {
+                        "label": "Chapter 2",
+                        "title": "Master Your Temper",
+                        "page": None,
+                        "source_pdf_page": 1,
+                        "source_text": "Chapter 2 Lesson 1 Master Your Temper",
+                    },
+                ]
+            return [
+                {
+                    "label": "",
+                    "title": "The Human Ego",
+                    "page": 5,
+                    "source_pdf_page": 1,
+                    "source_text": "The Human Ego ........ 5",
+                },
+                {
+                    "label": "",
+                    "title": "Subdue Your Anger",
+                    "page": 19,
+                    "source_pdf_page": 1,
+                    "source_text": "Subdue Your Anger ........ 19",
+                },
+            ]
 
     raw_newline = (
         "<!-- page 1 -->\n"
@@ -268,8 +300,8 @@ def test_toc_detection_english_regex_newline_and_dotted_leaders():
         "<!-- page 5 -->\n"
         "Chapter 2: Master Your Temper\nMore text starts here.\n"
     )
-    res = detect_toc(raw_markdown=raw_newline, pdf_toc=(), formatter=NoCallFormatter())
-    assert res.source == "regex"
+    res = detect_toc(raw_markdown=raw_newline, pdf_toc=(), formatter=ContentsFormatter())
+    assert res.source == "gemini"
     assert [e.title for e in res.entries] == [
         "See Things for What They Are",
         "Master Your Temper",
@@ -285,8 +317,8 @@ def test_toc_detection_english_regex_newline_and_dotted_leaders():
         "<!-- page 19 -->\n"
         "Subdue Your Anger\nChapter two prose.\n"
     )
-    res_dot = detect_toc(raw_markdown=raw_dotted, pdf_toc=(), formatter=NoCallFormatter())
-    assert res_dot.source == "regex"
+    res_dot = detect_toc(raw_markdown=raw_dotted, pdf_toc=(), formatter=ContentsFormatter())
+    assert res_dot.source == "gemini"
     assert [(e.title, e.page_hint) for e in res_dot.entries] == [
         ("The Human Ego", 5),
         ("Subdue Your Anger", 19),
@@ -294,9 +326,21 @@ def test_toc_detection_english_regex_newline_and_dotted_leaders():
 
 
 def test_toc_detection_amharic_regex_words_numerals_and_ocr_noise():
-    class NoCallFormatter:
+    class RegexGroundedFormatter:
         def extract_toc_from_pages(self, first_pages_md):
-            raise AssertionError("Gemini should not run when Amharic regex succeeds.")
+            from worker.toc_detector import parse_toc_regex
+
+            return [
+                {
+                    "label": entry.label,
+                    "title": entry.title,
+                    "page": entry.page_hint,
+                    "source_pdf_page": entry.source_pdf_page,
+                    "source_text": entry.title,
+                }
+                for entry in parse_toc_regex(first_pages_md)
+                if entry.source_pdf_page == 1 and entry.page_hint in {5, 18, 30}
+            ]
 
     raw_am = (
         "<!-- page 1 -->\n"
@@ -316,8 +360,8 @@ def test_toc_detection_amharic_regex_words_numerals_and_ocr_noise():
         "<!-- page 30 -->\n"
         "መጀመሪያ ለራስህ ክፈል\nአሥረኛ ክፍል።\n"
     )
-    res = detect_toc(raw_markdown=raw_am, pdf_toc=(), formatter=NoCallFormatter())
-    assert res.source == "regex"
+    res = detect_toc(raw_markdown=raw_am, pdf_toc=(), formatter=RegexGroundedFormatter())
+    assert res.source == "gemini"
     assert [e.title for e in res.entries] == [
         "ሀብታሞች ለገንዘብ አይሠሩም",
         "ስለ ገንዘብ መማር",
@@ -330,8 +374,8 @@ def test_toc_detection_gemini_fallback_drops_hallucinated_and_rejects_invented()
     raw_book = (
         "<!-- page 1 -->\n"
         "Contents\n"
-        "First Principle\n"
-        "Second Principle\n"
+        "First Principle .... 2\n"
+        "Second Principle .... 4\n"
         "<!-- page 2 -->\n"
         "First Principle\nOpening arguments about strategy.\n"
         "<!-- page 4 -->\n"
@@ -340,33 +384,59 @@ def test_toc_detection_gemini_fallback_drops_hallucinated_and_rejects_invented()
         "Third Principle\nFurther reflections.\n"
     )
 
-    class MixedHallucinationFormatter:
+    class SourceGroundedFormatter:
         def extract_toc_from_pages(self, first_pages_md):
-            # 3/4 grounded (>= 70%); one hallucinated entry should be dropped cleanly.
             return [
-                {"label": "1", "title": "First Principle", "page": 2},
-                {"label": "2", "title": "Second Principle", "page": 4},
-                {"label": "3", "title": "Third Principle", "page": 6},
-                {"label": "4", "title": "Totally Invented Missing Chapter", "page": 99},
+                {
+                    "label": "",
+                    "title": "First Principle",
+                    "page": 2,
+                    "source_pdf_page": 1,
+                    "source_text": "First Principle .... 2",
+                },
+                {
+                    "label": "",
+                    "title": "Second Principle",
+                    "page": 4,
+                    "source_pdf_page": 1,
+                    "source_text": "Second Principle .... 4",
+                },
             ]
 
-    res = detect_toc(raw_markdown=raw_book, pdf_toc=(), formatter=MixedHallucinationFormatter())
+    res = detect_toc(raw_markdown=raw_book, pdf_toc=(), formatter=SourceGroundedFormatter())
     assert res.source == "gemini"
     assert [e.title for e in res.entries] == [
         "First Principle",
         "Second Principle",
-        "Third Principle",
     ]
 
     class MostlyHallucinatedFormatter:
         def extract_toc_from_pages(self, first_pages_md):
             return [
-                {"label": "1", "title": "First Principle", "page": 2},
-                {"label": "2", "title": "Fake Ghost One", "page": 10},
-                {"label": "3", "title": "Fake Ghost Two", "page": 20},
+                {
+                    "label": "",
+                    "title": "First Principle",
+                    "page": 2,
+                    "source_pdf_page": 1,
+                    "source_text": "First Principle .... 2",
+                },
+                {
+                    "label": "",
+                    "title": "Fake Ghost One",
+                    "page": 10,
+                    "source_pdf_page": 1,
+                    "source_text": "Fake Ghost One .... 10",
+                },
+                {
+                    "label": "",
+                    "title": "Fake Ghost Two",
+                    "page": 20,
+                    "source_pdf_page": 1,
+                    "source_text": "Fake Ghost Two .... 20",
+                },
             ]
 
-    with pytest.raises(PdfExtractionError, match="No usable table of contents"):
+    with pytest.raises(PdfExtractionError, match="source text does not occur"):
         detect_toc(raw_markdown=raw_book, pdf_toc=(), formatter=MostlyHallucinatedFormatter())
 
 
@@ -433,13 +503,13 @@ def test_no_toc_fails_early_before_create_book_and_uploads(tmp_path, monkeypatch
 
         with pytest.raises(
             PdfExtractionError,
-            match=r"No usable table of contents detected in the first 10 PDF pages\.",
+            match=r"No contents heading found in the first 10 PDF pages\.",
         ):
             processor.process_job(job["job_id"])
 
         failed = app.pdf_job_repository.get_job(job["job_id"])
         assert failed["status"] == JobStatus.FAILED
-        assert failed["error_message"] == "No usable table of contents detected in the first 10 PDF pages."
+        assert failed["error_message"] == "No contents heading found in the first 10 PDF pages."
         assert failed["book_slug"] is None
         assert not formatter.metadata_called
         assert not formatter.chunk_called
