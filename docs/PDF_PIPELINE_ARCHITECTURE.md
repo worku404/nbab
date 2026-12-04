@@ -1,0 +1,196 @@
+# PDF Upload, Processing & Publishing Architecture
+
+This document explains the complete end-to-end flow of what happens in **Nebab** from the moment a user selects a PDF on `/upload` until the book is edited as a private draft and optionally published to the public catalog.
+
+---
+
+## 1. High-Level System Containers
+
+```mermaid
+flowchart LR
+    Browser["User Browser (Mobile / Desktop)"]
+    Vercel["Vercel Flask App (Web & APIs)"]
+    B2["Backblaze B2 (S3-Compatible Storage)"]
+    Neon["Neon PostgreSQL (Database)"]
+    GHA["GitHub Actions Worker (4-vCPU Ubuntu)"]
+    Gemini["Gemini API (gemini-3.1-flash-lite + Key Pool)"]
+
+    Browser -- "1. Request upload slot" --> Vercel
+    Vercel -- "2. Create job & check quota" --> Neon
+    Browser -- "3. Direct PUT (<= 25 MB PDF)" --> B2
+    Browser -- "4. Confirm upload & start" --> Vercel
+    Vercel -- "5. workflow_dispatch (job_id)" --> GHA
+    GHA -- "6. Download raw PDF" --> B2
+    GHA -- "7. Clean text & TOC" --> Gemini
+    GHA -- "8. Upload cover.webp & images/*.webp" --> B2
+    GHA -- "9. Save draft book & chapters" --> Neon
+    Browser -- "10. Read / Edit / Asset proxy (302 signed URL)" --> Vercel
+```
+
+### Why This Split Exists
+- **Vercel** cannot receive `25 MB` uploads directly (4.5 MB request body limit) and cannot run multi-minute `amh+eng` Tesseract OCR inside serverless HTTP timeouts.
+- **Backblaze B2** handles binary storage (raw PDFs temporarily during processing, and permanent WebP covers & inline figures) via direct browser pre-signed `PUT` and short-lived `302` signed `GET` URLs.
+- **GitHub Actions** runs heavy PyMuPDF layout analysis, OCR, WebP conversion, and multi-key Gemini formatting asynchronously with a 45-minute runner budget.
+- **Neon PostgreSQL** is the single source of truth for users, `pdf_jobs`, `books`, `book_chapters`, progress, and likes.
+
+---
+
+## 2. Step-by-Step Upload & Processing Sequence
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as Browser (/upload)
+    participant Web as Flask API (Vercel)
+    participant DB as Neon PostgreSQL
+    participant B2 as Backblaze B2
+    participant GHA as GitHub Actions Worker
+    participant AI as Gemini API
+
+    User->>UI: Pick .pdf file
+    UI->>UI: Validate extension, <= 25 MB, %PDF- header
+    UI->>Web: POST /api/uploads/presign
+    Web->>DB: Check active job (<=1) & 24h quota (<=2)
+    DB-->>Web: Quota OK, insert pdf_jobs (status='uploading')
+    Web->>B2: Generate 15-min pre-signed PUT URL
+    Web-->>UI: { job_id, upload_url, pdf_b2_key }
+
+    UI->>B2: Direct PUT PDF bytes (progress 10% -> 90%)
+    B2-->>UI: 200 OK
+
+    UI->>Web: POST /api/uploads/<job_id>/start
+    Web->>B2: head_object(pdf_b2_key)
+    B2-->>Web: Exists
+    Web->>DB: Update job -> 'queued' (5%)
+    Web->>GHA: POST workflow_dispatch (inputs: job_id)
+    Web-->>UI: 202 Accepted -> Redirect to /jobs/<job_id>
+
+    GHA->>DB: Load job row
+    GHA->>B2: Download uploads/<user>/<uuid>.pdf
+    GHA->>GHA: Validate %PDF- & <= 250 pages (PyMuPDF)
+    GHA->>DB: Update job -> 'extracting' (15%)
+    GHA->>GHA: Extract layout text, figures & amh+eng OCR; render cover.webp & images/*.webp
+    GHA->>DB: Update job -> 'formatting' (50%, page_count, is_scanned)
+    GHA->>AI: Extract bilingual metadata & TOC hints
+    GHA->>AI: Clean 11k-char chunks in parallel (key rotation + backoff)
+    GHA->>GHA: Filter hallucinated images, rewrite /api/books/<slug>/assets/... & split chapters
+    GHA->>DB: Check job not cancelled; update 'formatting' (85%)
+    GHA->>B2: Upload books/<slug>/cover.webp & books/<slug>/images/*.webp
+    GHA->>DB: Create 'draft' book & sanitized chapters
+    GHA->>B2: Delete temporary uploads/<user>/<uuid>.pdf
+    GHA->>DB: Update job -> 'completed' (100%, book_slug)
+```
+
+---
+
+## 3. Detailed Stage Breakdown
+
+### Stage 1: Client-Side Validation & Upload Slot (`app/static/js/upload.js`, `POST /api/uploads/presign`)
+1. The browser verifies:
+   - File extension ends with `.pdf`
+   - File size is between `1 byte` and `25 MB` (`26,214,400` bytes)
+   - First 5 bytes equal `%PDF-` (using `FileReader` on `file.slice(0, 5)`).
+2. `POST /api/uploads/presign` (authenticated users only; guests get `401`) validates `filename`, `content_type == "application/pdf"`, `file_size_bytes`, and optional 64-char hex `sha256`.
+3. `PdfJobRepository` (`app/services/pdf_jobs.py`) enforces per-account limits before issuing an upload URL:
+   - **Regular users:** Maximum **1 active job** (`uploading`, `queued`, `extracting`, or `formatting` -> `409 Conflict`) and maximum **2 non-failed uploads per 24 hours** (`429 Too Many Requests`).
+   - **Admins** (`ADMIN_USERNAMES` env var or `users.role == 'admin'`): Bypass active-job and daily limits.
+4. A row is created in `pdf_jobs` with `status = 'uploading'`, `progress_percent = 0`, and `pdf_b2_key = 'uploads/<username>/<uuid>.pdf'`.
+5. `B2StorageService.create_presigned_upload_url()` signs a `15-minute` (`900s`) S3v4 `PUT` URL. If signing fails, the job is marked `failed` immediately so the user is not stuck.
+
+### Stage 2: Direct Upload to Backblaze B2 (`XMLHttpRequest PUT`)
+1. The browser uploads the PDF bytes straight to Backblaze B2 using the pre-signed `PUT` URL (`Content-Type: application/pdf`) and drives the UI progress bar (`10% -> 90%`).
+2. Backblaze B2 bucket CORS allows `GET`, `PUT`, `HEAD` from the web origins (`http://127.0.0.1:5000`, `http://localhost:5000`, and `https://nbab.vercel.app`).
+
+### Stage 3: Verification & GitHub Actions Dispatch (`POST /api/uploads/<job_id>/start`)
+1. Confirms the caller owns the job (or is admin; otherwise `404`) and the job is still in `uploading` (`409` otherwise).
+2. Calls `B2StorageService.object_exists(pdf_b2_key)` (`S3 HeadObject`) to ensure the PDF actually reached B2 (`400` if missing).
+3. Updates `pdf_jobs` to `status = 'queued'`, `progress_percent = 5`.
+4. `GitHubActionsDispatcher` (`app/services/dispatcher.py`) sends a `POST` request (`15s` timeout) to GitHub's `workflow_dispatch` endpoint for `.github/workflows/process-pdf.yml` with `inputs: { "job_id": "<job_id>" }`.
+   - If GitHub configuration (`GITHUB_ACTIONS_TOKEN`, `GITHUB_REPO`) or the HTTP call fails, the job is marked `failed` and returns `503`/`502`.
+   - On `202 Accepted`, the browser redirects to `/jobs/<job_id>`.
+
+### Stage 4: Background Extraction & OCR (`worker/run_job.py`, `worker/pdf_pipeline.py`)
+GitHub Actions (`ubuntu-latest`, 45-minute timeout) installs `tesseract-ocr`, `tesseract-ocr-amh`, `pymupdf`, `pillow`, `pytesseract`, and runs `python -m worker.run_job --job-id <job_id>`:
+1. **Cancellation check:** If the user cancelled the job while queued, the worker aborts with `JOB_CANCELLED`.
+2. **Download & Boundary Check:** Downloads `uploads/<username>/<uuid>.pdf` from B2 into a temporary directory, verifies the `%PDF-` header, opens with PyMuPDF (`fitz`), and enforces `1 <= page_count <= 250` (`MAX_PAGES`).
+3. **Cover Rendering:** Renders page 1 at `150 DPI` and converts it to WebP (`max_side=900, quality=85`).
+4. **Layout, Figure & OCR Extraction (`examples/pdf_extractor.py`):**
+   - Detects body font, heading sizes, recurring decorative images, columns, and reading order (recursive XY-cut).
+   - Separates margin asides cleanly outside paragraphs.
+   - Merges touching raster images and vector drawings into composite diagrams and saves them in `images/`.
+   - Runs Tesseract OCR (`lang="amh+eng"`, `ocr="auto"`) on scanned pages and text-bearing diagrams (`no_scan_images=True` omits full-page scan image embeds when OCR text is extracted).
+   - Converts all extracted figures to `.webp` (`max_side=1400, quality=82`) and builds `filename_map` (`original_name -> final_name.webp`).
+
+### Stage 5: Gemini Structuring, Cleaning & Chapter Building (`worker/gemini_client.py`, `worker/chapter_builder.py`)
+1. **Metadata & TOC Inference (`50%`, `formatting`):**
+   - Sends PDF metadata + the first `14,000` characters of extracted Markdown to `gemini-3.1-flash-lite` (configurable via `GEMINI_MODEL`).
+   - Gemini returns JSON with `title_en`, `title_am`, `author_en`, `author_am`, `description_en`, `description_am`, `languages`, `chapter_label_en`, `chapter_label_am`, and `toc_titles`.
+2. **Parallel Chunk Cleaning:**
+   - `ChapterBuilder.chunk_markdown()` splits the raw Markdown at page/paragraph boundaries into chunks (`<= 11,000` chars).
+   - Up to `4` parallel threads call `clean_markdown_chunk()` using `GeminiKeyPool` (round-robin across `GEMINI_API_KEY` + `API2_KEY..API7_KEY`, with exponential backoff `2s -> 4s -> 8s -> 16s` on `429`/`5xx`/`timeout`).
+   - Prompts clean OCR typos and broken Ethiopic encoding, strip running headers/page numbers, and standardize `##` / `###` chapter headings while preserving real image tags.
+3. **Asset Link Rewriting & Chapter Splitting:**
+   - `ChapterBuilder.build_slug()` creates a unique URL-safe slug from `title_en`.
+   - `ChapterBuilder.rewrite_asset_urls()` maps each valid extracted image in `filename_map` to `/api/books/<slug>/assets/<webp_name>` and strips any placeholder image links (such as hallucinated `image_path.jpg`) that do not exist in `filename_map`.
+   - `ChapterBuilder.split_into_chapters()` splits by `##` headings (or falls back to ~1800-word sections if no `##` headings are present).
+
+### Stage 6: Persistence & Cleanup (`85% -> 100%`, `completed`)
+1. Re-checks `_ensure_not_cancelled(job_id)` so cancelled jobs never produce orphan books.
+2. Uploads `books/<slug>/cover.webp` and every `books/<slug>/images/*.webp` to Backblaze B2.
+3. Calls `DatabaseBookRepository.create_book(..., status='draft')` and `upsert_chapters()` — rendering Markdown to HTML (`render_markdown`) and sanitizing HTML with `bleach` while computing `word_count` and `reading_seconds`.
+4. Deletes the temporary source PDF (`uploads/<username>/<uuid>.pdf`) from Backblaze B2 so free storage is not wasted.
+5. Updates `pdf_jobs` to `status = 'completed'`, `progress_percent = 100`, `book_slug = slug`, `stage_message = 'Ready for draft review'`.
+   - Any unhandled exception updates `pdf_jobs` to `status = 'failed'` with `error_message` truncated to `1000` chars.
+
+---
+
+## 4. Job Tracking, Cancel, Retry & Site-Wide Notifications
+- **Job Tracker (`/jobs/<job_id>`):** Polls `GET /api/jobs/<job_id>` every `4s` until `completed` or `failed`.
+- **Site-Wide Notifications (`GET /api/jobs/notifications` + `platform.js`):**
+  - Only active for signed-in users; polls every `8s` only while `has_active` is `true`.
+  - Inspects the latest job (`jobs[0]`): automatically marks it dismissed in `localStorage` (`nebab_dismissed_jobs_v2`) if the user is already viewing `/jobs/<job_id>` or `/books/<book_slug>*`; otherwise shows `#job-global-banner` once until clicked or dismissed.
+- **Cancel (`POST /api/jobs/<job_id>/cancel`):** Allowed only for active jobs (`uploading`, `queued`, `extracting`, `formatting`); marks the job `failed` (`Cancelled by user`), immediately unblocking new uploads without consuming daily quota.
+- **Retry (`POST /api/jobs/<job_id>/retry`):** Allowed for `failed` jobs as long as `uploads/<username>/<uuid>.pdf` still exists in B2; re-queues the same `job_id` and re-dispatches GitHub Actions without re-uploading.
+
+---
+
+## 5. Privacy, Asset Proxy, Draft Editing, Moderation & Deletion
+
+### Visibility & Access Control (`BookAccessPolicy` in `app/services/book_repository.py`)
+| Book Status | Visible To | Who Can Edit / Delete | Appears in `/` & `/books` Catalog? |
+|---|---|---|---|
+| `draft` | Owner + Admin | Owner + Admin | Only for Owner & Admin |
+| `pending_approval` | Owner + Admin | Owner + Admin | Only for Owner & Admin |
+| `rejected` | Owner + Admin | Owner + Admin | Only for Owner & Admin |
+| `public` | Everyone | Owner + Admin | Everyone |
+
+### Protected Asset & Cover Proxy (`app/routes.py`)
+- Both `GET /books/<slug>/cover` and `GET /api/books/<slug>/assets/<filename>`:
+  1. Check `BookService.get_book(slug, viewer_username, is_admin)` — returns `404` if the caller cannot view that book.
+  2. Validate `filename` strictly against `^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(?:webp|png|jpe?g)$` (`400` on traversal or disallowed extensions).
+  3. Redirect (`302`) to a `1-hour` pre-signed B2 GET URL with `Cache-Control: private, max-age=300` for non-public books and `public, max-age=3600` for public books.
+
+### Inline WYSIWYG Draft Editor & Moderation (`/books/<slug>/edit`, `/admin/moderation`)
+- `/books/<slug>/edit` reuses the reader edge sidebar, top bar, `.book-hero` metadata card, and `.law-article` / `.law-body` typography.
+- Edits are saved in one click via `PATCH /api/books/<slug>/metadata` and `PUT /api/books/<slug>/chapters/<id>` (serializing inline HTML edits back to Markdown via `domToMarkdown()`).
+- **Submit for Public Review (`POST /api/books/<slug>/submit-review`)** moves the book to `pending_approval`.
+- **Admin Moderation (`GET /admin/moderation`, `POST /api/admin/books/<slug>/moderate`)** lets admins approve (`public`) or reject (`rejected` with a mandatory `reason`).
+
+### Full Book Deletion (`DELETE /api/books/<slug>`)
+When an owner or admin deletes a book:
+1. All B2 objects under `books/<slug>/` (`cover.webp` and `images/*.webp`) are deleted via `B2StorageService.delete_prefix()`.
+2. `pdf_jobs` rows referencing `book_slug = <slug>` have `book_slug` set to `NULL` and `stage_message` updated to `'Book deleted'` (preserving job history & quota count while removing all dead **Open / Edit Draft / Read Book** links).
+3. The row in `books` (and cascaded rows in `book_chapters`) is deleted permanently.
+
+---
+
+## 6. Storage & Key Layout Summary
+
+### Backblaze B2 Object Keys
+- Temporary upload: `uploads/<username>/<uuid>.pdf` (deleted on successful completion)
+- Book cover: `books/<slug>/cover.webp`
+- Extracted figures: `books/<slug>/images/<filename>.webp`
+
+### Environment Variables & Secrets
+- **Vercel Web App:** `NEON_DB`, `SECRET_KEY`, `S3_BUCKET`, `S3_ENDPOINT_URL`, `S3_REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `GITHUB_ACTIONS_TOKEN`, `GITHUB_REPO`, `ADMIN_USERNAMES` (optional `GITHUB_PDF_WORKFLOW`, `GITHUB_WORKFLOW_REF`).
+- **GitHub Actions Worker:** `NEON_DB`, `S3_BUCKET`, `S3_ENDPOINT_URL`, `S3_REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `GEMINI_API_KEY`, `API2_KEY`..`API7_KEY` (optional `GEMINI_MODEL`, default `gemini-3.1-flash-lite`).
