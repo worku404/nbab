@@ -325,9 +325,7 @@ class GeminiFormatter:
     ) -> dict:
         """Clean one chunk and emit ordered TOC-anchored segments JSON."""
         window_lines: list[str] = []
-        window_summary: list[tuple[int, str, Optional[int]]] = []
         for entry in window_entries:
-            window_summary.append((entry.index, entry.title, entry.page_hint))
             if entry.page_hint is not None:
                 lo = max(1, entry.page_hint - PAGE_HINT_SLACK_PAGES)
                 hi = entry.page_hint + PAGE_HINT_SLACK_PAGES
@@ -358,7 +356,7 @@ class GeminiFormatter:
             "3. A listed title counts as a chapter start ONLY if it appears on its own line (not mid-sentence) AND is followed by new body text. If the same title appears again later (running header, cross-reference, TOC-like list), treat it as normal text, not a new chapter.\n"
             "4. When a new chapter starts, start a new segment with that chapter's index, copy the title exactly as listed into \"title\", and copy the first 8-12 words of the chapter's body text verbatim from the raw chunk into \"source_start\". Do not repeat the title or a \"CHAPTER N\" label inside markdown (the app displays the stored title).\n"
             "5. Indices must be ascending and contiguous within a response (k, k+1, k+2...). Never skip a listed chapter.\n"
-            "6. Use chapter_index = null for text that belongs to no listed chapter: front matter before the first listed chapter (title page, copyright, dedication, foreword, preface, contents) and trailing back matter after the last chapter (Also by..., copyright, publisher addresses, about the author). Still return that text in markdown so coverage can be verified; the code discards it.\n"
+            "6. Use chapter_index = null only for front matter before any listed chapter has begun, or for true trailing back matter after the final listed chapter has appeared. Once a chapter is open, never use null for uncertain, unlabeled, or between-chapter text: keep it with the open chapter unless a listed chapter title starts a new one. Preserve all such text in source order.\n"
             "7. Clean only: fix OCR typos and broken Ethiopic/Latin encoding, unwrap broken lines into paragraphs, remove running headers/footers and standalone page numbers. NEVER invent, summarize, translate or add text. Preserve every image tag ![...](...) verbatim; never create new ones. Text may be Amharic; do not alter language or script.\n"
             "8. Return ONLY JSON matching the schema: {\"segments\": [{\"chapter_index\": integer|null, \"title\": string, \"source_start\": string, \"markdown\": string}]}.\n\n"
             f"Chunk {chunk_index + 1} of {total_chunks}\n"
@@ -372,34 +370,18 @@ class GeminiFormatter:
         pages = [int(page) for page in re.findall(r"<!--\s*page\s+(\d+)\s*-->", chunk_md)]
         page_range = f"{min(pages)}-{max(pages)}" if pages else "not present"
         logger.info(
-            "PDF Gemini input chunk=%d/%d pages=%s chars=%d open_index=%s window=%s",
+            "PDF Gemini input chunk=%d/%d pages=%s chars=%d open_index=%s toc_window_entries=%d",
             chunk_index + 1,
             total_chunks,
             page_range,
             len(chunk_md),
             open_index,
-            json.dumps(window_summary, ensure_ascii=False),
-        )
-        logger.info(
-            "PDF Gemini full prompt BEGIN chunk=%d/%d\n%s\nPDF Gemini full prompt END chunk=%d/%d",
-            chunk_index + 1,
-            total_chunks,
-            prompt,
-            chunk_index + 1,
-            total_chunks,
+            len(window_lines),
         )
         raw = self.generate_text(
             prompt,
             temperature=temperature,
             response_schema=_STRUCTURED_CHUNK_SCHEMA,
-        )
-        logger.info(
-            "PDF Gemini raw response BEGIN chunk=%d/%d\n%s\nPDF Gemini raw response END chunk=%d/%d",
-            chunk_index + 1,
-            total_chunks,
-            raw,
-            chunk_index + 1,
-            total_chunks,
         )
         cleaned = _strip_json_fences(raw)
         try:
@@ -410,20 +392,11 @@ class GeminiFormatter:
         if not isinstance(parsed, dict) or not isinstance(parsed.get("segments"), list):
             raise GeminiMalformedResponseError("Gemini structured response missing 'segments' list.")
 
-        segment_summary = [
-            (
-                item.get("chapter_index") if isinstance(item, dict) else None,
-                item.get("title") if isinstance(item, dict) else None,
-                len(item["markdown"]) if isinstance(item, dict) and isinstance(item.get("markdown"), str) else None,
-                item.get("source_start") if isinstance(item, dict) else None,
-            )
-            for item in parsed["segments"]
-        ]
         logger.info(
-            "PDF Gemini output chunk=%d/%d segments=%s",
+            "PDF Gemini output chunk=%d/%d segments=%d",
             chunk_index + 1,
             total_chunks,
-            json.dumps(segment_summary, ensure_ascii=False),
+            len(parsed["segments"]),
         )
         return parsed
 

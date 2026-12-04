@@ -951,8 +951,6 @@ def get_job_status(job_id):
         'created_at': job.get('created_at'),
         'updated_at': job.get('updated_at'),
     }
-    log_payload = {key: value for key, value in response_payload.items() if key != 'owner_username'}
-    current_app.logger.info("PDF job status response to frontend (owner omitted): %s", log_payload)
     return jsonify(response_payload), 200
 
 

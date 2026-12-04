@@ -57,6 +57,10 @@ class UnmatchedTocTitleError(ChunkValidationError):
         )
 
 
+class InvalidNullChapterSegmentError(ChunkValidationError):
+    """Raised when unassigned text appears between listed chapters."""
+
+
 @dataclass(frozen=True)
 class ClosedChapter:
     """A finalized chapter ready for persistence and frontend preview."""
@@ -231,7 +235,7 @@ def validate_chunk_response(
             if has_reached_last_chapter:
                 seen_trailing_null = True
                 continue
-            raise ChunkValidationError(
+            raise InvalidNullChapterSegmentError(
                 "chapter_index=null is only allowed before the first chapter or after the last chapter."
             )
 
@@ -314,10 +318,8 @@ def validate_chunk_response(
 
         if seg.title and normalize_for_match(seg.title) != normalize_for_match(toc_entry.title):
             logger.warning(
-                "Gemini echoed chapter %d title %r differs from TOC title %r; keeping TOC title.",
+                "Gemini echoed a mismatched title for chapter %d; keeping the TOC title.",
                 seg.chapter_index,
-                seg.title,
-                toc_entry.title,
             )
 
     return parsed
@@ -563,9 +565,8 @@ class ChapterContinuationAccumulator:
             toc_entry = self._toc_map[seg.chapter_index]
             if toc_entry.page_hint is not None and abs(start_page - toc_entry.page_hint) > PAGE_HINT_WARN_DISTANCE:
                 logger.warning(
-                    "Chapter %d (%r) started at PDF page %d, far from calibrated page hint %d.",
+                    "Chapter %d started at PDF page %d, far from its calibrated page hint %d.",
                     toc_entry.index,
-                    toc_entry.title,
                     start_page,
                     toc_entry.page_hint,
                 )

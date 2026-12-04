@@ -376,15 +376,13 @@ class PdfJobProcessor:
             if not body_md:
                 continue
             logger.info(
-                "PDF chapter persisted: slug=%s chapter_id=%d title_chars=%d pages=%d-%d markdown_chars=%d",
-                slug,
+                "PDF chapter persisted: chapter_id=%d title_chars=%d pages=%d-%d markdown_chars=%d",
                 cid,
                 len(ch.title),
                 ch.start_page,
                 ch.end_page,
                 len(body_md),
             )
-            logger.info("PDF chapter body chapter_id=%d BEGIN\n%s\nPDF chapter body chapter_id=%d END", cid, body_md, cid)
             rows.append(
                 {
                     "id": cid,

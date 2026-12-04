@@ -15,6 +15,7 @@ from worker.chapter_accumulator import (
     ChapterAssemblyError,
     ChapterContinuationAccumulator,
     ChunkValidationError,
+    InvalidNullChapterSegmentError,
     UnmatchedTocTitleError,
 )
 from worker.chapter_builder import ChapterBuilder
@@ -112,13 +113,12 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 )
                 toc_result = processor._extractor.detect_toc(local_pdf, work_dir, processor._formatter)
                 logger.info(
-                    "PDF TOC preflight accepted: job_id=%s source=%s active_entries=%d skipped_entries=%d page_offset=%s titles=%s",
+                    "PDF TOC preflight accepted: job_id=%s source=%s active_entries=%d skipped_entries=%d page_offset=%s",
                     job_id,
                     toc_result.source,
                     len(toc_result.entries),
                     len(toc_result.all_entries) - len(toc_result.entries),
                     toc_result.page_offset,
-                    [(entry.index, entry.source_pdf_page, entry.label, entry.title, entry.page_hint) for entry in toc_result.entries],
                 )
 
                 processor._job_repo.update_job(
@@ -182,13 +182,6 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     len(extracted.images),
                     len(extracted.pdf_toc),
                 )
-                logger.info(
-                    "PDF Stage 4 raw Markdown BEGIN job_id=%s\n%s\nPDF Stage 4 raw Markdown END job_id=%s",
-                    job_id,
-                    extracted.raw_markdown,
-                    job_id,
-                )
-
                 if toc_result.source != "bookmarks":
                     calibrated_entries, page_offset = calibrate_page_hints(
                         toc_result.entries, extracted.raw_markdown
@@ -210,12 +203,6 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     len(extracted.raw_markdown),
                     len(cleaned_raw),
                 )
-                logger.info(
-                    "PDF Stage 4 cleaned Markdown BEGIN job_id=%s\n%s\nPDF Stage 4 cleaned Markdown END job_id=%s",
-                    job_id,
-                    cleaned_raw,
-                    job_id,
-                )
                 chunks = ChapterBuilder.chunk_markdown(cleaned_raw)
                 if not chunks:
                     raise PdfExtractionError("No readable text could be extracted from this PDF.")
@@ -235,18 +222,6 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     len(chunks),
                     [len(chunk) for chunk in chunks],
                 )
-                for chunk_index, chunk_text in enumerate(chunks, start=1):
-                    logger.info(
-                        "PDF raw Gemini chunk BEGIN job_id=%s chunk=%d/%d\n%s\nPDF raw Gemini chunk END job_id=%s chunk=%d/%d",
-                        job_id,
-                        chunk_index,
-                        len(chunks),
-                        chunk_text,
-                        job_id,
-                        chunk_index,
-                        len(chunks),
-                    )
-
                 artifacts = PersistedPdfArtifacts(
                     source_sha256=source_sha256,
                     cleaned_markdown=cleaned_raw,
@@ -368,7 +343,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         "PDF chunk %d/%d failed validation (%s); retrying once at lower temperature.",
                         idx + 1,
                         total_chunks,
-                        first_exc,
+                        type(first_exc).__name__,
                     )
                     try:
                         retry_structured = processor._formatter.process_structured_chunk(
@@ -394,27 +369,51 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                             if isinstance(retry_exc, UnmatchedTocTitleError)
                             else None
                         )
-                        if boundary_error is None:
+                        null_segment_error = (
+                            first_exc
+                            if isinstance(first_exc, InvalidNullChapterSegmentError)
+                            else retry_exc
+                            if isinstance(retry_exc, InvalidNullChapterSegmentError)
+                            else None
+                        )
+                        if boundary_error is None and null_segment_error is None:
                             raise ChapterAssemblyError(
                                 f"Chunk {idx + 1}/{total_chunks} failed validation after retry: {retry_exc}"
                             ) from retry_exc
 
-                        targeted_retry_reason = (
-                            f"{boundary_error}\n"
-                            "This retry is specifically for an ungrounded chapter boundary. Re-check the raw chunk, "
-                            "the allowed TOC titles, and the open chapter. Start a new chapter only when its "
-                            "listed title is present as a standalone heading in this raw chunk and is followed by "
-                            "that chapter's body text. Do not infer a boundary from page hints or chapter order. "
-                            "If the listed title is not present, keep the chunk text with the currently open "
-                            "chapter (or use null for front matter when no chapter is open); do not invent a title, "
-                            "chapter index, or replacement text. Preserve all source text and image tags."
-                        )
-                        logger.warning(
-                            "PDF chunk %d/%d still has an ungrounded TOC boundary; making one targeted Gemini recovery attempt for chapter %d.",
-                            idx + 1,
-                            total_chunks,
-                            boundary_error.chapter_index,
-                        )
+                        if boundary_error is not None:
+                            targeted_retry_reason = (
+                                f"{boundary_error}\n"
+                                "This retry is specifically for an ungrounded chapter boundary. Re-check the raw chunk, "
+                                "the allowed TOC titles, and the open chapter. Start a new chapter only when its "
+                                "listed title is present as a standalone heading in this raw chunk and is followed by "
+                                "that chapter's body text. Do not infer a boundary from page hints or chapter order. "
+                                "If the listed title is not present, keep the chunk text with the currently open "
+                                "chapter (or use null for front matter when no chapter is open); do not invent a title, "
+                                "chapter index, or replacement text. Preserve all source text and image tags."
+                            )
+                            logger.warning(
+                                "PDF chunk %d/%d still has an ungrounded TOC boundary; making one targeted Gemini recovery attempt for chapter %d.",
+                                idx + 1,
+                                total_chunks,
+                                boundary_error.chapter_index,
+                            )
+                        else:
+                            targeted_retry_reason = (
+                                f"{null_segment_error}\n"
+                                "This retry is specifically for an unassigned segment between chapters. Re-read the raw "
+                                "chunk, the allowed chapter titles, and the open chapter. A null chapter_index is "
+                                "allowed only before any listed chapter has begun or after the final listed chapter "
+                                "has appeared. Once a chapter is open, assign ordinary text to that open chapter; "
+                                "start another chapter only when its listed title is present as a standalone heading "
+                                "followed by its body text. Do not invent or omit text, titles, or chapter indices. "
+                                "Preserve all source text and image tags in their original order."
+                            )
+                            logger.warning(
+                                "PDF chunk %d/%d still has an unassigned segment between chapters; making one targeted Gemini recovery attempt.",
+                                idx + 1,
+                                total_chunks,
+                            )
                         try:
                             targeted_structured = processor._formatter.process_structured_chunk(
                                 chunk_md=chunk_md,
@@ -431,17 +430,26 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                                 is_scanned=extracted.is_scanned,
                                 is_final_chunk=is_final_chunk,
                             )
-                            logger.info(
-                                "PDF chunk targeted boundary recovery accepted: chunk=%d/%d recovered_chapter=%d next_open_index=%s pending_chars=%d",
-                                idx + 1,
-                                total_chunks,
-                                boundary_error.chapter_index,
-                                accumulator.open_index,
-                                accumulator.pending_chars,
-                            )
+                            if boundary_error is not None:
+                                logger.info(
+                                    "PDF chunk targeted boundary recovery accepted: chunk=%d/%d recovered_chapter=%d next_open_index=%s pending_chars=%d",
+                                    idx + 1,
+                                    total_chunks,
+                                    boundary_error.chapter_index,
+                                    accumulator.open_index,
+                                    accumulator.pending_chars,
+                                )
+                            else:
+                                logger.info(
+                                    "PDF chunk unassigned-segment recovery accepted: chunk=%d/%d next_open_index=%s pending_chars=%d",
+                                    idx + 1,
+                                    total_chunks,
+                                    accumulator.open_index,
+                                    accumulator.pending_chars,
+                                )
                         except (GeminiMalformedResponseError, ChunkValidationError) as recovery_exc:
                             raise ChapterAssemblyError(
-                                f"Chunk {idx + 1}/{total_chunks} failed validation after targeted boundary recovery: {recovery_exc}"
+                                f"Chunk {idx + 1}/{total_chunks} failed validation after targeted Gemini recovery: {recovery_exc}"
                             ) from recovery_exc
 
                 logger.info(
@@ -453,19 +461,6 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     len(newly_closed),
                     accumulator.open_index,
                     accumulator.pending_chars,
-                )
-                logger.info(
-                    "PDF assembled closed chapters BEGIN job_id=%s chunk=%d/%d\n%s\nPDF assembled closed chapters END job_id=%s chunk=%d/%d",
-                    job_id,
-                    idx + 1,
-                    total_chunks,
-                    "\n\n".join(
-                        f"## {chapter.title} (pages {chapter.start_page}-{chapter.end_page})\n\n{chapter.markdown}"
-                        for chapter in newly_closed
-                    ),
-                    job_id,
-                    idx + 1,
-                    total_chunks,
                 )
                 next_chapter_id = processor._persist_closed_chapters(
                     slug=slug,

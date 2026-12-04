@@ -676,7 +676,12 @@ def _detect_from_bookmarks(
     ]
     chosen = [item for item in valid if item[0] == 1]
     if len(chosen) < TOC_MIN_ENTRIES:
-        logger.info("TOC PDF bookmarks: no level-1 outline with enough entries; entries=%s", valid)
+        logger.info(
+            "TOC PDF bookmarks: insufficient level-1 outline entries; total_entries=%d level1_entries=%d required=%d",
+            len(valid),
+            len(chosen),
+            TOC_MIN_ENTRIES,
+        )
         return None
 
     parsed: list[TocEntry] = []
@@ -693,7 +698,7 @@ def _detect_from_bookmarks(
             )
         )
 
-    logger.info("TOC PDF bookmark candidates: %s", [(e.label, e.title, e.page_hint) for e in parsed])
+    logger.info("TOC PDF bookmark candidates detected: count=%d", len(parsed))
     active, all_marked = apply_skip_filter(parsed)
     if not active:
         return None
@@ -708,7 +713,8 @@ def _detect_from_gemini(
     formatter: TocExtractorFormatter,
 ) -> TocDetectionResult:
     raw_items = formatter.extract_toc_from_pages(toc_pages_md)
-    logger.info("TOC Gemini raw candidates: %s", raw_items)
+    candidate_count = len(raw_items) if isinstance(raw_items, list) else 0
+    logger.info("TOC Gemini response received: candidate_count=%d", candidate_count)
     if not isinstance(raw_items, list) or not raw_items:
         raise PdfExtractionError("Gemini returned no chapter entries for the selected TOC page.")
     if len(raw_items) > TOC_MAX_ENTRIES:
@@ -768,8 +774,9 @@ def _detect_from_gemini(
         )
 
     logger.info(
-        "TOC Gemini parsed candidates: %s",
-        [(e.source_pdf_page, e.label, e.title, e.page_hint) for e in parsed],
+        "TOC Gemini grounded candidates: count=%d source_pdf_pages=%s",
+        len(parsed),
+        [e.source_pdf_page for e in parsed],
     )
     if len(parsed) < TOC_MIN_ENTRIES:
         raise PdfExtractionError(
@@ -799,7 +806,7 @@ def detect_toc(
 ) -> TocDetectionResult:
     """Detect a TOC from PDF bookmarks or a bounded first-pages OCR preview."""
     first_pages_md = raw_markdown
-    logger.info("TOC PDF bookmark raw entries: %s", pdf_toc)
+    logger.info("TOC PDF bookmarks received: entry_count=%d", len(pdf_toc))
     from_bookmarks = _detect_from_bookmarks(pdf_toc)
     if from_bookmarks is not None:
         return from_bookmarks
@@ -809,11 +816,9 @@ def detect_toc(
 
     regex_candidates = parse_toc_regex(first_pages_md)
     logger.info(
-        "TOC regex candidates: %s",
-        [
-            (e.source_pdf_page, e.label, e.title, e.page_hint)
-            for e in regex_candidates
-        ],
+        "TOC regex candidates detected: count=%d source_pdf_pages=%s",
+        len(regex_candidates),
+        [e.source_pdf_page for e in regex_candidates],
     )
     page_text = dict(split_pages(first_pages_md))
     if not page_text:
