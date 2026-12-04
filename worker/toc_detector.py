@@ -22,7 +22,6 @@ class PdfExtractionError(RuntimeError):
 TOC_SCAN_MAX_PAGES = 10
 TOC_MIN_ENTRIES = 2
 TOC_MAX_ENTRIES = 100
-TOC_MIN_FOUND_RATIO = 0.70
 TOC_FUZZY_THRESHOLD_LATIN = 0.75
 TOC_FUZZY_THRESHOLD_ETHIOPIC = 0.65
 PAGE_OFFSET_SEARCH_WINDOW = 30
@@ -217,6 +216,11 @@ def split_toc_label_and_title(raw_text: str) -> tuple[str, str]:
         return ("", "")
 
     m = _CHAPTER_LABEL_RE.match(cleaned)
+    if m is None:
+        m = re.match(
+            r"^(\u121d\u12d5\u122b\u134d\s+[\u1200-\u137F]+)\s*[:\-–—.፡፦]?\s*(.*)$",
+            cleaned,
+        )
     if m:
         label = m.group(1).strip()
         rest = m.group(2).strip(" \t:-–—.፡፦")
@@ -334,7 +338,7 @@ def parse_toc_regex(first_pages_md: str) -> list[TocEntry]:
             line = _strip_markdown_noise(raw_line)
             if not line or _NOISE_WRAP_RE.match(line):
                 continue
-            if heading_pos is None and _TOC_HEADING_RE.match(line):
+            if heading_pos is None and _is_toc_heading(line):
                 heading_pos = len(flat_lines)
             flat_lines.append((page_num, line))
 
@@ -363,6 +367,11 @@ def parse_toc_regex(first_pages_md: str) -> list[TocEntry]:
 
         # Form A: Explicit "Chapter N ..." or "ምዕራፍ ..." line.
         m_ch = _CHAPTER_LABEL_RE.match(line)
+        if m_ch is None:
+            m_ch = re.match(
+                r"^(\u121d\u12d5\u122b\u134d\s+[\u1200-\u137F]+)\s*[:\-–—.፡፦]?\s*(.*)$",
+                line,
+            )
         if m_ch:
             label = m_ch.group(1).strip()
             rest = m_ch.group(2).strip(" \t:-–—.፡፦")
@@ -392,6 +401,24 @@ def parse_toc_regex(first_pages_md: str) -> list[TocEntry]:
                         and not _NUMBERED_ENTRY_RE.match(cand)
                         and not _TOC_HEADING_RE.match(cand)
                     ):
+                        page_only = re.fullmatch(r"[\s|#\[\]()\-]*([0-9]{1,4})[\s|#\[\]()\-]*", cand)
+                        if page_only:
+                            page_hint = int(page_only.group(1))
+                            title = label
+                            idx = look + 1
+                            norm_t = normalize_for_match(title)
+                            seen_titles.add(norm_t)
+                            last_entry_page = cur_page
+                            entries.append(
+                                TocEntry(
+                                    index=len(entries) + 1,
+                                    label=label,
+                                    title=title,
+                                    page_hint=page_hint,
+                                    skip=False,
+                                )
+                            )
+                            continue
                         m_dp = _TRAILING_DOTTED_PAGE_RE.match(cand) or _TRAILING_SPACE_PAGE_RE.match(cand)
                         if m_dp and int(m_dp.group(2)) <= 2000:
                             cand_title = m_dp.group(1).strip(" \t.:-–—")
@@ -477,51 +504,6 @@ def parse_toc_regex(first_pages_md: str) -> list[TocEntry]:
     return entries
 
 
-def _locate_toc_end_page(first_pages_md: str, raw_entries: Sequence[TocEntry]) -> int:
-    """Estimate the last PDF page in pages 1..10 where the TOC itself is printed."""
-    pages = split_pages(first_pages_md)
-    if not pages:
-        return 1
-
-    heading_page: Optional[int] = None
-    page_hits: list[tuple[int, int]] = []
-
-    for page_num, body in pages:
-        for raw_ln in body.splitlines():
-            if _TOC_HEADING_RE.match(_strip_markdown_noise(raw_ln)):
-                heading_page = page_num
-                break
-
-        norm_body = normalize_for_match(body)
-        hits = sum(
-            1
-            for entry in raw_entries[:30]
-            if normalize_for_match(entry.title) and normalize_for_match(entry.title) in norm_body
-        )
-        page_hits.append((page_num, hits))
-
-    toc_cluster = [
-        p
-        for p, h in page_hits
-        if h >= 2 and (heading_page is None or p >= heading_page)
-    ]
-    if toc_cluster:
-        # Advance across consecutive high-hit pages only so body pages later in 1..10 stay excluded.
-        end_p = toc_cluster[0]
-        prev_idx = next(i for i, (p, _) in enumerate(page_hits) if p == end_p)
-        for cand_p in toc_cluster[1:]:
-            cand_idx = next(i for i, (p, _) in enumerate(page_hits) if p == cand_p)
-            if cand_idx == prev_idx + 1:
-                end_p = cand_p
-                prev_idx = cand_idx
-            else:
-                break
-        return max(end_p, heading_page or end_p)
-    if heading_page is not None:
-        return heading_page
-    return pages[0][0]
-
-
 def _page_numbers_non_decreasing(entries: Sequence[TocEntry]) -> bool:
     prev: Optional[int] = None
     for entry in entries:
@@ -533,48 +515,92 @@ def _page_numbers_non_decreasing(entries: Sequence[TocEntry]) -> bool:
     return True
 
 
-def _validate_and_filter_detected_entries(
+def _is_chapter_label(label: str) -> bool:
+    value = label.strip()
+    return bool(
+        value
+        and (
+            _CHAPTER_LABEL_RE.match(value)
+            or value.startswith("\u121d\u12d5\u122b\u134d ")
+            or re.fullmatch(rf"(?:\d+|{_ETHIOPIC_NUM}|[IVXLCDM]{{1,6}})", value, re.IGNORECASE)
+        )
+    )
+
+
+def _is_toc_heading(line: str) -> bool:
+    normalized = normalize_for_match(_strip_markdown_noise(line))
+    return bool(
+        _TOC_HEADING_RE.match(_strip_markdown_noise(line))
+        or normalized == normalize_for_match("\u121b\u12cd\u132b")
+    )
+
+
+def _validate_preview_entries(
     raw_entries: Sequence[TocEntry],
-    raw_markdown: str,
     first_pages_md: str,
     source_name: str,
 ) -> Optional[list[TocEntry]]:
-    """Validate count, monotonic pages, and >=70% body grounding after the TOC pages."""
+    """Validate TOC entries using only the TOC preview, before full-book extraction."""
     if not (TOC_MIN_ENTRIES <= len(raw_entries) <= TOC_MAX_ENTRIES):
-        logger.info("TOC %s rejected: count=%d outside [%d..%d]", source_name, len(raw_entries), TOC_MIN_ENTRIES, TOC_MAX_ENTRIES)
-        return None
-
-    if not _page_numbers_non_decreasing(raw_entries):
-        logger.warning("TOC %s rejected: non-monotonic printed page numbers.", source_name)
-        return None
-
-    toc_end_page = _locate_toc_end_page(first_pages_md, raw_entries)
-    all_pages = split_pages(raw_markdown)
-    body_pages = [(p, body) for p, body in all_pages if p > toc_end_page]
-    if not body_pages:
-        body_pages = all_pages
-
-    found_entries: list[TocEntry] = []
-    for entry in raw_entries:
-        matched = any(title_in_page_text(entry.title, body) for _, body in body_pages)
-        if matched:
-            found_entries.append(entry)
-        else:
-            logger.warning("TOC %s entry not grounded in body after page %d (dropped): %s", source_name, toc_end_page, entry.title)
-
-    found_ratio = len(found_entries) / len(raw_entries)
-    if found_ratio < TOC_MIN_FOUND_RATIO or len(found_entries) < TOC_MIN_ENTRIES:
         logger.info(
-            "TOC %s rejected: found %d/%d entries (%.2f < %.2f)",
+            "TOC %s rejected: candidate count=%d supported_range=%d..%d",
             source_name,
-            len(found_entries),
             len(raw_entries),
-            found_ratio,
-            TOC_MIN_FOUND_RATIO,
+            TOC_MIN_ENTRIES,
+            TOC_MAX_ENTRIES,
         )
         return None
+    if not _page_numbers_non_decreasing(raw_entries):
+        logger.info("TOC %s rejected: printed page numbers are not in reading order.", source_name)
+        return None
 
-    return found_entries
+    pages = split_pages(first_pages_md)
+    toc_heading_pages = [
+        page_num
+        for page_num, body in pages
+        if any(_is_toc_heading(line) for line in body.splitlines())
+    ]
+    if not toc_heading_pages:
+        logger.info("TOC %s rejected: no recognizable contents heading in preview.", source_name)
+        return None
+    toc_page = toc_heading_pages[0]
+    toc_text = "\n".join(body for page_num, body in pages if page_num >= toc_page)
+
+    labeled_entries = [entry for entry in raw_entries if _is_chapter_label(entry.label)]
+    candidates = (
+        labeled_entries
+        if len(labeled_entries) >= TOC_MIN_ENTRIES
+        else [entry for entry in raw_entries if entry.page_hint is not None]
+    )
+    grounded_entries = [
+        entry for entry in candidates
+        if (
+            _is_chapter_label(entry.label)
+            and not re.fullmatch(rf"(?:\d+|{_ETHIOPIC_NUM}|[IVXLCDM]{{1,6}})", entry.label, re.IGNORECASE)
+            and title_in_page_text(entry.label, toc_text)
+        )
+        or (
+            entry.page_hint is not None
+            and title_in_page_text(entry.title, toc_text)
+        )
+    ]
+    logger.info(
+        "TOC %s preview validation: heading_page=%d candidates=%d chapter_labels=%d grounded_chapters=%d",
+        source_name,
+        toc_page,
+        len(raw_entries),
+        len(labeled_entries),
+        len(grounded_entries),
+    )
+    if len(grounded_entries) < TOC_MIN_ENTRIES:
+        logger.info(
+            "TOC %s rejected: grounded chapter entries=%d required=%d",
+            source_name,
+            len(grounded_entries),
+            TOC_MIN_ENTRIES,
+        )
+        return None
+    return grounded_entries
 
 
 def apply_skip_filter(entries: Sequence[TocEntry]) -> tuple[tuple[TocEntry, ...], tuple[TocEntry, ...]]:
@@ -660,9 +686,8 @@ def calibrate_page_hints(
 
 def _detect_from_bookmarks(
     pdf_toc: Sequence[tuple[int, str, int]],
-    raw_markdown: str,
 ) -> Optional[TocDetectionResult]:
-    """Use embedded PyMuPDF outline entries (level 1, fallback to level 2 if < 2 entries)."""
+    """Use embedded PyMuPDF outline entries when they contain chapter labels."""
     valid = [
         (int(lvl), str(title).strip(), int(page))
         for lvl, title, page in (pdf_toc or ())
@@ -670,8 +695,7 @@ def _detect_from_bookmarks(
     ]
     chosen = [item for item in valid if item[0] == 1]
     if len(chosen) < TOC_MIN_ENTRIES:
-        chosen = [item for item in valid if item[0] == 2]
-    if len(chosen) < TOC_MIN_ENTRIES:
+        logger.info("TOC PDF bookmarks: no level-1 outline with enough entries; entries=%s", valid)
         return None
 
     parsed: list[TocEntry] = []
@@ -687,16 +711,7 @@ def _detect_from_bookmarks(
             )
         )
 
-    all_pages = split_pages(raw_markdown)
-    if all_pages:
-        found = sum(1 for e in parsed if any(title_in_page_text(e.title, b) for _, b in all_pages))
-        if (found / len(parsed)) < TOC_MIN_FOUND_RATIO:
-            logger.warning(
-                "PDF bookmark titles only matched %d/%d entries in extracted text; proceeding with bookmarks anyway.",
-                found,
-                len(parsed),
-            )
-
+    logger.info("TOC PDF bookmark candidates: %s", [(e.label, e.title, e.page_hint) for e in parsed])
     active, all_marked = apply_skip_filter(parsed)
     if not active:
         return None
@@ -707,11 +722,12 @@ def _detect_from_bookmarks(
 
 def _detect_from_gemini(
     first_pages_md: str,
-    raw_markdown: str,
     formatter: TocExtractorFormatter,
 ) -> Optional[TocDetectionResult]:
     raw_items = formatter.extract_toc_from_pages(first_pages_md)
+    logger.info("TOC Gemini raw candidates: %s", raw_items)
     if not raw_items:
+        logger.info("TOC Gemini rejected: no entries returned.")
         return None
 
     parsed: list[TocEntry] = []
@@ -744,7 +760,8 @@ def _detect_from_gemini(
             )
         )
 
-    grounded = _validate_and_filter_detected_entries(parsed, raw_markdown, first_pages_md, source_name="gemini")
+    logger.info("TOC Gemini parsed candidates: %s", [(e.label, e.title, e.page_hint) for e in parsed])
+    grounded = _validate_preview_entries(parsed, first_pages_md, "Gemini")
     if grounded is None:
         return None
 
@@ -752,14 +769,12 @@ def _detect_from_gemini(
     if not active:
         return None
 
-    calibrated, offset = calibrate_page_hints(active, raw_markdown)
-    all_calibrated, _ = calibrate_page_hints(all_marked, raw_markdown)
-    logger.info("TOC detected via Gemini fallback: total=%d active=%d offset=%s", len(all_calibrated), len(calibrated), offset)
+    logger.info("TOC detected via Gemini: total=%d active=%d", len(all_marked), len(active))
     return TocDetectionResult(
-        entries=tuple(calibrated),
-        all_entries=tuple(all_calibrated),
+        entries=tuple(active),
+        all_entries=tuple(all_marked),
         source="gemini",
-        page_offset=offset,
+        page_offset=None,
     )
 
 
@@ -768,38 +783,38 @@ def detect_toc(
     pdf_toc: Sequence[tuple[int, str, int]],
     formatter: TocExtractorFormatter,
 ) -> TocDetectionResult:
-    """Detect and validate a book's Table of Contents using bookmarks -> regex -> Gemini."""
-    from_bookmarks = _detect_from_bookmarks(pdf_toc, raw_markdown)
+    """Detect a TOC from PDF bookmarks or a bounded first-pages OCR preview."""
+    first_pages_md = raw_markdown
+    logger.info("TOC PDF bookmark raw entries: %s", pdf_toc)
+    from_bookmarks = _detect_from_bookmarks(pdf_toc)
     if from_bookmarks is not None:
         return from_bookmarks
 
-    first_pages_md = extract_first_pages_markdown(raw_markdown, max_pages=TOC_SCAN_MAX_PAGES)
     if first_pages_md:
         regex_candidates = parse_toc_regex(first_pages_md)
+        logger.info(
+            "TOC regex raw candidates: %s",
+            [(e.label, e.title, e.page_hint) for e in regex_candidates],
+        )
         if regex_candidates:
-            grounded = _validate_and_filter_detected_entries(
-                regex_candidates, raw_markdown, first_pages_md, source_name="regex"
-            )
+            grounded = _validate_preview_entries(regex_candidates, first_pages_md, "regex")
             if grounded is not None:
                 active, all_marked = apply_skip_filter(grounded)
                 if active:
-                    calibrated, offset = calibrate_page_hints(active, raw_markdown)
-                    all_calibrated, _ = calibrate_page_hints(all_marked, raw_markdown)
                     logger.info(
-                        "TOC detected via regex: total=%d active=%d offset=%s",
-                        len(all_calibrated),
-                        len(calibrated),
-                        offset,
+                        "TOC detected via regex: total=%d active=%d",
+                        len(all_marked),
+                        len(active),
                     )
                     return TocDetectionResult(
-                        entries=tuple(calibrated),
-                        all_entries=tuple(all_calibrated),
+                        entries=tuple(active),
+                        all_entries=tuple(all_marked),
                         source="regex",
-                        page_offset=offset,
+                        page_offset=None,
                     )
 
-        from_gemini = _detect_from_gemini(first_pages_md, raw_markdown, formatter)
+        from_gemini = _detect_from_gemini(first_pages_md, formatter)
         if from_gemini is not None:
             return from_gemini
 
-    raise PdfExtractionError("No table of contents detected. Please upload another PDF.")
+    raise PdfExtractionError("No usable table of contents detected in the first 10 PDF pages.")

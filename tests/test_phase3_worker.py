@@ -32,6 +32,7 @@ from worker.pdf_pipeline import (
 )
 from worker.toc_detector import (
     TocEntry,
+    TocDetectionResult,
     apply_skip_filter,
     calibrate_page_hints,
     detect_toc,
@@ -62,6 +63,20 @@ class FakeExtractor(PdfExtractor):
         if isinstance(self._result, Exception):
             raise self._result
         return self._result
+
+    def detect_toc(
+        self,
+        pdf_path: Path,
+        work_dir: Path,
+        formatter: GeminiFormatter,
+    ) -> TocDetectionResult:
+        if isinstance(self._result, Exception):
+            raise self._result
+        return detect_toc(
+            raw_markdown=self._result.raw_markdown,
+            pdf_toc=self._result.pdf_toc,
+            formatter=formatter,
+        )
 
 
 def test_gemini_config_defaults_and_fails_fast():
@@ -199,7 +214,7 @@ def test_strip_recurring_margin_lines_removes_running_headers_and_page_nums():
     assert "Real conclusion on page three." in cleaned
 
 
-def test_toc_detection_bookmarks_level1_and_level2_fallback():
+def test_toc_detection_uses_level1_bookmarks_without_fallback():
     class NoCallFormatter:
         def extract_toc_from_pages(self, first_pages_md):
             raise AssertionError("Gemini TOC fallback should not run when bookmarks exist.")
@@ -216,21 +231,20 @@ def test_toc_detection_bookmarks_level1_and_level2_fallback():
         (2, "Closing Loops", 5),
     ]
 
-    # < 2 level-1 entries -> falls back to level 2.
-    res2 = detect_toc(
-        raw_markdown=body,
-        pdf_toc=(
-            (1, "Book Title", 1),
-            (2, "Introduction", 2),
-            (2, "Chapter 1: First Law", 4),
-        ),
-        formatter=NoCallFormatter(),
-    )
-    assert res2.source == "bookmarks"
-    assert [(e.index, e.title, e.page_hint) for e in res2.entries] == [
-        (1, "Introduction", 2),
-        (2, "First Law", 4),
-    ]
+    class EmptyFormatter:
+        def extract_toc_from_pages(self, first_pages_md):
+            return []
+
+    with pytest.raises(PdfExtractionError, match="No usable table of contents"):
+        detect_toc(
+            raw_markdown=body,
+            pdf_toc=(
+                (1, "Book Title", 1),
+                (2, "Introduction", 2),
+                (2, "Chapter 1: First Law", 4),
+            ),
+            formatter=EmptyFormatter(),
+        )
 
 
 def test_toc_detection_english_regex_newline_and_dotted_leaders():
@@ -315,7 +329,7 @@ def test_toc_detection_amharic_regex_words_numerals_and_ocr_noise():
 def test_toc_detection_gemini_fallback_drops_hallucinated_and_rejects_invented():
     raw_book = (
         "<!-- page 1 -->\n"
-        "Outline of Topics\n"
+        "Contents\n"
         "First Principle\n"
         "Second Principle\n"
         "<!-- page 2 -->\n"
@@ -352,7 +366,7 @@ def test_toc_detection_gemini_fallback_drops_hallucinated_and_rejects_invented()
                 {"label": "3", "title": "Fake Ghost Two", "page": 20},
             ]
 
-    with pytest.raises(PdfExtractionError, match="No table of contents detected. Please upload another PDF."):
+    with pytest.raises(PdfExtractionError, match="No usable table of contents"):
         detect_toc(raw_markdown=raw_book, pdf_toc=(), formatter=MostlyHallucinatedFormatter())
 
 
@@ -419,13 +433,13 @@ def test_no_toc_fails_early_before_create_book_and_uploads(tmp_path, monkeypatch
 
         with pytest.raises(
             PdfExtractionError,
-            match=r"No table of contents detected\. Please upload another PDF\.",
+            match=r"No usable table of contents detected in the first 10 PDF pages\.",
         ):
             processor.process_job(job["job_id"])
 
         failed = app.pdf_job_repository.get_job(job["job_id"])
         assert failed["status"] == JobStatus.FAILED
-        assert failed["error_message"] == "No table of contents detected. Please upload another PDF."
+        assert failed["error_message"] == "No usable table of contents detected in the first 10 PDF pages."
         assert failed["book_slug"] is None
         assert not formatter.metadata_called
         assert not formatter.chunk_called

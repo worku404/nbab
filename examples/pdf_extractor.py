@@ -50,6 +50,7 @@ import time
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
+from typing import Any, Optional
 
 try:
     import pymupdf as fitz
@@ -958,11 +959,12 @@ def debug_overlay(page, ordered, heads, path):
 
 
 # ----------------------------------------------------------------------------- document
-def scan_document(path, sample=60):
+def scan_document(path: str, sample: int = 60, page_limit: Optional[int] = None) -> dict[str, Any]:
     doc = fitz.open(path)
     n = len(doc)
+    inspected_pages = n if page_limit is None else min(n, page_limit)
     tally, sizes = Counter(), Counter()
-    idx = sorted({int(i * (n - 1) / max(1, min(sample, n) - 1)) for i in range(min(sample, n))}) if n else []
+    idx = sorted({int(i * (inspected_pages - 1) / max(1, min(sample, inspected_pages) - 1)) for i in range(min(sample, inspected_pages))}) if inspected_pages else []
     for i in idx:
         for b in doc[i].get_text("dict", flags=TEXT_FLAGS)["blocks"]:
             if b.get("type") != 0:
@@ -980,13 +982,13 @@ def scan_document(path, sample=60):
         hs = sorted({s for s, c in sizes.items() if s >= size * 1.2 and c >= 20}, reverse=True)[:4]
     pages_of = defaultdict(set)
     by_dim = defaultdict(list)
-    for p in range(n):
+    for p in range(inspected_pages):
         for im in doc.get_page_images(p):
             xr, w, h = im[0], im[2], im[3]
             pages_of[xr].add(p)
             if w and h:
                 by_dim[(w, h)].append((xr, p))
-    thr = max(8, int(0.3 * n))
+    thr = max(8, int(0.3 * inspected_pages))
     rec = {x for x, ps in pages_of.items() if len(ps) >= thr}
     digests = {}
     for (_w, _h), pairs in by_dim.items():

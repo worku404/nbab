@@ -29,7 +29,13 @@ from worker.gemini_client import (
     GeminiFormatter,
     GeminiMalformedResponseError,
 )
-from worker.toc_detector import PdfExtractionError, detect_toc
+from worker.toc_detector import (
+    TOC_SCAN_MAX_PAGES,
+    PdfExtractionError,
+    TocDetectionResult,
+    calibrate_page_hints,
+    detect_toc,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -65,6 +71,15 @@ class PdfExtractor(ABC):
     def extract(self, pdf_path: Path, work_dir: Path) -> ExtractedBook:
         """Extract ordered markdown, cover WebP, and inline images from `pdf_path`."""
 
+    @abstractmethod
+    def detect_toc(
+        self,
+        pdf_path: Path,
+        work_dir: Path,
+        formatter: GeminiFormatter,
+    ) -> TocDetectionResult:
+        """OCR only the bounded TOC preview and fail before full extraction if absent."""
+
 
 class PyMuPdfExtractor(PdfExtractor):
     """Uses examples/pdf_extractor.py + PyMuPDF + Pillow to extract PDFs."""
@@ -98,6 +113,80 @@ class PyMuPdfExtractor(PdfExtractor):
             rgb.save(buf, format="WEBP", quality=quality, method=6)
             return buf.getvalue()
 
+    def detect_toc(
+        self,
+        pdf_path: Path,
+        work_dir: Path,
+        formatter: GeminiFormatter,
+    ) -> TocDetectionResult:
+        try:
+            import pymupdf as fitz
+        except ImportError:
+            import fitz
+
+        doc = fitz.open(str(pdf_path))
+        try:
+            page_count = len(doc)
+            if page_count <= 0:
+                raise PdfExtractionError("PDF contains 0 pages.")
+            if page_count > self._max_pages:
+                raise PdfExtractionError(
+                    f"PDF has {page_count} pages, exceeding the {self._max_pages}-page limit."
+                )
+            pdf_toc = tuple(
+                (int(item[0]), str(item[1]), int(item[2]))
+                for item in doc.get_toc()
+                if len(item) >= 3
+            )
+        finally:
+            doc.close()
+
+        mod = self._load_extractor_module()
+        preview_dir = work_dir / "toc_preview"
+        preview_images_dir = preview_dir / "images"
+        preview_images_dir.mkdir(parents=True, exist_ok=True)
+        cfg = self._extraction_config(preview_dir, raster_mode="render")
+        page_indices = list(range(min(page_count, TOC_SCAN_MAX_PAGES)))
+        info = mod.scan_document(
+            str(pdf_path),
+            sample=len(page_indices),
+            page_limit=len(page_indices),
+        )
+        preview_pages = mod.worker((str(pdf_path), page_indices, cfg, info))
+        preview_pages.sort(key=lambda page: page["page"])
+        preview_markdown = mod.to_markdown(preview_pages, cfg)
+        return detect_toc(
+            raw_markdown=preview_markdown,
+            pdf_toc=pdf_toc,
+            formatter=formatter,
+        )
+
+    def _extraction_config(self, out_dir: Path, raster_mode: str = "extract") -> dict[str, Any]:
+        return {
+            "out": str(out_dir),
+            "dpi": 180,
+            "max_px": 3200,
+            "raster_mode": raster_mode,
+            "asides": "inline",
+            "ocr": "auto",
+            "lang": self._ocr_lang,
+            "psm": None,
+            "ocr_conf": 60.0,
+            "ocr_min_pt": 24.0,
+            "tesseract_cmd": None,
+            "tessdata_dir": None,
+            "no_scan_images": True,
+            "vec_gap": 4.0,
+            "merge_tol": 1.5,
+            "max_fig_frac": 0.7,
+            "min_pt": 4.0,
+            "keep_recurring": False,
+            "save_parts": False,
+            "dehyphenate": True,
+            "running_heads": False,
+            "debug": False,
+        }
+
     def extract(self, pdf_path: Path, work_dir: Path) -> ExtractedBook:
         try:
             import pymupdf as fitz
@@ -129,30 +218,7 @@ class PyMuPdfExtractor(PdfExtractor):
         images_dir = out_dir / "images"
         images_dir.mkdir(parents=True, exist_ok=True)
 
-        cfg = {
-            "out": str(out_dir),
-            "dpi": 180,
-            "max_px": 3200,
-            "raster_mode": "extract",
-            "asides": "inline",
-            "ocr": "auto",
-            "lang": self._ocr_lang,
-            "psm": None,
-            "ocr_conf": 60.0,
-            "ocr_min_pt": 24.0,
-            "tesseract_cmd": None,
-            "tessdata_dir": None,
-            "no_scan_images": True,
-            "vec_gap": 4.0,
-            "merge_tol": 1.5,
-            "max_fig_frac": 0.7,
-            "min_pt": 4.0,
-            "keep_recurring": False,
-            "save_parts": False,
-            "dehyphenate": True,
-            "running_heads": False,
-            "debug": False,
-        }
+        cfg = self._extraction_config(out_dir)
 
         info = mod.scan_document(str(pdf_path))
         pages = list(range(info["pages"]))
@@ -287,8 +353,25 @@ class PdfJobProcessor:
                 self._job_repo.update_job(
                     job_id,
                     status=JobStatus.EXTRACTING,
+                    progress_percent=10,
+                    stage_message=f"Checking for a table of contents in the first {TOC_SCAN_MAX_PAGES} pages...",
+                )
+                toc_result = self._extractor.detect_toc(local_pdf, work_dir, self._formatter)
+                logger.info(
+                    "PDF TOC preflight accepted: job_id=%s source=%s active_entries=%d skipped_entries=%d page_offset=%s titles=%s",
+                    job_id,
+                    toc_result.source,
+                    len(toc_result.entries),
+                    len(toc_result.all_entries) - len(toc_result.entries),
+                    toc_result.page_offset,
+                    [(e.index, e.title, e.page_hint) for e in toc_result.entries],
+                )
+
+                self._job_repo.update_job(
+                    job_id,
+                    status=JobStatus.EXTRACTING,
                     progress_percent=15,
-                    stage_message="Extracting text, figures, and OCR...",
+                    stage_message="TOC found; extracting full PDF text, figures, and OCR...",
                 )
                 extracted = self._extractor.extract(local_pdf, work_dir)
                 logger.info(
@@ -302,21 +385,19 @@ class PdfJobProcessor:
                 )
                 logger.info("PDF Stage 4 raw Markdown BEGIN job_id=%s\n%s\nPDF Stage 4 raw Markdown END job_id=%s", job_id, extracted.raw_markdown, job_id)
 
-                # Step 1: TOC detection MUST run right after extraction, before create_book or uploads.
-                toc_result = detect_toc(
-                    raw_markdown=extracted.raw_markdown,
-                    pdf_toc=extracted.pdf_toc,
-                    formatter=self._formatter,
-                )
-                logger.info(
-                    "PDF TOC detected: job_id=%s source=%s active_entries=%d skipped_entries=%d page_offset=%s titles=%s",
-                    job_id,
-                    toc_result.source,
-                    len(toc_result.entries),
-                    len(toc_result.all_entries) - len(toc_result.entries),
-                    toc_result.page_offset,
-                    [(e.index, e.title, e.page_hint) for e in toc_result.entries],
-                )
+                if toc_result.source != "bookmarks":
+                    calibrated_entries, page_offset = calibrate_page_hints(
+                        toc_result.entries, extracted.raw_markdown
+                    )
+                    calibrated_all_entries, _ = calibrate_page_hints(
+                        toc_result.all_entries, extracted.raw_markdown
+                    )
+                    toc_result = TocDetectionResult(
+                        entries=tuple(calibrated_entries),
+                        all_entries=tuple(calibrated_all_entries),
+                        source=toc_result.source,
+                        page_offset=page_offset,
+                    )
 
                 cleaned_raw = ChapterBuilder.strip_recurring_margin_lines(extracted.raw_markdown)
                 logger.info(
