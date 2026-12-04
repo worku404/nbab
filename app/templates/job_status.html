@@ -99,6 +99,11 @@
         </div>
 
         <div class="job-pending-actions {% if job.status in ('completed', 'failed') %}hidden{% endif %}" id="job-pending-actions">
+            <a href="{{ url_for('main.book_overview', slug=job.book_slug) if (job.book_slug and ready_chapters > 0) else '#' }}"
+               class="btn-lapis {% if not (job.book_slug and ready_chapters > 0) %}hidden{% endif %}"
+               id="job-preview-ready-link">
+                Preview Ready Chapters ({{ ready_chapters }})
+            </a>
             <button type="button" class="btn-outline btn-danger-outline" id="job-cancel-btn"
                     data-am="ሂደቱን ሰርዝ" data-en="Cancel Process">
                 {{ 'Cancel Process' if ui_lang == 'en' else 'ሂደቱን ሰርዝ' }}
@@ -114,5 +119,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/upload.js') }}?v=2.0.6"></script>
+<script src="{{ url_for('static', filename='js/upload.js') }}?v=2.0.7"></script>
 {% endblock %}

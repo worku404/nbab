@@ -239,6 +239,7 @@
         const pendingActions = document.getElementById('job-pending-actions');
         const openBookLink = document.getElementById('job-open-book-link');
         const editBookLink = document.getElementById('job-edit-book-link');
+        const previewReadyLink = document.getElementById('job-preview-ready-link');
         const cancelBtn = document.getElementById('job-cancel-btn');
         const retryBtn = document.getElementById('job-retry-btn');
         let timer = null;
@@ -335,6 +336,12 @@
                 if (job.page_count) {
                     pageCountEl.textContent = job.page_count;
                     pagesWrap.classList.remove('hidden');
+                }
+
+                if (previewReadyLink && job.book_slug && (job.ready_chapters || 0) > 0 && job.status !== 'completed') {
+                    previewReadyLink.href = '/books/' + encodeURIComponent(job.book_slug);
+                    previewReadyLink.textContent = 'Preview Ready Chapters (' + job.ready_chapters + ')';
+                    previewReadyLink.classList.remove('hidden');
                 }
 
                 if (job.status === 'completed') {

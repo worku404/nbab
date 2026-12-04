@@ -860,6 +860,10 @@ def job_status_page(job_id):
     if not job or (job['owner_username'] != username and not is_admin):
         abort(404)
 
+    ready_chapters = 0
+    if job.get('book_slug'):
+        ready_chapters = len(current_app.book_repository.get_chapters_sidebar(job['book_slug']))
+
     return render_template(
         'job_status.html',
         ui_lang=ui_lang,
@@ -867,6 +871,7 @@ def job_status_page(job_id):
         username=username,
         is_admin=is_admin,
         job=job,
+        ready_chapters=ready_chapters,
         auth_required=False,
     )
 
@@ -883,10 +888,15 @@ def get_job_status(job_id):
     if not job or (job['owner_username'] != username and not is_admin):
         return jsonify({'error': 'Job not found'}), 404
 
+    ready_chapters = 0
+    if job.get('book_slug'):
+        ready_chapters = len(current_app.book_repository.get_chapters_sidebar(job['book_slug']))
+
     return jsonify({
         'job_id': job['job_id'],
         'owner_username': job['owner_username'],
         'book_slug': job.get('book_slug'),
+        'ready_chapters': ready_chapters,
         'status': job['status'],
         'stage_message': job.get('stage_message'),
         'progress_percent': job.get('progress_percent', 0),
