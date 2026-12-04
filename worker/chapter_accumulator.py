@@ -376,6 +376,65 @@ class ChapterContinuationAccumulator:
         self._seen_indices: set[int] = set()
         self._closed_count: int = 0
 
+    def checkpoint(self) -> dict[str, Any]:
+        """Return the complete continuation state needed to resume after a chunk."""
+        return {
+            "open_index": self._open_index,
+            "open_markdown": self._open_markdown,
+            "open_start_page": self._open_start_page,
+            "open_end_page": self._open_end_page,
+            "seen_indices": sorted(self._seen_indices),
+            "closed_count": self._closed_count,
+        }
+
+    @classmethod
+    def from_checkpoint(
+        cls, toc_entries: Sequence[TocEntry], state: dict[str, Any]
+    ) -> "ChapterContinuationAccumulator":
+        """Restore accumulator state saved after a successfully persisted chunk."""
+        if not isinstance(state, dict):
+            raise ValueError("Accumulator checkpoint must be an object.")
+        accumulator = cls(toc_entries)
+        open_index = state.get("open_index")
+        if open_index is not None and (
+            isinstance(open_index, bool)
+            or not isinstance(open_index, int)
+            or open_index not in accumulator._toc_map
+        ):
+            raise ValueError("Accumulator checkpoint has an invalid open_index.")
+        open_markdown = state.get("open_markdown")
+        seen_indices = state.get("seen_indices")
+        closed_count = state.get("closed_count")
+        open_start_page = state.get("open_start_page")
+        open_end_page = state.get("open_end_page")
+        if not isinstance(open_markdown, str):
+            raise ValueError("Accumulator checkpoint open_markdown must be a string.")
+        if not isinstance(seen_indices, list) or any(
+            isinstance(index, bool) or not isinstance(index, int) or index not in accumulator._toc_map
+            for index in seen_indices
+        ):
+            raise ValueError("Accumulator checkpoint has invalid seen_indices.")
+        if isinstance(closed_count, bool) or not isinstance(closed_count, int) or closed_count < 0:
+            raise ValueError("Accumulator checkpoint has an invalid closed_count.")
+        if (
+            isinstance(open_start_page, bool)
+            or not isinstance(open_start_page, int)
+            or open_start_page < 1
+            or isinstance(open_end_page, bool)
+            or not isinstance(open_end_page, int)
+            or open_end_page < open_start_page
+        ):
+            raise ValueError("Accumulator checkpoint has an invalid open page range.")
+        if open_index is None and open_markdown:
+            raise ValueError("Accumulator checkpoint has open text but no open chapter.")
+        accumulator._open_index = open_index
+        accumulator._open_markdown = open_markdown
+        accumulator._open_start_page = open_start_page
+        accumulator._open_end_page = open_end_page
+        accumulator._seen_indices = set(seen_indices)
+        accumulator._closed_count = closed_count
+        return accumulator
+
     @property
     def open_index(self) -> Optional[int]:
         """Index of the currently open chapter, or None before the first chapter starts."""

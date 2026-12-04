@@ -244,7 +244,11 @@ class DatabaseBookRepository:
         return [self._row_to_book_dict(row) for row in rows]
 
     def _insert_chapter_rows(
-        self, book_slug: str, book_default_lang: str, chapters: list[dict[str, Any]]
+        self,
+        book_slug: str,
+        book_default_lang: str,
+        chapters: list[dict[str, Any]],
+        replace_existing: bool = False,
     ) -> None:
         seen_ids: set[int] = set()
         for ch in chapters:
@@ -264,12 +268,23 @@ class DatabaseBookRepository:
             body_html = str(render_markdown(body_md))
             wc, secs = _compute_word_stats(body_md)
 
+            conflict_clause = """
+                ON CONFLICT (book_slug, chapter_id) DO UPDATE SET
+                    language = excluded.language,
+                    title = excluded.title,
+                    body_markdown = excluded.body_markdown,
+                    body_html = excluded.body_html,
+                    word_count = excluded.word_count,
+                    reading_seconds = excluded.reading_seconds,
+                    updated_at = CURRENT_TIMESTAMP
+            """ if replace_existing else ""
             ins = self.db_service.execute(
-                """
+                f"""
                 INSERT INTO book_chapters (
                     book_slug, chapter_id, language, title, body_markdown,
                     body_html, word_count, reading_seconds
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                {conflict_clause}
                 """,
                 (book_slug, cid, lang, title, body_md, body_html, wc, secs),
             )
@@ -323,6 +338,68 @@ class DatabaseBookRepository:
         updated = self.get_book(book_slug)
         assert updated is not None
         return updated
+
+    def upsert_appended_chapters(
+        self, book_slug: str, chapters: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Write a chunk's closed chapters idempotently for worker retry safety."""
+        book = self.get_book(book_slug)
+        if not book:
+            raise BookNotFoundError(f"Book '{book_slug}' not found.")
+        if not chapters:
+            return book
+
+        try:
+            self._insert_chapter_rows(
+                book_slug, book["languages"][0], chapters, replace_existing=True
+            )
+            self._recalculate_totals(book_slug)
+            self.db_service.commit()
+        except BookRepositoryError:
+            self.db_service.rollback()
+            raise
+        except Exception as exc:
+            self.db_service.rollback()
+            raise BookRepositoryError(
+                f"Failed idempotently appending chapters for '{book_slug}': {exc}"
+            ) from exc
+
+        updated = self.get_book(book_slug)
+        assert updated is not None
+        return updated
+
+    def delete_chapters_from(self, book_slug: str, first_chapter_id: int) -> None:
+        """Remove chapters at and after a checkpoint boundary before replaying a chunk."""
+        if first_chapter_id <= 0:
+            raise BookRepositoryError("first_chapter_id must be positive.", code="INVALID_CHAPTER")
+        try:
+            cur = self.db_service.execute(
+                "DELETE FROM book_chapters WHERE book_slug = ? AND chapter_id >= ?",
+                (book_slug, first_chapter_id),
+            )
+            cur.close()
+            self._recalculate_totals(book_slug)
+            self.db_service.commit()
+        except Exception as exc:
+            self.db_service.rollback()
+            raise BookRepositoryError(
+                f"Failed clearing uncheckpointed chapters for '{book_slug}': {exc}"
+            ) from exc
+
+    def clear_chapters(self, book_slug: str) -> None:
+        """Reset a legacy failed draft before restarting without a checkpoint."""
+        try:
+            cur = self.db_service.execute(
+                "DELETE FROM book_chapters WHERE book_slug = ?", (book_slug,)
+            )
+            cur.close()
+            self._recalculate_totals(book_slug)
+            self.db_service.commit()
+        except Exception as exc:
+            self.db_service.rollback()
+            raise BookRepositoryError(
+                f"Failed clearing chapters for '{book_slug}': {exc}"
+            ) from exc
 
     def _recalculate_totals(self, book_slug: str) -> None:
         cur = self.db_service.execute(

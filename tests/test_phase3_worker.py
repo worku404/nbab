@@ -51,6 +51,16 @@ class FakeS3Client:
             raise KeyError(Key)
         return {"Body": io.BytesIO(self.objects[Key][0])}
 
+    def head_object(self, Bucket, Key):
+        if Key not in self.objects:
+            error = RuntimeError(f"No such key: {Key}")
+            error.response = {
+                "ResponseMetadata": {"HTTPStatusCode": 404},
+                "Error": {"Code": "NoSuchKey"},
+            }
+            raise error
+        return {}
+
     def delete_object(self, Bucket, Key):
         self.objects.pop(Key, None)
 

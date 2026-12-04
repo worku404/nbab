@@ -6,34 +6,26 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 import importlib.util
 import io
+import json
 import logging
 import math
 from pathlib import Path
 import sys
-import tempfile
 from typing import Any, Optional
 
-from app.services.book_repository import BookStatus, DatabaseBookRepository
+from app.services.book_repository import DatabaseBookRepository
 from app.services.pdf_jobs import JobStatus, PdfJobError, PdfJobRepository
 from app.services.storage import ObjectStorage
-from worker.chapter_accumulator import (
-    VALIDATION_RETRY_TEMPERATURE,
-    ChapterAssemblyError,
-    ChapterContinuationAccumulator,
-    ChunkValidationError,
-    ClosedChapter,
-)
+from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter
 from worker.chapter_builder import ChapterBuilder
 from worker.gemini_client import (
-    DEFAULT_LOOKAHEAD,
     GeminiFormatter,
-    GeminiMalformedResponseError,
 )
 from worker.toc_detector import (
     TOC_SCAN_MAX_PAGES,
     PdfExtractionError,
     TocDetectionResult,
-    calibrate_page_hints,
+    TocEntry,
     detect_toc,
 )
 
@@ -326,292 +318,118 @@ class PdfJobProcessor:
             cid += 1
 
         if rows:
-            self._book_repo.append_chapters(slug, rows)
+            self._book_repo.upsert_appended_chapters(slug, rows)
         return cid
 
-    def process_job(self, job_id: str) -> str:
-        """Execute the full pipeline for `job_id` and return the created `book_slug`."""
-        job = self._job_repo.get_job(job_id)
-        if not job:
-            raise PdfJobError(f"PDF job '{job_id}' not found.", code="JOB_NOT_FOUND")
-        if job["status"] == JobStatus.FAILED:
-            raise PdfJobError(
-                job.get("error_message") or "Job was cancelled.",
-                code="JOB_CANCELLED",
-            )
+    @staticmethod
+    def _artifact_keys(job_id: str) -> tuple[str, str]:
+        prefix = f"pdf-jobs/{job_id}"
+        return f"{prefix}/extraction.zip", f"{prefix}/checkpoint.json"
 
+    @staticmethod
+    def _toc_to_dict(toc: TocDetectionResult) -> dict[str, Any]:
+        return {
+            "entries": [entry.__dict__ for entry in toc.entries],
+            "all_entries": [entry.__dict__ for entry in toc.all_entries],
+            "source": toc.source,
+            "page_offset": toc.page_offset,
+        }
+
+    @staticmethod
+    def _toc_from_dict(value: dict[str, Any]) -> TocDetectionResult:
+        if not isinstance(value, dict):
+            raise PdfExtractionError("Stored extraction artifact has invalid TOC data.")
         try:
-            with tempfile.TemporaryDirectory(prefix="nebab_pdf_") as tmp_str:
-                work_dir = Path(tmp_str)
-                local_pdf = work_dir / "source.pdf"
+            entries = tuple(TocEntry(**entry) for entry in value["entries"])
+            all_entries = tuple(TocEntry(**entry) for entry in value["all_entries"])
+            source = value["source"]
+            page_offset = value["page_offset"]
+        except (KeyError, TypeError) as exc:
+            raise PdfExtractionError("Stored extraction artifact has invalid TOC entries.") from exc
+        if not entries or not all_entries or not isinstance(source, str):
+            raise PdfExtractionError("Stored extraction artifact has empty or invalid TOC data.")
+        if page_offset is not None and (isinstance(page_offset, bool) or not isinstance(page_offset, int)):
+            raise PdfExtractionError("Stored extraction artifact has an invalid TOC page offset.")
+        return TocDetectionResult(entries, all_entries, source, page_offset)
 
-                pdf_bytes = self._storage.download_bytes(job["pdf_b2_key"])
-                if not pdf_bytes.startswith(b"%PDF-"):
-                    raise PdfExtractionError("Downloaded object is not a valid PDF (%PDF- missing).")
-                local_pdf.write_bytes(pdf_bytes)
+    def _save_checkpoint(self, key: str, checkpoint: dict[str, Any]) -> None:
+        encoded = json.dumps(checkpoint, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self._storage.upload_bytes(key, encoded, "application/json")
 
-                self._job_repo.update_job(
-                    job_id,
-                    status=JobStatus.EXTRACTING,
-                    progress_percent=10,
-                    stage_message=f"Checking for a table of contents in the first {TOC_SCAN_MAX_PAGES} pages...",
-                )
-                toc_result = self._extractor.detect_toc(local_pdf, work_dir, self._formatter)
-                logger.info(
-                    "PDF TOC preflight accepted: job_id=%s source=%s active_entries=%d skipped_entries=%d page_offset=%s titles=%s",
-                    job_id,
-                    toc_result.source,
-                    len(toc_result.entries),
-                    len(toc_result.all_entries) - len(toc_result.entries),
-                    toc_result.page_offset,
-                    [
-                        (e.index, e.source_pdf_page, e.label, e.title, e.page_hint)
-                        for e in toc_result.entries
-                    ],
-                )
+    def _load_checkpoint(
+        self, key: str, job_id: str, source_sha256: Optional[str]
+    ) -> dict[str, Any]:
+        try:
+            checkpoint = json.loads(self._storage.download_bytes(key))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise PdfJobError(f"PDF job {job_id} has an invalid stored checkpoint: {exc}") from exc
+        if not isinstance(checkpoint, dict):
+            raise PdfJobError(f"PDF job {job_id} checkpoint must be a JSON object.")
+        if checkpoint.get("version") != 1 or checkpoint.get("job_id") != job_id:
+            raise PdfJobError(f"PDF job {job_id} checkpoint version or job ID is invalid.")
+        checkpoint_sha256 = checkpoint.get("source_sha256")
+        if not isinstance(checkpoint_sha256, str) or len(checkpoint_sha256) != 64:
+            raise PdfJobError(f"PDF job {job_id} checkpoint source SHA-256 is invalid.")
+        if source_sha256 and checkpoint_sha256 != source_sha256:
+            raise PdfJobError(f"PDF job {job_id} checkpoint does not match its uploaded PDF.")
+        next_chunk = checkpoint.get("next_chunk_index")
+        total_chunks = checkpoint.get("total_chunks")
+        next_chapter_id = checkpoint.get("next_chapter_id")
+        if (
+            isinstance(next_chunk, bool)
+            or not isinstance(next_chunk, int)
+            or isinstance(total_chunks, bool)
+            or not isinstance(total_chunks, int)
+            or total_chunks <= 0
+            or next_chunk < 0
+            or next_chunk > total_chunks
+            or isinstance(next_chapter_id, bool)
+            or not isinstance(next_chapter_id, int)
+            or next_chapter_id <= 0
+            or not isinstance(checkpoint.get("accumulator"), dict)
+            or not isinstance(checkpoint.get("artifact_key"), str)
+        ):
+            raise PdfJobError(f"PDF job {job_id} checkpoint fields are invalid.")
+        return checkpoint
 
-                self._job_repo.update_job(
-                    job_id,
-                    status=JobStatus.EXTRACTING,
-                    progress_percent=15,
-                    stage_message="TOC found; extracting full PDF text, figures, and OCR...",
-                )
-                extracted = self._extractor.extract(local_pdf, work_dir)
-                logger.info(
-                    "PDF Stage 4 extraction complete: job_id=%s pages=%d scanned=%s raw_markdown_chars=%d images=%d pdf_toc_entries=%d",
-                    job_id,
-                    extracted.page_count,
-                    extracted.is_scanned,
-                    len(extracted.raw_markdown),
-                    len(extracted.images),
-                    len(extracted.pdf_toc),
-                )
-                logger.info("PDF Stage 4 raw Markdown BEGIN job_id=%s\n%s\nPDF Stage 4 raw Markdown END job_id=%s", job_id, extracted.raw_markdown, job_id)
+    @staticmethod
+    def _extracted_from_artifacts(artifacts: PersistedPdfArtifacts) -> ExtractedBook:
+        return ExtractedBook(
+            page_count=artifacts.page_count,
+            is_scanned=artifacts.is_scanned,
+            raw_markdown=artifacts.cleaned_markdown,
+            pdf_meta=artifacts.pdf_meta,
+            cover_webp=artifacts.cover_webp,
+            images=tuple(
+                ExtractedImage(filename, data, content_type)
+                for filename, data, content_type in artifacts.images
+            ),
+            filename_map=artifacts.filename_map,
+            pdf_toc=artifacts.pdf_toc,
+        )
 
-                if toc_result.source != "bookmarks":
-                    calibrated_entries, page_offset = calibrate_page_hints(
-                        toc_result.entries, extracted.raw_markdown
-                    )
-                    calibrated_all_entries, _ = calibrate_page_hints(
-                        toc_result.all_entries, extracted.raw_markdown
-                    )
-                    toc_result = TocDetectionResult(
-                        entries=tuple(calibrated_entries),
-                        all_entries=tuple(calibrated_all_entries),
-                        source=toc_result.source,
-                        page_offset=page_offset,
-                    )
+    @staticmethod
+    def _checkpoint(
+        job_id: str,
+        source_sha256: str,
+        artifact_key: str,
+        next_chunk_index: int,
+        total_chunks: int,
+        next_chapter_id: int,
+        accumulator: ChapterContinuationAccumulator,
+    ) -> dict[str, Any]:
+        return {
+            "version": 1,
+            "job_id": job_id,
+            "source_sha256": source_sha256,
+            "artifact_key": artifact_key,
+            "next_chunk_index": next_chunk_index,
+            "total_chunks": total_chunks,
+            "next_chapter_id": next_chapter_id,
+            "accumulator": accumulator.checkpoint(),
+        }
 
-                cleaned_raw = ChapterBuilder.strip_recurring_margin_lines(extracted.raw_markdown)
-                logger.info(
-                    "PDF Stage 4 margin cleanup: job_id=%s markdown_chars_before=%d after=%d",
-                    job_id,
-                    len(extracted.raw_markdown),
-                    len(cleaned_raw),
-                )
-                logger.info("PDF Stage 4 cleaned Markdown BEGIN job_id=%s\n%s\nPDF Stage 4 cleaned Markdown END job_id=%s", job_id, cleaned_raw, job_id)
+    def process_job(self, job_id: str) -> str:
+        from worker.pdf_job_resume import process_resumable_job
 
-                chunks = ChapterBuilder.chunk_markdown(cleaned_raw)
-                if not chunks:
-                    raise PdfExtractionError("No readable text could be extracted from this PDF.")
-
-                self._job_repo.update_job(
-                    job_id,
-                    status=JobStatus.FORMATTING,
-                    progress_percent=45,
-                    page_count=extracted.page_count,
-                    is_scanned=extracted.is_scanned,
-                    stage_message=f"Detected {len(toc_result.entries)} chapters; analyzing book metadata...",
-                )
-
-                meta = self._formatter.extract_metadata(
-                    cleaned_raw, extracted.pdf_meta
-                )
-                logger.info(
-                    "PDF chunking complete: job_id=%s max_chunk_chars=%d chunks=%d chunk_sizes=%s",
-                    job_id,
-                    ChapterBuilder.MAX_CHUNK_CHARS,
-                    len(chunks),
-                    [len(chunk) for chunk in chunks],
-                )
-                for chunk_index, chunk_text in enumerate(chunks, start=1):
-                    logger.info(
-                        "PDF raw Gemini chunk BEGIN job_id=%s chunk=%d/%d\n%s\nPDF raw Gemini chunk END job_id=%s chunk=%d/%d",
-                        job_id,
-                        chunk_index,
-                        len(chunks),
-                        chunk_text,
-                        job_id,
-                        chunk_index,
-                        len(chunks),
-                    )
-
-                slug = ChapterBuilder.build_slug(
-                    meta["title_en"],
-                    lambda candidate: self._book_repo.get_book(candidate) is not None,
-                )
-
-                cover_key = None
-                if extracted.cover_webp:
-                    cover_key = f"books/{slug}/cover.webp"
-                    self._storage.upload_bytes(cover_key, extracted.cover_webp, "image/webp")
-
-                for img in extracted.images:
-                    self._storage.upload_bytes(
-                        f"books/{slug}/images/{img.filename}",
-                        img.data,
-                        img.content_type,
-                    )
-
-                languages = [str(lang).strip().lower() for lang in meta["languages"] if str(lang).strip()]
-                primary_lang = languages[0] if languages else "am"
-
-                self._book_repo.create_book(
-                    slug=slug,
-                    owner_username=job["owner_username"],
-                    title_en=str(meta["title_en"]).strip(),
-                    title_am=str(meta["title_am"]).strip(),
-                    author_en=str(meta.get("author_en") or "").strip(),
-                    author_am=str(meta.get("author_am") or meta.get("author_en") or "").strip(),
-                    description_en=str(meta.get("description_en") or "").strip(),
-                    description_am=str(meta.get("description_am") or "").strip(),
-                    cover_key=cover_key,
-                    languages=languages or ["am"],
-                    chapter_label_en=str(meta.get("chapter_label_en") or "Chapter").strip(),
-                    chapter_label_am=str(meta.get("chapter_label_am") or "ምዕራፍ").strip(),
-                    status=BookStatus.DRAFT,
-                )
-                self._job_repo.update_job(
-                    job_id,
-                    status=JobStatus.FORMATTING,
-                    progress_percent=50,
-                    book_slug=slug,
-                    stage_message=f"Structuring {len(toc_result.entries)} chapters (0/{len(chunks)} chunks)...",
-                )
-
-                accumulator = ChapterContinuationAccumulator(toc_result.entries)
-                next_chapter_id = 1
-                total_chunks = len(chunks)
-
-                for idx, chunk_md in enumerate(chunks):
-                    self._ensure_not_cancelled(job_id)
-                    window_entries = accumulator.get_prompt_window(lookahead=DEFAULT_LOOKAHEAD)
-                    prev_open_index = accumulator.open_index
-                    is_final_chunk = (idx + 1) >= total_chunks
-
-                    try:
-                        structured = self._formatter.process_structured_chunk(
-                            chunk_md=chunk_md,
-                            open_index=prev_open_index,
-                            window_entries=window_entries,
-                            chunk_index=idx,
-                            total_chunks=total_chunks,
-                        )
-                        newly_closed = accumulator.apply_chunk_result(
-                            structured,
-                            chunk_md=chunk_md,
-                            is_scanned=extracted.is_scanned,
-                            is_final_chunk=is_final_chunk,
-                        )
-                    except (GeminiMalformedResponseError, ChunkValidationError) as first_exc:
-                        logger.warning(
-                            "PDF chunk %d/%d failed validation (%s); retrying once at lower temperature.",
-                            idx + 1,
-                            total_chunks,
-                            first_exc,
-                        )
-                        try:
-                            retry_structured = self._formatter.process_structured_chunk(
-                                chunk_md=chunk_md,
-                                open_index=prev_open_index,
-                                window_entries=window_entries,
-                                chunk_index=idx,
-                                total_chunks=total_chunks,
-                                retry_reason=str(first_exc),
-                                temperature=VALIDATION_RETRY_TEMPERATURE,
-                            )
-                            newly_closed = accumulator.apply_chunk_result(
-                                retry_structured,
-                                chunk_md=chunk_md,
-                                is_scanned=extracted.is_scanned,
-                                is_final_chunk=is_final_chunk,
-                            )
-                        except (GeminiMalformedResponseError, ChunkValidationError) as retry_exc:
-                            raise ChapterAssemblyError(
-                                f"Chunk {idx + 1}/{total_chunks} failed validation after retry: {retry_exc}"
-                            ) from retry_exc
-
-                    logger.info(
-                        "PDF chunk assembled: job_id=%s chunk=%d/%d prev_open_index=%s newly_closed_count=%d next_open_index=%s pending_chars=%d",
-                        job_id,
-                        idx + 1,
-                        total_chunks,
-                        prev_open_index,
-                        len(newly_closed),
-                        accumulator.open_index,
-                        accumulator.pending_chars,
-                    )
-                    logger.info(
-                        "PDF assembled closed chapters BEGIN job_id=%s chunk=%d/%d\n%s\nPDF assembled closed chapters END job_id=%s chunk=%d/%d",
-                        job_id,
-                        idx + 1,
-                        total_chunks,
-                        "\n\n".join(
-                            f"## {chapter.title} (pages {chapter.start_page}-{chapter.end_page})\n\n{chapter.markdown}"
-                            for chapter in newly_closed
-                        ),
-                        job_id,
-                        idx + 1,
-                        total_chunks,
-                    )
-                    next_chapter_id = self._persist_closed_chapters(
-                        slug=slug,
-                        closed_chapters=newly_closed,
-                        primary_lang=primary_lang,
-                        filename_map=extracted.filename_map,
-                        start_chapter_id=next_chapter_id,
-                    )
-                    pct = 50 + int(((idx + 1) / total_chunks) * 42)
-                    ready_count = next_chapter_id - 1
-                    self._job_repo.update_job(
-                        job_id,
-                        status=JobStatus.FORMATTING,
-                        progress_percent=pct,
-                        stage_message=f"Structured {ready_count} chapters ({idx + 1}/{total_chunks} chunks)...",
-                    )
-                    logger.info(
-                        "PDF frontend status updated: job_id=%s progress=%d ready_chapters=%d chunk=%d/%d",
-                        job_id,
-                        pct,
-                        ready_count,
-                        idx + 1,
-                        total_chunks,
-                    )
-
-                self._ensure_not_cancelled(job_id)
-                missing = accumulator.missing_entries()
-                if missing:
-                    missing_titles = ", ".join(entry.title for entry in missing)
-                    raise ChapterAssemblyError(
-                        f"Missing TOC chapters after final chunk: {missing_titles}"
-                    )
-                if next_chapter_id <= 1:
-                    raise PdfExtractionError("Failed to organize extracted text into chapters.")
-
-                self._storage.delete_object(job["pdf_b2_key"])
-
-                self._job_repo.update_job(
-                    job_id,
-                    status=JobStatus.COMPLETED,
-                    progress_percent=100,
-                    book_slug=slug,
-                    stage_message="Ready for draft review",
-                )
-                return slug
-        except Exception as exc:
-            self._job_repo.update_job(
-                job_id,
-                status=JobStatus.FAILED,
-                error_message=str(exc)[:1000],
-            )
-            raise
+        return process_resumable_job(self, job_id)

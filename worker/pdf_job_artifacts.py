@@ -1,0 +1,136 @@
+"""Durable, versioned extraction artifacts for resumable PDF jobs."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import io
+import json
+from typing import Any
+import zipfile
+
+ARTIFACT_VERSION = 1
+
+
+@dataclass(frozen=True)
+class PersistedPdfArtifacts:
+    """Inputs needed to resume Gemini structuring without running OCR again."""
+
+    source_sha256: str
+    cleaned_markdown: str
+    chunks: tuple[str, ...]
+    toc_result: dict[str, Any]
+    metadata: dict[str, Any]
+    page_count: int
+    is_scanned: bool
+    pdf_meta: dict[str, Any]
+    cover_webp: bytes | None
+    images: tuple[tuple[str, bytes, str], ...]
+    filename_map: dict[str, str]
+    pdf_toc: tuple[tuple[int, str, int], ...]
+
+
+def build_archive(artifacts: PersistedPdfArtifacts) -> bytes:
+    """Serialize a complete extraction result and exact chunk boundaries to ZIP."""
+    manifest = {
+        "version": ARTIFACT_VERSION,
+        "source_sha256": artifacts.source_sha256,
+        "chunks": list(artifacts.chunks),
+        "toc_result": artifacts.toc_result,
+        "metadata": artifacts.metadata,
+        "page_count": artifacts.page_count,
+        "is_scanned": artifacts.is_scanned,
+        "pdf_meta": artifacts.pdf_meta,
+        "cover_present": artifacts.cover_webp is not None,
+        "images": [
+            {"filename": name, "content_type": content_type}
+            for name, _data, content_type in artifacts.images
+        ],
+        "filename_map": artifacts.filename_map,
+        "pdf_toc": [list(entry) for entry in artifacts.pdf_toc],
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False))
+        archive.writestr("cleaned_markdown.md", artifacts.cleaned_markdown)
+        if artifacts.cover_webp is not None:
+            archive.writestr("cover.webp", artifacts.cover_webp)
+        for filename, data, _content_type in artifacts.images:
+            archive.writestr(f"images/{filename}", data)
+    return buffer.getvalue()
+
+
+def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifacts:
+    """Validate and deserialize extraction artifacts from object storage."""
+    with zipfile.ZipFile(io.BytesIO(data), mode="r") as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        if not isinstance(manifest, dict) or manifest.get("version") != ARTIFACT_VERSION:
+            raise ValueError("Stored PDF artifact has an unsupported or invalid version.")
+        source_sha256 = manifest.get("source_sha256")
+        if source_sha256 != expected_source_sha256:
+            raise ValueError("Stored PDF artifact does not match the uploaded PDF.")
+        cleaned_markdown = archive.read("cleaned_markdown.md").decode("utf-8")
+        chunks = manifest.get("chunks")
+        image_records = manifest.get("images")
+        toc_result = manifest.get("toc_result")
+        metadata = manifest.get("metadata")
+        filename_map = manifest.get("filename_map")
+        pdf_meta = manifest.get("pdf_meta")
+        pdf_toc = manifest.get("pdf_toc")
+        page_count = manifest.get("page_count")
+        is_scanned = manifest.get("is_scanned")
+        if not isinstance(chunks, list) or not chunks or any(not isinstance(item, str) for item in chunks):
+            raise ValueError("Stored PDF artifact has invalid chunks.")
+        if not isinstance(toc_result, dict) or not isinstance(metadata, dict):
+            raise ValueError("Stored PDF artifact is missing TOC or metadata.")
+        if not isinstance(image_records, list) or not isinstance(filename_map, dict):
+            raise ValueError("Stored PDF artifact has invalid image data.")
+        if not isinstance(pdf_meta, dict) or not isinstance(pdf_toc, list):
+            raise ValueError("Stored PDF artifact has invalid PDF metadata.")
+        if isinstance(page_count, bool) or not isinstance(page_count, int) or page_count <= 0:
+            raise ValueError("Stored PDF artifact has an invalid page count.")
+        if not isinstance(is_scanned, bool):
+            raise ValueError("Stored PDF artifact has an invalid scan flag.")
+        cover_webp = archive.read("cover.webp") if manifest.get("cover_present") else None
+        images: list[tuple[str, bytes, str]] = []
+        for item in image_records:
+            if not isinstance(item, dict):
+                raise ValueError("Stored PDF artifact contains an invalid image record.")
+            filename = item.get("filename")
+            content_type = item.get("content_type")
+            if (
+                not isinstance(filename, str)
+                or not filename
+                or "/" in filename
+                or "\\" in filename
+                or not isinstance(content_type, str)
+                or not content_type
+            ):
+                raise ValueError("Stored PDF artifact contains an invalid image filename or type.")
+            images.append((filename, archive.read(f"images/{filename}"), content_type))
+        pdf_toc_rows: list[tuple[int, str, int]] = []
+        for entry in pdf_toc:
+            if (
+                not isinstance(entry, list)
+                or len(entry) != 3
+                or isinstance(entry[0], bool)
+                or not isinstance(entry[0], int)
+                or not isinstance(entry[1], str)
+                or isinstance(entry[2], bool)
+                or not isinstance(entry[2], int)
+            ):
+                raise ValueError("Stored PDF artifact contains an invalid PDF TOC entry.")
+            pdf_toc_rows.append((entry[0], entry[1], entry[2]))
+        return PersistedPdfArtifacts(
+            source_sha256=source_sha256,
+            cleaned_markdown=cleaned_markdown,
+            chunks=tuple(chunks),
+            toc_result=toc_result,
+            metadata=metadata,
+            page_count=page_count,
+            is_scanned=is_scanned,
+            pdf_meta=pdf_meta,
+            cover_webp=cover_webp,
+            images=tuple(images),
+            filename_map={str(key): str(value) for key, value in filename_map.items()},
+            pdf_toc=tuple(pdf_toc_rows),
+        )
