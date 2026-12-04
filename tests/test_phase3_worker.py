@@ -8,7 +8,13 @@ from app import create_app
 from app.services.book_repository import BookStatus
 from app.services.pdf_jobs import JobStatus
 from app.services.storage import B2S3Config, B2StorageService
-from worker.chapter_accumulator import ChapterAssemblyError, ChapterContinuationAccumulator
+from worker.chapter_accumulator import (
+    ChapterAssemblyError,
+    ChapterContinuationAccumulator,
+    ChunkValidationError,
+    smart_join_parts,
+    validate_chunk_response,
+)
 from worker.chapter_builder import ChapterBuilder
 from worker.gemini_client import (
     DEFAULT_GEMINI_MODEL,
@@ -23,6 +29,12 @@ from worker.pdf_pipeline import (
     PdfExtractionError,
     PdfExtractor,
     PdfJobProcessor,
+)
+from worker.toc_detector import (
+    TocEntry,
+    apply_skip_filter,
+    calibrate_page_hints,
+    detect_toc,
 )
 
 
@@ -140,7 +152,7 @@ def test_gemini_metadata_validation():
     cfg = GeminiConfig(api_keys=("k1",))
     formatter = GeminiFormatter(config=cfg, urlopen_fn=bad_json_urlopen)
     with pytest.raises(GeminiError, match="invalid metadata JSON"):
-        formatter.extract_toc_and_metadata("front matter", {})
+        formatter.extract_metadata("front matter", {})
 
 
 def test_chapter_builder_rewrites_assets_and_estimates_read_time():
@@ -160,6 +172,649 @@ def test_chapter_builder_rewrites_assets_and_estimates_read_time():
     assert "![Diagram](/api/books/sample-book/assets/fig1.webp)" in rewritten
     assert "image_path.jpg" not in rewritten
     assert ChapterBuilder.estimate_read_time_seconds(rewritten) >= 30
+
+
+def test_strip_recurring_margin_lines_removes_running_headers_and_page_nums():
+    raw = "\n".join(
+        [
+            "<!-- page 1 -->",
+            "Book Title   Author Name",
+            "Real first paragraph of chapter one.",
+            "1",
+            "<!-- page 2 -->",
+            "Book Title   Author Name",
+            "Real continuation on page two.",
+            "2",
+            "<!-- page 3 -->",
+            "Book Title   Author Name",
+            "Real conclusion on page three.",
+            "3",
+        ]
+    )
+    cleaned = ChapterBuilder.strip_recurring_margin_lines(raw)
+    assert "Book Title   Author Name" not in cleaned
+    assert "\n1\n" not in cleaned
+    assert "Real first paragraph of chapter one." in cleaned
+    assert "Real continuation on page two." in cleaned
+    assert "Real conclusion on page three." in cleaned
+
+
+def test_toc_detection_bookmarks_level1_and_level2_fallback():
+    class NoCallFormatter:
+        def extract_toc_from_pages(self, first_pages_md):
+            raise AssertionError("Gemini TOC fallback should not run when bookmarks exist.")
+
+    body = "<!-- page 1 -->\nChapter 1\n<!-- page 2 -->\nChapter 2\n"
+    res1 = detect_toc(
+        raw_markdown=body,
+        pdf_toc=((1, "Chapter 1: Opening Doors", 2), (1, "Chapter 2: Closing Loops", 5)),
+        formatter=NoCallFormatter(),
+    )
+    assert res1.source == "bookmarks"
+    assert [(e.index, e.title, e.page_hint) for e in res1.entries] == [
+        (1, "Opening Doors", 2),
+        (2, "Closing Loops", 5),
+    ]
+
+    # < 2 level-1 entries -> falls back to level 2.
+    res2 = detect_toc(
+        raw_markdown=body,
+        pdf_toc=(
+            (1, "Book Title", 1),
+            (2, "Introduction", 2),
+            (2, "Chapter 1: First Law", 4),
+        ),
+        formatter=NoCallFormatter(),
+    )
+    assert res2.source == "bookmarks"
+    assert [(e.index, e.title, e.page_hint) for e in res2.entries] == [
+        (1, "Introduction", 2),
+        (2, "First Law", 4),
+    ]
+
+
+def test_toc_detection_english_regex_newline_and_dotted_leaders():
+    class NoCallFormatter:
+        def extract_toc_from_pages(self, first_pages_md):
+            raise AssertionError("Gemini should not run when English regex succeeds.")
+
+    raw_newline = (
+        "<!-- page 1 -->\n"
+        "Contents\n"
+        "Preface .... 1\n"
+        "Chapter 1\n"
+        "See Things for What They Are\n"
+        "Chapter 2\n"
+        "Lesson 1\n"
+        "Master Your Temper\n"
+        "<!-- page 2 -->\n"
+        "Preface\nForeword notes.\n"
+        "<!-- page 3 -->\n"
+        "Chapter 1: See Things for What They Are\nBody text starts here.\n"
+        "<!-- page 5 -->\n"
+        "Chapter 2: Master Your Temper\nMore text starts here.\n"
+    )
+    res = detect_toc(raw_markdown=raw_newline, pdf_toc=(), formatter=NoCallFormatter())
+    assert res.source == "regex"
+    assert [e.title for e in res.entries] == [
+        "See Things for What They Are",
+        "Master Your Temper",
+    ]
+
+    raw_dotted = (
+        "<!-- page 1 -->\n"
+        "Table of Contents\n"
+        "The Human Ego ........ 5\n"
+        "Subdue Your Anger ........ 19\n"
+        "<!-- page 5 -->\n"
+        "The Human Ego\nChapter one prose.\n"
+        "<!-- page 19 -->\n"
+        "Subdue Your Anger\nChapter two prose.\n"
+    )
+    res_dot = detect_toc(raw_markdown=raw_dotted, pdf_toc=(), formatter=NoCallFormatter())
+    assert res_dot.source == "regex"
+    assert [(e.title, e.page_hint) for e in res_dot.entries] == [
+        ("The Human Ego", 5),
+        ("Subdue Your Anger", 19),
+    ]
+
+
+def test_toc_detection_amharic_regex_words_numerals_and_ocr_noise():
+    class NoCallFormatter:
+        def extract_toc_from_pages(self, first_pages_md):
+            raise AssertionError("Gemini should not run when Amharic regex succeeds.")
+
+    raw_am = (
+        "<!-- page 1 -->\n"
+        "ማውጫ\n"
+        "መቅድም ........ 2\n"
+        "ምዕራፍ አንድ\n"
+        "ትምህርት አንድ\n"
+        "ሀብታሞች ለገንዘብ አይሠሩም .... 5\n"
+        "ምእራፍ ፪: ስለ ገንዘብ መማር .... 18\n"
+        "ምዕራፍ አሥር: መጀመሪያ ለራስህ ክፈል .... 30\n"
+        "<!-- page 2 -->\n"
+        "መቅድም\nየመጽሐፉ መቅድም።\n"
+        "<!-- page 5 -->\n"
+        "ምዕራፍ አንድ\nሀብታሞች ለገንዘብ አይሠሩም\nዋና ጽሑፍ።\n"
+        "<!-- page 18 -->\n"
+        "ስለ ገንዘብ መማር\nሁለተኛ ክፍል።\n"
+        "<!-- page 30 -->\n"
+        "መጀመሪያ ለራስህ ክፈል\nአሥረኛ ክፍል።\n"
+    )
+    res = detect_toc(raw_markdown=raw_am, pdf_toc=(), formatter=NoCallFormatter())
+    assert res.source == "regex"
+    assert [e.title for e in res.entries] == [
+        "ሀብታሞች ለገንዘብ አይሠሩም",
+        "ስለ ገንዘብ መማር",
+        "መጀመሪያ ለራስህ ክፈል",
+    ]
+    assert [e.page_hint for e in res.entries] == [5, 18, 30]
+
+
+def test_toc_detection_gemini_fallback_drops_hallucinated_and_rejects_invented():
+    raw_book = (
+        "<!-- page 1 -->\n"
+        "Outline of Topics\n"
+        "First Principle\n"
+        "Second Principle\n"
+        "<!-- page 2 -->\n"
+        "First Principle\nOpening arguments about strategy.\n"
+        "<!-- page 4 -->\n"
+        "Second Principle\nClosing arguments about patience.\n"
+        "<!-- page 6 -->\n"
+        "Third Principle\nFurther reflections.\n"
+    )
+
+    class MixedHallucinationFormatter:
+        def extract_toc_from_pages(self, first_pages_md):
+            # 3/4 grounded (>= 70%); one hallucinated entry should be dropped cleanly.
+            return [
+                {"label": "1", "title": "First Principle", "page": 2},
+                {"label": "2", "title": "Second Principle", "page": 4},
+                {"label": "3", "title": "Third Principle", "page": 6},
+                {"label": "4", "title": "Totally Invented Missing Chapter", "page": 99},
+            ]
+
+    res = detect_toc(raw_markdown=raw_book, pdf_toc=(), formatter=MixedHallucinationFormatter())
+    assert res.source == "gemini"
+    assert [e.title for e in res.entries] == [
+        "First Principle",
+        "Second Principle",
+        "Third Principle",
+    ]
+
+    class MostlyHallucinatedFormatter:
+        def extract_toc_from_pages(self, first_pages_md):
+            return [
+                {"label": "1", "title": "First Principle", "page": 2},
+                {"label": "2", "title": "Fake Ghost One", "page": 10},
+                {"label": "3", "title": "Fake Ghost Two", "page": 20},
+            ]
+
+    with pytest.raises(PdfExtractionError, match="No table of contents detected. Please upload another PDF."):
+        detect_toc(raw_markdown=raw_book, pdf_toc=(), formatter=MostlyHallucinatedFormatter())
+
+
+def test_no_toc_fails_early_before_create_book_and_uploads(tmp_path, monkeypatch):
+    monkeypatch.delenv("NEON_DB", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    app = create_app(
+        {
+            "TESTING": True,
+            "SECRET_KEY": "test-secret",
+            "DATABASE_PATH": str(tmp_path / "notoc.db"),
+        }
+    )
+    fake_s3 = FakeS3Client()
+    storage = B2StorageService(
+        config=B2S3Config(
+            bucket="bucket",
+            endpoint_url="https://s3.us-east-005.backblazeb2.com",
+            region="us-east-005",
+            access_key_id="k",
+            secret_access_key="s",
+        ),
+        client_factory=lambda _cfg: fake_s3,
+    )
+
+    class EmptyTocFormatter(GeminiFormatter):
+        def __init__(self):
+            super().__init__(config=GeminiConfig(api_keys=("k1",)))
+            self.metadata_called = False
+            self.chunk_called = False
+
+        def extract_toc_from_pages(self, first_pages_md):
+            return []
+
+        def extract_metadata(self, front_matter_md, pdf_meta):
+            self.metadata_called = True
+            return {}
+
+        def process_structured_chunk(self, *args, **kwargs):
+            self.chunk_called = True
+            return {}
+
+    formatter = EmptyTocFormatter()
+    with app.app_context():
+        job = app.pdf_job_repository.create_job("alice", "uploads/alice/no_toc.pdf", 2048)
+        fake_s3.objects["uploads/alice/no_toc.pdf"] = (b"%PDF-1.4\n...", "application/pdf")
+        extracted = ExtractedBook(
+            page_count=4,
+            is_scanned=True,
+            raw_markdown="<!-- page 1 -->\nJust unstructured essay lines with no contents list.",
+            pdf_meta={},
+            cover_webp=b"RIFFWEBPCOVER",
+            images=(ExtractedImage(filename="fig1.webp", data=b"RIFFWEBPFIG"),),
+            filename_map={"fig1.png": "fig1.webp"},
+            pdf_toc=(),
+        )
+        processor = PdfJobProcessor(
+            job_repo=app.pdf_job_repository,
+            book_repo=app.book_repository,
+            storage=storage,
+            extractor=FakeExtractor(extracted),
+            formatter=formatter,
+        )
+
+        with pytest.raises(
+            PdfExtractionError,
+            match=r"No table of contents detected\. Please upload another PDF\.",
+        ):
+            processor.process_job(job["job_id"])
+
+        failed = app.pdf_job_repository.get_job(job["job_id"])
+        assert failed["status"] == JobStatus.FAILED
+        assert failed["error_message"] == "No table of contents detected. Please upload another PDF."
+        assert failed["book_slug"] is None
+        assert not formatter.metadata_called
+        assert not formatter.chunk_called
+        assert app.book_repository.list_books() == []
+        # No cover or images uploaded
+        assert list(fake_s3.objects.keys()) == ["uploads/alice/no_toc.pdf"]
+
+
+def test_page_offset_calibration_and_skip_filter():
+    raw_entries = [
+        TocEntry(1, "", "Cover", 1),
+        TocEntry(2, "", "Title Page", 2),
+        TocEntry(3, "", "Copyright", 3),
+        TocEntry(4, "", "Dedication", 4),
+        TocEntry(5, "", "መቅድም", 5),
+        TocEntry(6, "", "Foreword", 6),
+        TocEntry(7, "", "ማውጫ", 7),
+        TocEntry(8, "", "Introduction", 1),
+        TocEntry(9, "Chapter 1", "First Chapter", 10),
+        TocEntry(10, "Chapter 2", "Second Chapter", 20),
+        TocEntry(11, "", "Acknowledgments", 30),
+        TocEntry(12, "", "መግቢያ", 2),
+    ]
+    active, marked = apply_skip_filter(raw_entries)
+    assert [e.skip for e in marked[:7]] == [True] * 7
+    assert [e.title for e in active] == [
+        "Introduction",
+        "First Chapter",
+        "Second Chapter",
+        "Acknowledgments",
+        "መግቢያ",
+    ]
+    assert [e.index for e in active] == [1, 2, 3, 4, 5]
+
+    # Consistent +4 printed -> PDF page offset
+    consistent_entries = [
+        TocEntry(1, "1", "Alpha Dawn", 1),
+        TocEntry(2, "2", "Beta Dusk", 5),
+        TocEntry(3, "3", "Gamma Night", 10),
+    ]
+    consistent_md = (
+        "<!-- page 5 -->\nAlpha Dawn\n<!-- page 9 -->\nBeta Dusk\n<!-- page 14 -->\nGamma Night\n"
+    )
+    calibrated, offset = calibrate_page_hints(consistent_entries, consistent_md)
+    assert offset == 4
+    assert [e.page_hint for e in calibrated] == [5, 9, 14]
+
+    # Inconsistent offsets across sample -> discard ALL page hints
+    inconsistent_md = (
+        "<!-- page 3 -->\nAlpha Dawn\n<!-- page 10 -->\nBeta Dusk\n<!-- page 22 -->\nGamma Night\n"
+    )
+    discarded, bad_offset = calibrate_page_hints(consistent_entries, inconsistent_md)
+    assert bad_offset is None
+    assert [e.page_hint for e in discarded] == [None, None, None]
+
+
+def test_accumulator_index_logic_smart_join_and_page_computation():
+    assert smart_join_parts("Consider it war and keep your eyes", "wide open today.") == (
+        "Consider it war and keep your eyes wide open today."
+    )
+    assert smart_join_parts("Ends properly.", "Starts next paragraph.") == (
+        "Ends properly.\n\nStarts next paragraph."
+    )
+    assert smart_join_parts("በዚህ ምክንያት", "ሁሉም ነገር ተለወጠ።") == (
+        "በዚህ ምክንያት ሁሉም ነገር ተለወጠ።"
+    )
+    assert smart_join_parts("ይህም እውነት ነው።", "በሚቀጥለው ቀን") == (
+        "ይህም እውነት ነው።\n\nበሚቀጥለው ቀን"
+    )
+    assert smart_join_parts("Trailing incomplete clause", "### New Subheading") == (
+        "Trailing incomplete clause\n\n### New Subheading"
+    )
+
+    toc = [
+        TocEntry(1, "Chapter 1", "See Things Clearly", 2),
+        TocEntry(2, "Chapter 2", "Master Emotion", 4),
+    ]
+    acc = ChapterContinuationAccumulator(toc)
+
+    chunk0 = (
+        "<!-- page 1 -->\n"
+        "Published by Press. All rights reserved to the copyright holder everywhere.\n"
+        "<!-- page 2 -->\n"
+        "Chapter 1: See Things Clearly\n"
+        "First chapter begins with clear observation of reality in every domain\n"
+    )
+    c0 = acc.apply_chunk_result(
+        {
+            "segments": [
+                {
+                    "chapter_index": None,
+                    "title": "",
+                    "source_start": "",
+                    "markdown": "Published by Press. All rights reserved to the copyright holder everywhere.",
+                },
+                {
+                    "chapter_index": 1,
+                    "title": "CHAPTER 1 WRONG ECHO",
+                    "source_start": "First chapter begins with clear observation",
+                    "markdown": "First chapter begins with clear observation of reality in every domain",
+                },
+            ]
+        },
+        chunk_md=chunk0,
+    )
+    assert c0 == []
+    assert acc.open_index == 1
+
+    chunk1 = (
+        "<!-- page 3 -->\n"
+        "that surrounds us daily.\n"
+        "<!-- page 4 -->\n"
+        "Chapter 2: Master Emotion\n"
+        "Second chapter opens right here cleanly for readers.\n"
+        "<!-- page 5 -->\n"
+        "About the author biographical note at the end of the edition.\n"
+    )
+    c1 = acc.apply_chunk_result(
+        {
+            "segments": [
+                {
+                    "chapter_index": 1,
+                    "title": "",
+                    "source_start": "",
+                    "markdown": "that surrounds us daily.",
+                },
+                {
+                    "chapter_index": 2,
+                    "title": "Master Emotion",
+                    "source_start": "Second chapter opens right here cleanly for readers.",
+                    "markdown": "Second chapter opens right here cleanly for readers.",
+                },
+                {
+                    "chapter_index": None,
+                    "title": "",
+                    "source_start": "",
+                    "markdown": "About the author biographical note at the end of the edition.",
+                },
+            ]
+        },
+        chunk_md=chunk1,
+        is_final_chunk=True,
+    )
+    assert [c.title for c in c1] == ["See Things Clearly", "Master Emotion"]
+    assert "in every domain that surrounds us daily." in c1[0].markdown
+    assert c1[0].start_page == 2 and c1[0].end_page == 3
+    assert c1[1].start_page == 4 and c1[1].end_page == 5
+    assert "About the author" not in c1[1].markdown
+
+
+def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch):
+    toc = [
+        TocEntry(1, "1", "First Law", 1),
+        TocEntry(2, "2", "Second Law", 2),
+        TocEntry(3, "3", "Third Law", 3),
+    ]
+    chunk_md = (
+        "<!-- page 1 -->\n"
+        "First Law\n"
+        "Opening body sentences that explain the principle clearly across several words.\n"
+        "![Fig](images/fig1.png)\n"
+        "<!-- page 2 -->\n"
+        "Second Law\n"
+        "Continuing into the second principle with equal clarity and plenty of text.\n"
+    )
+    window = toc[:3]
+
+    # 1. Empty segments
+    with pytest.raises(ChunkValidationError, match="non-empty 'segments'"):
+        validate_chunk_response({"segments": []}, chunk_md, None, window, toc, set())
+
+    # 2. Out-of-window index (3 allowed, 4 not in window)
+    with pytest.raises(ChunkValidationError, match="outside allowed window"):
+        validate_chunk_response(
+            {"segments": [{"chapter_index": 4, "title": "X", "source_start": "Opening", "markdown": "text"}]},
+            chunk_md,
+            1,
+            window,
+            toc,
+            {1},
+        )
+
+    # 3. Skipped chapter index [1, 3]
+    with pytest.raises(ChunkValidationError, match="Skipped chapter"):
+        validate_chunk_response(
+            {
+                "segments": [
+                    {"chapter_index": 1, "title": "", "source_start": "", "markdown": "Opening body sentences."},
+                    {"chapter_index": 3, "title": "Third Law", "source_start": "Second", "markdown": "Continuing ![Fig](images/fig1.png)"},
+                ]
+            },
+            chunk_md,
+            1,
+            window,
+            toc,
+            {1},
+        )
+
+    # 4. Null mid-book (between chapter 1 and chapter 2)
+    with pytest.raises(ChunkValidationError, match="only allowed before"):
+        validate_chunk_response(
+            {
+                "segments": [
+                    {"chapter_index": None, "title": "", "source_start": "", "markdown": "Opening body sentences ![Fig](images/fig1.png)"},
+                ]
+            },
+            chunk_md,
+            1,
+            window,
+            toc,
+            {1},
+        )
+
+    # 5. Coverage outside [0.80, 1.10]
+    with pytest.raises(ChunkValidationError, match="coverage ratio"):
+        validate_chunk_response(
+            {
+                "segments": [
+                    {"chapter_index": 1, "title": "", "source_start": "", "markdown": "Too short ![Fig](images/fig1.png)"},
+                ]
+            },
+            chunk_md,
+            1,
+            window,
+            toc,
+            {1},
+        )
+
+    # 6. Missing or invented image tag
+    with pytest.raises(ChunkValidationError, match="Image tag mismatch"):
+        validate_chunk_response(
+            {
+                "segments": [
+                    {
+                        "chapter_index": 1,
+                        "title": "",
+                        "source_start": "",
+                        "markdown": "First Law\nOpening body sentences that explain the principle clearly across several words.\nSecond Law\nContinuing into the second principle with equal clarity and plenty of text.",
+                    }
+                ]
+            },
+            chunk_md,
+            1,
+            window,
+            toc,
+            {1},
+        )
+
+    # 7. Hallucinated boundary: source_start missing in raw chunk
+    with pytest.raises(ChunkValidationError, match="Hallucinated boundary"):
+        validate_chunk_response(
+            {
+                "segments": [
+                    {
+                        "chapter_index": 1,
+                        "title": "",
+                        "source_start": "",
+                        "markdown": "Opening body sentences that explain the principle clearly across several words. ![Fig](images/fig1.png)",
+                    },
+                    {
+                        "chapter_index": 2,
+                        "title": "Second Law",
+                        "source_start": "Invented sentence never printed anywhere",
+                        "markdown": "Continuing into the second principle with equal clarity and plenty of text.",
+                    },
+                ]
+            },
+            chunk_md,
+            1,
+            window,
+            toc,
+            {1},
+        )
+
+    # 8. End-to-end: failure triggers ONCE retry, second failure marks job FAILED
+    monkeypatch.delenv("NEON_DB", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    app = create_app(
+        {
+            "TESTING": True,
+            "SECRET_KEY": "test-secret",
+            "DATABASE_PATH": str(tmp_path / "retry.db"),
+        }
+    )
+    fake_s3 = FakeS3Client()
+    storage = B2StorageService(
+        config=B2S3Config(
+            bucket="bucket",
+            endpoint_url="https://s3.us-east-005.backblazeb2.com",
+            region="us-east-005",
+            access_key_id="k",
+            secret_access_key="s",
+        ),
+        client_factory=lambda _cfg: fake_s3,
+    )
+
+    class AlwaysBadChunkFormatter(GeminiFormatter):
+        def __init__(self):
+            super().__init__(config=GeminiConfig(api_keys=("k1",)))
+            self.calls = []
+
+        def extract_metadata(self, front_matter_md, pdf_meta):
+            return {
+                "title_en": "Retry Test",
+                "title_am": "ሙከራ",
+                "languages": ["en"],
+            }
+
+        def process_structured_chunk(
+            self, chunk_md, open_index, window_entries, chunk_index, total_chunks, retry_reason=None, temperature=0.1
+        ):
+            self.calls.append((retry_reason, temperature))
+            return {"segments": [{"chapter_index": 1, "title": "First Law", "source_start": "Opening", "markdown": "Too short."}]}
+
+    formatter = AlwaysBadChunkFormatter()
+    with app.app_context():
+        job = app.pdf_job_repository.create_job("alice", "uploads/alice/retry.pdf", 1024)
+        fake_s3.objects["uploads/alice/retry.pdf"] = (b"%PDF-1.4\n...", "application/pdf")
+        extracted = ExtractedBook(
+            page_count=2,
+            is_scanned=False,
+            raw_markdown=chunk_md,
+            pdf_meta={},
+            cover_webp=None,
+            images=(ExtractedImage(filename="fig1.webp", data=b"RIFF"),),
+            filename_map={"fig1.png": "fig1.webp"},
+            pdf_toc=((1, "1. First Law", 1), (1, "2. Second Law", 2)),
+        )
+        processor = PdfJobProcessor(
+            job_repo=app.pdf_job_repository,
+            book_repo=app.book_repository,
+            storage=storage,
+            extractor=FakeExtractor(extracted),
+            formatter=formatter,
+        )
+        with pytest.raises(ChapterAssemblyError, match="failed validation after retry"):
+            processor.process_job(job["job_id"])
+
+        assert len(formatter.calls) == 2
+        assert formatter.calls[0][0] is None
+        assert formatter.calls[1][0] is not None and formatter.calls[1][1] == 0.0
+        assert app.pdf_job_repository.get_job(job["job_id"])["status"] == JobStatus.FAILED
+
+        # 9. Retry succeeds when attempt 2 returns valid segments; missing chapter fails at end.
+        class FlakyThenValidFormatter(GeminiFormatter):
+            def __init__(self):
+                super().__init__(config=GeminiConfig(api_keys=("k1",)))
+                self.calls = []
+
+            def extract_metadata(self, front_matter_md, pdf_meta):
+                return {"title_en": "Missing End", "title_am": "ጎደሎ", "languages": ["en"]}
+
+            def process_structured_chunk(
+                self, chunk_md, open_index, window_entries, chunk_index, total_chunks, retry_reason=None, temperature=0.1
+            ):
+                self.calls.append((retry_reason, temperature))
+                if retry_reason is None:
+                    return {"segments": [{"chapter_index": 1, "title": "First Law", "source_start": "Opening", "markdown": "Bad"}]}
+                # Valid for chapter 1 ONLY, omitting chapter 2!
+                return {
+                    "segments": [
+                        {
+                            "chapter_index": 1,
+                            "title": "First Law",
+                            "source_start": "Opening body sentences that explain the principle",
+                            "markdown": (
+                                "Opening body sentences that explain the principle clearly across several words.\n\n"
+                                "![Fig](images/fig1.png)\n\n"
+                                "Continuing into the second principle with equal clarity and plenty of text."
+                            ),
+                        }
+                    ]
+                }
+
+        job_missing = app.pdf_job_repository.create_job("alice", "uploads/alice/missing.pdf", 1024)
+        fake_s3.objects["uploads/alice/missing.pdf"] = (b"%PDF-1.4\n...", "application/pdf")
+        flaky_fmt = FlakyThenValidFormatter()
+        missing_proc = PdfJobProcessor(
+            job_repo=app.pdf_job_repository,
+            book_repo=app.book_repository,
+            storage=storage,
+            extractor=FakeExtractor(extracted),
+            formatter=flaky_fmt,
+        )
+        with pytest.raises(ChapterAssemblyError, match="Missing TOC chapters after final chunk: Second Law"):
+            missing_proc.process_job(job_missing["job_id"])
+        assert len(flaky_fmt.calls) == 2
+        assert flaky_fmt.calls[1][1] == 0.0
+        assert app.pdf_job_repository.get_job(job_missing["job_id"])["status"] == JobStatus.FAILED
 
 
 def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
@@ -184,6 +839,16 @@ def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
         client_factory=lambda _cfg: fake_s3,
     )
 
+    raw_md = (
+        "<!-- page 1 -->\n"
+        "Chapter 1: Chapter One\n"
+        "Cleaned body prose describing the opening principles in detail, with concrete historical examples and strategic observations across multiple sentences so the text length mirrors a real book page.\n\n"
+        "![fig p1](images/fig1.png)\n"
+        "<!-- page 2 -->\n"
+        "Chapter 2: Chapter Two\n"
+        "Second chapter body prose continuing smoothly across the second page with detailed analysis of patience, discipline, and long-term thinking for every reader."
+    )
+
     def fake_gemini_urlopen(req, timeout):
         payload = json.loads(req.data.decode("utf-8"))
         prompt = payload["contents"][0]["parts"][0]["text"]
@@ -199,19 +864,27 @@ def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
                     "languages": ["am"],
                     "chapter_label_en": "Chapter",
                     "chapter_label_am": "ምዕራፍ",
-                    "toc_titles": ["Chapter One"],
                 }
             )
         else:
             text = json.dumps(
                 {
-                    "closed_chapters": [
+                    "segments": [
                         {
+                            "chapter_index": 1,
                             "title": "Chapter One",
-                            "start_page": 1,
-                            "end_page": 1,
-                            "markdown": "## Chapter One\n\nCleaned body.\n\n![fig p1](images/fig1.png)",
-                        }
+                            "source_start": "Cleaned body prose describing the opening principles in detail",
+                            "markdown": (
+                                "Cleaned body prose describing the opening principles in detail, with concrete historical examples and strategic observations across multiple sentences so the text length mirrors a real book page.\n\n"
+                                "![fig p1](images/fig1.png)"
+                            ),
+                        },
+                        {
+                            "chapter_index": 2,
+                            "title": "Chapter Two",
+                            "source_start": "Second chapter body prose continuing smoothly across the second",
+                            "markdown": "Second chapter body prose continuing smoothly across the second page with detailed analysis of patience, discipline, and long-term thinking for every reader.",
+                        },
                     ]
                 }
             )
@@ -239,18 +912,18 @@ def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
         job_repo = app.pdf_job_repository
         book_repo = app.book_repository
 
-        # 1. Success path
         job = job_repo.create_job("alice", "uploads/alice/good.pdf", 4096)
         fake_s3.objects["uploads/alice/good.pdf"] = (b"%PDF-1.4\n...", "application/pdf")
 
         extracted = ExtractedBook(
             page_count=12,
             is_scanned=False,
-            raw_markdown="<!-- page 1 -->\nRaw text\n\n![fig p1](images/fig1.png)",
+            raw_markdown=raw_md,
             pdf_meta={"title": "Power Notes"},
             cover_webp=b"RIFFWEBPCOVER",
             images=(ExtractedImage(filename="fig1.webp", data=b"RIFFWEBPFIG"),),
             filename_map={"fig1.png": "fig1.webp"},
+            pdf_toc=((1, "Chapter 1: Chapter One", 1), (1, "Chapter 2: Chapter Two", 2)),
         )
         processor = PdfJobProcessor(
             job_repo=job_repo,
@@ -267,19 +940,19 @@ def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
         assert completed_job["status"] == JobStatus.COMPLETED
         assert completed_job["book_slug"] == "power-notes"
         assert completed_job["page_count"] == 12
-
-        # Temporary raw PDF deleted; cover and inline image uploaded
         assert "uploads/alice/good.pdf" not in fake_s3.objects
         assert "books/power-notes/cover.webp" in fake_s3.objects
         assert "books/power-notes/images/fig1.webp" in fake_s3.objects
 
         saved_book = book_repo.get_book("power-notes")
         assert saved_book["status"] == BookStatus.DRAFT
-        chapter = book_repo.get_chapter("power-notes", 1)
-        assert chapter is not None
-        assert "/api/books/power-notes/assets/fig1.webp" in chapter["body"]
+        ch1 = book_repo.get_chapter("power-notes", 1)
+        ch2 = book_repo.get_chapter("power-notes", 2)
+        assert ch1["title"] == "Chapter One"
+        assert "/api/books/power-notes/assets/fig1.webp" in ch1["body"]
+        assert ch2["title"] == "Chapter Two"
 
-        # 2. Failure path (> 250 pages) marks job failed loudly
+        # Page limit error fails loudly
         job2 = job_repo.create_job("alice", "uploads/alice/huge.pdf", 4096)
         fake_s3.objects["uploads/alice/huge.pdf"] = (b"%PDF-1.4\n...", "application/pdf")
         failing_processor = PdfJobProcessor(
@@ -297,102 +970,8 @@ def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
         assert "250-page limit" in failed_job["error_message"]
 
 
-def test_strip_recurring_margin_lines_removes_running_headers_and_page_nums():
-    raw = "\n".join([
-        "<!-- page 1 -->",
-        "Book Title   Author Name",
-        "Real first paragraph of chapter one.",
-        "1",
-        "<!-- page 2 -->",
-        "Book Title   Author Name",
-        "Real continuation on page two.",
-        "2",
-        "<!-- page 3 -->",
-        "Book Title   Author Name",
-        "Real conclusion on page three.",
-        "3",
-    ])
-    cleaned = ChapterBuilder.strip_recurring_margin_lines(raw)
-    assert "Book Title   Author Name" not in cleaned
-    assert "\n1\n" not in cleaned
-    assert "Real first paragraph of chapter one." in cleaned
-    assert "Real continuation on page two." in cleaned
-    assert "Real conclusion on page three." in cleaned
-
-
-def test_chapter_continuation_accumulator_cases():
-    acc = ChapterContinuationAccumulator()
-
-    # 1. Chunk with 1 closed chapter + 1 unfinished tail emits only the closed chapter
-    c1 = acc.apply_chunk_result(
-        {
-            "closed_chapters": [
-                {"title": "Intro", "start_page": 1, "end_page": 2, "markdown": "Intro body"}
-            ],
-            "open_chapter_tail": {
-                "title": "Chapter 1",
-                "last_page_processed": 4,
-                "markdown": "Ch1 part A",
-            },
-        },
-        default_start_page=1,
-    )
-    assert [c.title for c in c1] == ["Intro"]
-    assert acc.previous_tail_title == "Chapter 1"
-
-    # 2. Middle chunk continues Chapter 1 without closing it -> returns []
-    c2 = acc.apply_chunk_result(
-        {
-            "closed_chapters": [],
-            "open_chapter_tail": {
-                "title": "Chapter 1",
-                "last_page_processed": 7,
-                "markdown": "Ch1 part B",
-            },
-        },
-        default_start_page=5,
-    )
-    assert c2 == []
-    assert acc.previous_tail_title == "Chapter 1"
-
-    # 3. Next chunk finishes Chapter 1 + closes Chapter 2 + opens Chapter 3 tail
-    c3 = acc.apply_chunk_result(
-        {
-            "closed_chapters": [
-                {"title": "Chapter 1", "start_page": 8, "end_page": 9, "markdown": "Ch1 part C"},
-                {"title": "Chapter 2", "start_page": 10, "end_page": 12, "markdown": "Ch2 body"},
-            ],
-            "open_chapter_tail": {
-                "title": "Chapter 3",
-                "last_page_processed": 13,
-                "markdown": "Ch3 part A",
-            },
-        },
-        default_start_page=8,
-    )
-    assert [c.title for c in c3] == ["Chapter 1", "Chapter 2"]
-    assert "Ch1 part A" in c3[0].markdown and "Ch1 part B" in c3[0].markdown and "Ch1 part C" in c3[0].markdown
-    assert c3[0].start_page == 1 and c3[0].end_page == 9
-
-    # 4. Chunk starting immediately at Chapter 4 flushes Chapter 3 cleanly first
-    c4 = acc.apply_chunk_result(
-        {
-            "closed_chapters": [
-                {"title": "Chapter 4", "start_page": 14, "end_page": 16, "markdown": "Ch4 body"}
-            ]
-        },
-        default_start_page=14,
-    )
-    assert [c.title for c in c4] == ["Chapter 3", "Chapter 4"]
-    assert acc.previous_tail_title is None
-    assert acc.finalize() == []
-
-    # 5. Schema violation fails loudly
-    with pytest.raises(ChapterAssemblyError):
-        acc.apply_chunk_result({"closed_chapters": [{"title": "Bad"}]}, default_start_page=1)
-
-
-def test_sequential_streaming_exposes_completed_chapters_mid_job(tmp_path, monkeypatch):
+def test_sequential_streaming_and_subheading_regression(tmp_path, monkeypatch):
+    """Verify live closed-chapter streaming and that ALL-CAPS subheadings stay inside chapter 1."""
     monkeypatch.delenv("NEON_DB", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     app = create_app(
@@ -414,19 +993,31 @@ def test_sequential_streaming_exposes_completed_chapters_mid_job(tmp_path, monke
         client_factory=lambda _cfg: fake_s3,
     )
 
-    page_blocks = [f"<!-- page {p} -->\n" + ("word " * 700) for p in range(1, 5)]
+    page1 = "<!-- page 1 -->\nChapter 1: Know Strategy\n" + ("word " * 900)
+    page2 = (
+        "<!-- page 2 -->\n"
+        + ("Consider it war against confusion and keep your eyes wide open to what unfolds. ")
+        + ("word " * 800)
+    )
+    page3 = (
+        "<!-- page 3 -->\n"
+        + ("REDISCOVER CURIOSITY—OPENNESS\n" + ("word " * 800))
+    )
+    page4 = "<!-- page 4 -->\nChapter 2: Quiet Patience\n" + ("Calmness is an anchor. " * 200)
+
     mid_job_chapter_counts: list[int] = []
+    chunk_texts = [page1, page2, page3, page4]
 
     with app.app_context():
         job = app.pdf_job_repository.create_job("alice", "uploads/alice/book.pdf", 8192)
         fake_s3.objects["uploads/alice/book.pdf"] = (b"%PDF-1.4\n...", "application/pdf")
 
-        class StreamingSpyFormatter(GeminiFormatter):
+        class RegressionSpyFormatter(GeminiFormatter):
             def __init__(self):
                 super().__init__(config=GeminiConfig(api_keys=("k1",)))
-                self.chunk_calls = []
+                self.calls = []
 
-            def extract_toc_and_metadata(self, front_matter_md, pdf_meta):
+            def extract_metadata(self, front_matter_md, pdf_meta):
                 return {
                     "title_en": "Streamed Book",
                     "title_am": "የተዘጋጀ መጽሐፍ",
@@ -434,58 +1025,82 @@ def test_sequential_streaming_exposes_completed_chapters_mid_job(tmp_path, monke
                     "author_am": "ደራሲ",
                     "description_en": "Desc",
                     "description_am": "መግለጫ",
-                    "languages": ["am"],
+                    "languages": ["en"],
                     "chapter_label_en": "Chapter",
                     "chapter_label_am": "ምዕራፍ",
-                    "toc_titles": ["Ch 1", "Ch 2"],
                 }
 
-            def process_structured_chunk(self, chunk_md, previous_tail_title, toc_titles, chunk_index, total_chunks):
-                self.chunk_calls.append((chunk_index, previous_tail_title))
+            def process_structured_chunk(
+                self, chunk_md, open_index, window_entries, chunk_index, total_chunks, retry_reason=None, temperature=0.1
+            ):
+                self.calls.append((chunk_index, open_index, [e.index for e in window_entries]))
                 if chunk_index == 0:
+                    # Chunk 0: Chapter 1 opens (pages 1-2)
+                    body_0 = "\n\n".join(chunk_md.splitlines()[2:])
                     return {
-                        "closed_chapters": [
-                            {"title": "Ch 1", "start_page": 1, "end_page": 1, "markdown": "## Ch 1\n\nDone."}
-                        ],
-                        "open_chapter_tail": {
-                            "title": "Ch 2",
-                            "last_page_processed": 2,
-                            "markdown": "## Ch 2\n\nFirst half.",
-                        },
+                        "segments": [
+                            {
+                                "chapter_index": 1,
+                                "title": "Know Strategy",
+                                "source_start": "word word word word word word word word",
+                                "markdown": body_0,
+                            }
+                        ]
                     }
-                # Check DB state while chunk 2 is running: ONLY Ch 1 is visible, not Ch 2 tail!
+                # Mid-job before chapter 2 starts: nothing persisted yet (or Ch 1 persisted only once Ch 2 starts).
                 mid_job_chapter_counts.append(len(app.book_repository.get_chapters_sidebar("streamed-book")))
+                # Chunk 1 contains Chapter 1 continuation starting with "Consider it war..." + ALL-CAPS subheading "REDISCOVER CURIOSITY—OPENNESS"
+                # followed by Chapter 2 on page 4!
+                parts = chunk_md.split("Chapter 2: Quiet Patience")
+                ch1_cont = parts[0].strip()
+                ch2_body = parts[1].strip()
                 return {
-                    "closed_chapters": [
-                        {"title": "Ch 2", "start_page": 3, "end_page": 4, "markdown": "Second half."}
+                    "segments": [
+                        {
+                            "chapter_index": 1,
+                            "title": "",
+                            "source_start": "",
+                            "markdown": ch1_cont.replace("REDISCOVER CURIOSITY—OPENNESS", "### Rediscover Curiosity—Openness"),
+                        },
+                        {
+                            "chapter_index": 2,
+                            "title": "Quiet Patience",
+                            "source_start": "Calmness is an anchor. Calmness is an anchor.",
+                            "markdown": ch2_body,
+                        },
                     ]
                 }
 
-        spy_formatter = StreamingSpyFormatter()
+        spy = RegressionSpyFormatter()
         extracted = ExtractedBook(
             page_count=4,
-            is_scanned=True,
-            raw_markdown="\n".join(page_blocks),
+            is_scanned=False,
+            raw_markdown="\n".join(chunk_texts),
             pdf_meta={},
             cover_webp=b"RIFFWEBPCOVER",
             images=(),
             filename_map={},
+            pdf_toc=((1, "Chapter 1: Know Strategy", 1), (1, "Chapter 2: Quiet Patience", 4)),
         )
         processor = PdfJobProcessor(
             job_repo=app.pdf_job_repository,
             book_repo=app.book_repository,
             storage=storage,
             extractor=FakeExtractor(extracted),
-            formatter=spy_formatter,
+            formatter=spy,
         )
 
         slug = processor.process_job(job["job_id"])
         assert slug == "streamed-book"
-        assert mid_job_chapter_counts[0] == 1
-        assert spy_formatter.chunk_calls[0] == (0, None)
-        assert spy_formatter.chunk_calls[1] == (1, "Ch 2")
+        assert mid_job_chapter_counts == [0]
+        assert spy.calls[0][1] is None
+        assert spy.calls[1][1] == 1
 
-        final_chapters = app.book_repository.get_chapters_sidebar("streamed-book")
-        assert len(final_chapters) == 2
+        chapters = app.book_repository.get_chapters_sidebar("streamed-book")
+        assert len(chapters) == 2
+        ch1 = app.book_repository.get_chapter("streamed-book", 1)
         ch2 = app.book_repository.get_chapter("streamed-book", 2)
-        assert "First half." in ch2["body"] and "Second half." in ch2["body"]
+        assert ch1["title"] == "Know Strategy"
+        assert "Consider it war against confusion" in ch1["body"]
+        assert "### Rediscover Curiosity—Openness" in ch1["body"]
+        assert ch2["title"] == "Quiet Patience"

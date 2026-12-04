@@ -9,41 +9,50 @@ import os
 import re
 import threading
 import time
-from typing import Callable, Mapping, Optional
+from typing import TYPE_CHECKING, Callable, Mapping, Optional, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+if TYPE_CHECKING:
+    from worker.toc_detector import TocEntry
+
 
 DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
+DEFAULT_LOOKAHEAD = 2
+PAGE_HINT_SLACK_PAGES = 2
 logger = logging.getLogger(__name__)
+
+_TOC_EXTRACTION_SCHEMA: dict = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {
+            "label": {"type": "STRING"},
+            "title": {"type": "STRING"},
+            "page": {"type": "INTEGER", "nullable": True},
+        },
+        "required": ["label", "title", "page"],
+    },
+}
 
 _STRUCTURED_CHUNK_SCHEMA: dict = {
     "type": "OBJECT",
     "properties": {
-        "closed_chapters": {
+        "segments": {
             "type": "ARRAY",
             "items": {
                 "type": "OBJECT",
                 "properties": {
+                    "chapter_index": {"type": "INTEGER", "nullable": True},
                     "title": {"type": "STRING"},
-                    "start_page": {"type": "INTEGER"},
-                    "end_page": {"type": "INTEGER"},
+                    "source_start": {"type": "STRING"},
                     "markdown": {"type": "STRING"},
                 },
-                "required": ["title", "start_page", "end_page", "markdown"],
+                "required": ["chapter_index", "title", "source_start", "markdown"],
             },
-        },
-        "open_chapter_tail": {
-            "type": "OBJECT",
-            "properties": {
-                "title": {"type": "STRING"},
-                "last_page_processed": {"type": "INTEGER"},
-                "markdown": {"type": "STRING"},
-            },
-            "required": ["title", "last_page_processed", "markdown"],
-        },
+        }
     },
-    "required": ["closed_chapters"],
+    "required": ["segments"],
 }
 _KEY_ENV_NAMES = (
     "GEMINI_API_KEY",
@@ -67,6 +76,10 @@ class GeminiConfigError(GeminiError):
 
 class GeminiRateLimitError(GeminiError):
     """Raised when a Gemini API key hits HTTP 429 or transient quota limits."""
+
+
+class GeminiMalformedResponseError(GeminiError):
+    """Raised when Gemini returns invalid JSON or fails structured schema shape."""
 
 
 @dataclass(frozen=True)
@@ -267,49 +280,100 @@ class GeminiFormatter:
             raise GeminiError("Gemini metadata response missing languages list.")
         return parsed
 
+    def extract_toc_from_pages(self, first_pages_md: str) -> list[dict]:
+        """Extract printed TOC entries [{label, title, page}] from the first pages only."""
+        prompt = (
+            "You are inspecting the raw extracted text from the first pages of a book PDF.\n"
+            "Task: Extract the Table of Contents ONLY if a table of contents is actually printed in this text.\n"
+            "Rules:\n"
+            "1. Return ONLY a JSON array of objects: {\"label\": string, \"title\": string, \"page\": integer or null}.\n"
+            "2. Include ONLY entries that are actually printed in the TOC text. NEVER invent, guess, or extrapolate entries.\n"
+            "3. Copy titles VERBATIM (including Amharic / Ethiopic script and original spelling).\n"
+            "4. Put structural prefixes like 'Chapter 1', 'CHAPTER I', 'Lesson 2', or 'ምዕራፍ አንድ' into 'label' and the descriptive chapter title into 'title'. If there is no descriptive title, copy the label into 'title'.\n"
+            "5. If a page number is printed for the entry, set 'page' to that integer; otherwise set 'page' to null.\n"
+            "6. If there is NO printed Table of Contents in the text below, return an empty array [].\n\n"
+            f"First Pages Raw Text:\n{first_pages_md}"
+        )
+        raw = self.generate_text(
+            prompt,
+            temperature=0.0,
+            response_schema=_TOC_EXTRACTION_SCHEMA,
+        )
+        cleaned = _strip_json_fences(raw)
+        try:
+            parsed = json.loads(cleaned)
+        except json.JSONDecodeError as exc:
+            raise GeminiMalformedResponseError(f"Gemini returned invalid TOC JSON: {exc}") from exc
+        if not isinstance(parsed, list):
+            raise GeminiMalformedResponseError("Gemini TOC response must be a JSON array.")
+        return parsed
+
     def process_structured_chunk(
         self,
         chunk_md: str,
-        previous_tail_title: Optional[str],
+        open_index: Optional[int],
+        window_entries: Sequence["TocEntry"],
         chunk_index: int,
         total_chunks: int,
+        retry_reason: Optional[str] = None,
+        temperature: float = 0.1,
     ) -> dict:
-        """Clean one chunk and return `{closed_chapters, open_chapter_tail?}` JSON."""
-        prev_line = (
-            f"Previous unfinished chapter title: {previous_tail_title}\n"
-            if previous_tail_title
-            else "Previous unfinished chapter title: (none - this is a fresh start)\n"
+        """Clean one chunk and emit ordered TOC-anchored segments JSON."""
+        window_lines: list[str] = []
+        window_summary: list[tuple[int, str, Optional[int]]] = []
+        for entry in window_entries:
+            window_summary.append((entry.index, entry.title, entry.page_hint))
+            if entry.page_hint is not None:
+                lo = max(1, entry.page_hint - PAGE_HINT_SLACK_PAGES)
+                hi = entry.page_hint + PAGE_HINT_SLACK_PAGES
+                window_lines.append(
+                    f"{entry.index}: {entry.title} "
+                    f"(expected near PDF pages {lo}-{hi}; may be wrong; "
+                    f"if the title is not there, look elsewhere in this chunk; never invent)"
+                )
+            else:
+                window_lines.append(f"{entry.index}: {entry.title}")
+
+        open_desc = (
+            f"{open_index}"
+            if open_index is not None
+            else "None (no chapter opened yet; before the first listed chapter)"
         )
-        is_final_chunk = (chunk_index + 1) >= total_chunks
+        retry_block = (
+            f"\nPREVIOUS RESPONSE FAILED VALIDATION:\n{retry_reason}\n"
+            "Fix this exact problem in your output while following all rules strictly.\n"
+            if retry_reason
+            else ""
+        )
         prompt = (
-            "You are organizing and cleaning one sequential PDF chunk into clean chapters for a reading app.\n"
-            "Strict editing rules:\n"
-            "1. Fix OCR typos, broken Ethiopic/Latin encoding, split words, and unwrap broken single-line OCR wraps into clean paragraphs.\n"
-            "2. Remove repeated book/author running headers, footers, and standalone page numbers.\n"
-            "3. NEVER invent, summarize, or add any new text. Keep all real author content intact.\n"
-            "4. Preserve EVERY image tag ![...](...) that exists in the supplied chunk verbatim. NEVER invent placeholder images.\n"
-            "5. Detect ONLY true chapter / major topic boundaries present in this chunk; never split subheadings, quotes, or running headers into separate chapters.\n"
-            "6. Continuation rules:\n"
-            "   - If `Previous unfinished chapter title` is set and this chunk begins with leftover text continuing that chapter before any new chapter begins, either:\n"
-            "     (a) close that continued chapter as the FIRST entry of `closed_chapters` using that exact previous title when a new chapter boundary appears after it, OR\n"
-            "     (b) if the entire chunk stays inside that same chapter with no new chapter boundary, return `closed_chapters: []` and put this chunk's cleaned text in `open_chapter_tail` using that exact previous title.\n"
-            "   - If this chunk immediately starts with a brand new chapter boundary, put any finished chapters in `closed_chapters`.\n"
-            f"   - {'This is the FINAL chunk of the book: close every chapter cleanly into `closed_chapters` and omit `open_chapter_tail`.' if is_final_chunk else 'Put any trailing unfinished chapter that continues past the end of this chunk into `open_chapter_tail` (omit `open_chapter_tail` if no unfinished text remains).'}\n"
-            "7. Each chapter's `markdown` should use `###` for subsections inside the chapter.\n"
-            "8. Return ONLY JSON matching the schema (`closed_chapters` and optional `open_chapter_tail`). Do NOT add `continue`, `warnings`, `confidence`, or top-level `last_page_processed`.\n\n"
+            "You are cleaning one sequential PDF chunk and mapping its text onto the book's exact Table of Contents window.\n"
+            "Prompt Rules:\n"
+            "1. Only the titles in the numbered list start chapters. Every other heading, quote or all-caps line is normal text inside the current chapter. Use ### for subsection headings inside markdown.\n"
+            "2. The text at the start of the chunk may continue the open chapter: return it as a segment with chapter_index = the open chapter's index, title = \"\", and source_start = \"\".\n"
+            "3. A listed title counts as a chapter start ONLY if it appears on its own line (not mid-sentence) AND is followed by new body text. If the same title appears again later (running header, cross-reference, TOC-like list), treat it as normal text, not a new chapter.\n"
+            "4. When a new chapter starts, start a new segment with that chapter's index, copy the title exactly as listed into \"title\", and copy the first 8-12 words of the chapter's body text verbatim from the raw chunk into \"source_start\". Do not repeat the title or a \"CHAPTER N\" label inside markdown (the app displays the stored title).\n"
+            "5. Indices must be ascending and contiguous within a response (k, k+1, k+2...). Never skip a listed chapter.\n"
+            "6. Use chapter_index = null for text that belongs to no listed chapter: front matter before the first listed chapter (title page, copyright, dedication, foreword, preface, contents) and trailing back matter after the last chapter (Also by..., copyright, publisher addresses, about the author). Still return that text in markdown so coverage can be verified; the code discards it.\n"
+            "7. Clean only: fix OCR typos and broken Ethiopic/Latin encoding, unwrap broken lines into paragraphs, remove running headers/footers and standalone page numbers. NEVER invent, summarize, translate or add text. Preserve every image tag ![...](...) verbatim; never create new ones. Text may be Amharic; do not alter language or script.\n"
+            "8. Return ONLY JSON matching the schema: {\"segments\": [{\"chapter_index\": integer|null, \"title\": string, \"source_start\": string, \"markdown\": string}]}.\n\n"
             f"Chunk {chunk_index + 1} of {total_chunks}\n"
-            f"{prev_line}"
+            f"Open chapter index: {open_desc}\n"
+            "Allowed TOC Chapter Window (in reading order):\n"
+            + "\n".join(window_lines)
+            + f"\n{retry_block}\n"
             f"Source Chunk:\n{chunk_md}"
         )
+
         pages = [int(page) for page in re.findall(r"<!--\s*page\s+(\d+)\s*-->", chunk_md)]
         page_range = f"{min(pages)}-{max(pages)}" if pages else "not present"
         logger.info(
-            "PDF Gemini input chunk=%d/%d pages=%s chars=%d previous_tail_title_present=%s",
+            "PDF Gemini input chunk=%d/%d pages=%s chars=%d open_index=%s window=%s",
             chunk_index + 1,
             total_chunks,
             page_range,
             len(chunk_md),
-            bool(previous_tail_title),
+            open_index,
+            json.dumps(window_summary, ensure_ascii=False),
         )
         logger.info(
             "PDF Gemini full prompt BEGIN chunk=%d/%d\n%s\nPDF Gemini full prompt END chunk=%d/%d",
@@ -321,7 +385,7 @@ class GeminiFormatter:
         )
         raw = self.generate_text(
             prompt,
-            temperature=0.1,
+            temperature=temperature,
             response_schema=_STRUCTURED_CHUNK_SCHEMA,
         )
         logger.info(
@@ -336,34 +400,25 @@ class GeminiFormatter:
         try:
             parsed = json.loads(cleaned)
         except json.JSONDecodeError as exc:
-            raise GeminiError(f"Gemini returned invalid structured chunk JSON: {exc}") from exc
+            raise GeminiMalformedResponseError(f"Gemini returned invalid structured chunk JSON: {exc}") from exc
 
-        if not isinstance(parsed, dict) or not isinstance(parsed.get("closed_chapters"), list):
-            raise GeminiError("Gemini structured response missing closed_chapters list.")
-        closed_summary = [
-            {
-                "title_chars": len(item.get("title", "")) if isinstance(item.get("title"), str) else None,
-                "start_page": item.get("start_page"),
-                "end_page": item.get("end_page"),
-                "markdown_chars": len(item["markdown"]) if isinstance(item.get("markdown"), str) else None,
-            }
-            for item in parsed["closed_chapters"]
-            if isinstance(item, dict)
+        if not isinstance(parsed, dict) or not isinstance(parsed.get("segments"), list):
+            raise GeminiMalformedResponseError("Gemini structured response missing 'segments' list.")
+
+        segment_summary = [
+            (
+                item.get("chapter_index") if isinstance(item, dict) else None,
+                item.get("title") if isinstance(item, dict) else None,
+                len(item["markdown"]) if isinstance(item, dict) and isinstance(item.get("markdown"), str) else None,
+                item.get("source_start") if isinstance(item, dict) else None,
+            )
+            for item in parsed["segments"]
         ]
-        tail = parsed.get("open_chapter_tail")
-        tail_summary = None
-        if isinstance(tail, dict):
-            tail_summary = {
-                "title_chars": len(tail.get("title", "")) if isinstance(tail.get("title"), str) else None,
-                "last_page_processed": tail.get("last_page_processed"),
-                "markdown_chars": len(tail["markdown"]) if isinstance(tail.get("markdown"), str) else None,
-            }
         logger.info(
-            "PDF Gemini output chunk=%d/%d closed=%s tail=%s",
+            "PDF Gemini output chunk=%d/%d segments=%s",
             chunk_index + 1,
             total_chunks,
-            json.dumps(closed_summary, ensure_ascii=False),
-            json.dumps(tail_summary, ensure_ascii=False),
+            json.dumps(segment_summary, ensure_ascii=False),
         )
         return parsed
 
