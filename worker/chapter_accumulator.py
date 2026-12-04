@@ -45,6 +45,18 @@ class ChunkValidationError(ChapterAssemblyError):
     """Raised when one Gemini chunk response violates validation rules."""
 
 
+class UnmatchedTocTitleError(ChunkValidationError):
+    """Raised when a proposed chapter boundary is not grounded by its TOC title."""
+
+    def __init__(self, chapter_index: int, title: str) -> None:
+        self.chapter_index = chapter_index
+        self.title = title
+        super().__init__(
+            f"Hallucinated boundary for chapter {chapter_index}: "
+            f"TOC title '{title}' does not fuzzy-match any line in raw chunk."
+        )
+
+
 @dataclass(frozen=True)
 class ClosedChapter:
     """A finalized chapter ready for persistence and frontend preview."""
@@ -298,10 +310,7 @@ def validate_chunk_response(
         search_cursor = start_pos
 
         if not _title_matches_chunk_lines(toc_entry.title, chunk_md):
-            raise ChunkValidationError(
-                f"Hallucinated boundary for chapter {seg.chapter_index}: "
-                f"TOC title '{toc_entry.title}' does not fuzzy-match any line in raw chunk."
-            )
+            raise UnmatchedTocTitleError(seg.chapter_index, toc_entry.title)
 
         if seg.title and normalize_for_match(seg.title) != normalize_for_match(toc_entry.title):
             logger.warning(

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 import json
 import os
 import re
+import subprocess
+import sys
 from typing import Callable, Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -144,3 +146,25 @@ class GitHubActionsDispatcher(JobDispatcher):
             raise DispatcherError(
                 "GitHub Actions dispatch timed out."
             ) from exc
+
+
+class LocalProcessDispatcher(JobDispatcher):
+    """Starts the existing worker as a child process on the local machine."""
+
+    def __init__(self, project_root: str | os.PathLike[str]) -> None:
+        self._project_root = os.fspath(project_root)
+
+    def dispatch_pdf_job(self, job_id: str) -> None:
+        clean_job_id = (job_id or "").strip()
+        if not clean_job_id:
+            raise ValueError("job_id is required to dispatch a PDF job.")
+        command = [sys.executable, "-m", "worker.run_job", "--job-id", clean_job_id]
+        try:
+            subprocess.Popen(
+                command,
+                cwd=self._project_root,
+                env=os.environ.copy(),
+                stdin=subprocess.DEVNULL,
+            )
+        except OSError as exc:
+            raise DispatcherError(f"Could not start local PDF worker: {exc}") from exc

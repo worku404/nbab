@@ -1,19 +1,17 @@
 {% extends "base_platform.html" %}
 
-{% block title %}መጻሕፍት | Library{% endblock %}
+{% block title %}The library | Nebab{% endblock %}
 
 {% block content %}
-<section class="platform-section">
-    <div class="section-head">
+<section class="platform-section library-page">
+    <header class="section-head">
         <div>
-            <h1 class="section-heading" data-am="ሁሉም መጻሕፍት" data-en="All Books">ሁሉም መጻሕፍት</h1>
+            <h1 class="section-heading" data-am="መጽሐፍት" data-en="The library">The library</h1>
             <p class="section-sub"
-                data-am="በነፃ ያንብቡ ({{ total_books }} መጻሕፍት)"
-                data-en="{{ total_books }} books free to read">
-                በነፃ ያንብቡ ({{ total_books }} መጻሕፍት)
-            </p>
+               data-am="{{ total_books }} መጽሐፍት"
+               data-en="{{ total_books }} books">{{ total_books }} books</p>
         </div>
-    </div>
+    </header>
 
     <div class="book-grid">
         {% for book in books %}
@@ -21,60 +19,58 @@
             <div class="book-cover-frame">
                 <img src="{{ book.cover_url }}" alt="{{ book.title_en }}" class="book-cover-img" width="240" height="310" loading="lazy">
                 {% if book.enrolled %}
-                <span class="book-status-tag"
-                    data-am="{{ book.progress_percent }}%"
-                    data-en="{{ book.progress_percent }}%">{{ book.progress_percent }}%</span>
+                <span class="book-status-tag" aria-label="{{ book.progress_percent }}% complete">{{ book.progress_percent }}%</span>
                 {% endif %}
             </div>
             <div class="book-card-body">
                 <h2 class="book-card-title" data-am="{{ book.title_am }}" data-en="{{ book.title_en }}">{{ book.title_am }}</h2>
                 <p class="book-card-author" data-am="{{ book.author_am }}" data-en="{{ book.author_en }}">{{ book.author_am }}</p>
-
                 <div class="book-card-meta">
                     <span class="meta-item" title="Reading time">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <circle cx="12" cy="12" r="10"></circle>
                             <polyline points="12 6 12 12 16 14"></polyline>
                         </svg>
                         <span data-am="{{ book.read_time_am }}" data-en="{{ book.read_time_en or book.read_time_am }}">{{ book.read_time_am }}</span>
                     </span>
-                    <span class="meta-item" title="Enrolled students">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                            <circle cx="9" cy="7" r="4"></circle>
-                        </svg>
-                        <span>{{ book.enrolled_count }}</span>
-                    </span>
                     <span class="meta-item" title="Likes">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
                         </svg>
                         <span>{{ book.likes_count }}</span>
                     </span>
+                    <span class="meta-item" title="Readers">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                            <circle cx="10" cy="7" r="4"></circle>
+                            <path d="M20 21v-2a4 4 0 0 0-3-3.87"></path>
+                            <path d="M17 3.13a4 4 0 0 1 0 7.75"></path>
+                        </svg>
+                        <span>{{ book.enrolled_count }}</span>
+                    </span>
                 </div>
             </div>
         </a>
+        {% else %}
+        <div class="library-empty">
+            <p data-am="በአሁኑ ጊዜ መጽሐፍት የሉም" data-en="There are no books to show yet">There are no books to show yet</p>
+            <a href="/upload" class="section-link" data-am="PDF ይጫኑ" data-en="Upload a PDF">Upload a PDF</a>
+        </div>
         {% endfor %}
     </div>
 
     {% if total_pages > 1 %}
     <nav class="pagination-bar" aria-label="Books pagination">
         {% if page > 1 %}
-        <a href="/books?page={{ page - 1 }}" class="btn-outline pagination-btn" data-am="ቀዳሚ" data-en="Previous">ቀዳሚ</a>
+        <a href="/books?page={{ page - 1 }}" class="btn-outline pagination-btn" data-am="ቀዳሚ" data-en="Previous">Previous</a>
         {% else %}
-        <span class="btn-outline pagination-btn disabled" aria-disabled="true" data-am="ቀዳሚ" data-en="Previous">ቀዳሚ</span>
+        <span class="btn-outline pagination-btn disabled" aria-disabled="true" data-am="ቀዳሚ" data-en="Previous">Previous</span>
         {% endif %}
-
-        <span class="pagination-info"
-            data-am="ገጽ {{ page }} ከ {{ total_pages }}"
-            data-en="Page {{ page }} of {{ total_pages }}">
-            ገጽ {{ page }} ከ {{ total_pages }}
-        </span>
-
+        <span class="pagination-info" data-am="ገጽ {{ page }} ከ {{ total_pages }}" data-en="Page {{ page }} of {{ total_pages }}">Page {{ page }} of {{ total_pages }}</span>
         {% if page < total_pages %}
-        <a href="/books?page={{ page + 1 }}" class="btn-outline pagination-btn" data-am="ቀጣይ" data-en="Next">ቀጣይ</a>
+        <a href="/books?page={{ page + 1 }}" class="btn-outline pagination-btn" data-am="ቀጣይ" data-en="Next">Next</a>
         {% else %}
-        <span class="btn-outline pagination-btn disabled" aria-disabled="true" data-am="ቀጣይ" data-en="Next">ቀጣይ</span>
+        <span class="btn-outline pagination-btn disabled" aria-disabled="true" data-am="ቀጣይ" data-en="Next">Next</span>
         {% endif %}
     </nav>
     {% endif %}

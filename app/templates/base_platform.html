@@ -7,8 +7,8 @@
     <title>{% block title %}መጻሕፍት | Reading Platform{% endblock %}</title>
     <meta name="description"
         content="{% block meta_desc %}Read curated books in Amharic and English with audio support and reading progress tracking.{% endblock %}">
-    <meta name="theme-color" content="#F1F2F4" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#13151C" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#F4F6F4" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#101A20" media="(prefers-color-scheme: dark)">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/favicon.svg') }}">
     <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32x32.png') }}">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
@@ -31,13 +31,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
-        href="https://fonts.googleapis.com/css2?family=Abyssinica+SIL&family=Cinzel:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Noto+Sans+Ethiopic:wght@400;500;600&family=Noto+Serif+Ethiopic:wght@400;500;600&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Noto+Sans+Ethiopic:wght@400;500;600&family=Noto+Serif+Ethiopic:wght@400;500;600&display=swap"
         rel="stylesheet">
 
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.0.14') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reading-room.css', v='1.0.0') }}">
 </head>
 
-<body class="platform-page" data-logged-in="{{ 'true' if nav_logged_in else 'false' }}">
+<body class="platform-page page-{{ request.endpoint|replace('.', '-') }}" data-logged-in="{{ 'true' if nav_logged_in else 'false' }}">
     <a class="skip-link" href="#platform-main">Skip to content</a>
 
     <header class="platform-header">

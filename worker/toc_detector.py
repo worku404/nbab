@@ -815,8 +815,25 @@ def detect_toc(
             for e in regex_candidates
         ],
     )
-    source_pages = select_toc_source_pages(first_pages_md, regex_candidates)
     page_text = dict(split_pages(first_pages_md))
+    if not page_text:
+        raise PdfExtractionError("No text pages were available for TOC detection.")
+
+    heading_found = any(
+        _is_toc_heading(line)
+        for body in page_text.values()
+        for line in body.splitlines()
+    )
+    if heading_found:
+        source_pages = select_toc_source_pages(first_pages_md, regex_candidates)
+    else:
+        source_pages = tuple(page_text)
+        logger.warning(
+            "TOC regex page selection found no contents heading; asking Gemini to inspect all preview pages: pages=%s regex_candidates=%d",
+            source_pages,
+            len(regex_candidates),
+        )
+
     toc_pages_md = "\n\n".join(
         f"<!-- page {page_num} -->\n{page_text[page_num]}"
         for page_num in source_pages

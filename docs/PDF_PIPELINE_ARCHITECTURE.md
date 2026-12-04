@@ -21,7 +21,7 @@ flowchart LR
     Browser -- "4. Confirm upload & start" --> Vercel
     Vercel -- "5. workflow_dispatch (job_id)" --> GHA
     GHA -- "6. Download raw PDF" --> B2
-    GHA -- "7. Clean text & TOC" --> Gemini
+    GHA -- "7. Extract metadata & structure text" --> Gemini
     GHA -- "8. Upload cover.webp & images/*.webp" --> B2
     GHA -- "9. Save draft book & chapters" --> Neon
     Browser -- "10. Read / Edit / Asset proxy (302 signed URL)" --> Vercel
@@ -71,9 +71,9 @@ sequenceDiagram
     GHA->>DB: Update job -> 'extracting' (15%)
     GHA->>GHA: Extract layout text, figures & amh+eng OCR; render cover.webp & images/*.webp
     GHA->>DB: Update job -> 'formatting' (50%, page_count, is_scanned)
-    GHA->>AI: Extract bilingual metadata & TOC hints
-    GHA->>AI: Clean 11k-char chunks in parallel (key rotation + backoff)
-    GHA->>GHA: Filter hallucinated images, rewrite /api/books/<slug>/assets/... & split chapters
+    GHA->>AI: Extract bilingual metadata
+    GHA->>AI: Structure sequential 9k-character chunks (key rotation + backoff)
+    GHA->>GHA: Accumulate unfinished chapter tails & persist closed chapters progressively
     GHA->>DB: Check job not cancelled; update 'formatting' (85%)
     GHA->>B2: Upload books/<slug>/cover.webp & books/<slug>/images/*.webp
     GHA->>DB: Create 'draft' book & sanitized chapters
@@ -122,17 +122,16 @@ GitHub Actions (`ubuntu-latest`, 45-minute timeout) installs `tesseract-ocr`, `t
    - Converts all extracted figures to `.webp` (`max_side=1400, quality=82`) and builds `filename_map` (`original_name -> final_name.webp`).
 
 ### Stage 5: Gemini Structuring, Cleaning & Chapter Building (`worker/gemini_client.py`, `worker/chapter_builder.py`)
-1. **Metadata & TOC Inference (`50%`, `formatting`):**
+1. **Metadata Inference (`45%`, `formatting`):**
    - Sends PDF metadata + the first `14,000` characters of extracted Markdown to `gemini-3.1-flash-lite` (configurable via `GEMINI_MODEL`).
-   - Gemini returns JSON with `title_en`, `title_am`, `author_en`, `author_am`, `description_en`, `description_am`, `languages`, `chapter_label_en`, `chapter_label_am`, and `toc_titles`.
-2. **Parallel Chunk Cleaning:**
-   - `ChapterBuilder.chunk_markdown()` splits the raw Markdown at page/paragraph boundaries into chunks (`<= 11,000` chars).
-   - Up to `4` parallel threads call `clean_markdown_chunk()` using `GeminiKeyPool` (round-robin across `GEMINI_API_KEY` + `API2_KEY..API7_KEY`, with exponential backoff `2s -> 4s -> 8s -> 16s` on `429`/`5xx`/`timeout`).
-   - Prompts clean OCR typos and broken Ethiopic encoding, strip running headers/page numbers, and standardize `##` / `###` chapter headings while preserving real image tags.
-3. **Asset Link Rewriting & Chapter Splitting:**
+   - Gemini returns bilingual book metadata; it does not infer or return TOC titles.
+2. **Sequential Chunk Structuring:**
+   - `ChapterBuilder.chunk_markdown()` splits the extracted Markdown at page/paragraph boundaries into chunks (`<= 9,000` chars).
+   - Chunks are sent sequentially to Gemini with the previous unfinished chapter title only. Gemini returns `closed_chapters` and an optional `open_chapter_tail`; the worker appends tail Markdown and persists completed chapters during processing.
+   - The worker emits INFO diagnostics for extraction/chunk sizes, Gemini input metadata and response structure, tail accumulation, persisted chapters, and progress updates. Uploaded document text is not written to logs.
+3. **Asset Link Rewriting:**
    - `ChapterBuilder.build_slug()` creates a unique URL-safe slug from `title_en`.
    - `ChapterBuilder.rewrite_asset_urls()` maps each valid extracted image in `filename_map` to `/api/books/<slug>/assets/<webp_name>` and strips any placeholder image links (such as hallucinated `image_path.jpg`) that do not exist in `filename_map`.
-   - `ChapterBuilder.split_into_chapters()` splits by `##` headings (or falls back to ~1800-word sections if no `##` headings are present).
 
 ### Stage 6: Persistence & Cleanup (`85% -> 100%`, `completed`)
 1. Re-checks `_ensure_not_cancelled(job_id)` so cancelled jobs never produce orphan books.

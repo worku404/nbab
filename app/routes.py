@@ -287,6 +287,11 @@ def book_cover(slug):
         cover_key = book.get('cover_key')
         if not cover_key:
             abort(404)
+        if current_app.config['PDF_RUNTIME'] == 'local':
+            cover_path = current_app.storage_service.path_for_key(cover_key)
+            if not cover_path.is_file():
+                abort(404)
+            return _apply_asset_cache_headers(send_file(cover_path), book)
         try:
             signed_url = current_app.storage_service.create_presigned_download_url(
                 cover_key,
@@ -672,6 +677,11 @@ def book_asset(slug, filename):
         abort(400)
 
     object_key = f"books/{slug}/images/{filename}"
+    if current_app.config['PDF_RUNTIME'] == 'local':
+        asset_path = current_app.storage_service.path_for_key(object_key)
+        if not asset_path.is_file():
+            abort(404)
+        return _apply_asset_cache_headers(send_file(asset_path), book)
     try:
         signed_url = current_app.storage_service.create_presigned_download_url(
             object_key,
@@ -782,7 +792,42 @@ def presign_pdf_upload():
         'upload_url': upload_url,
         'pdf_b2_key': pdf_b2_key,
         'max_size_bytes': PdfJobRepository.MAX_FILE_SIZE_BYTES,
+        'upload_destination': 'local filesystem' if current_app.config['PDF_RUNTIME'] == 'local' else 'cloud storage',
     }), 200
+
+
+@bp.route('/api/local-storage/upload', methods=['PUT'])
+def local_pdf_upload():
+    if current_app.config['PDF_RUNTIME'] != 'local':
+        abort(404)
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    object_key = request.args.get('object_key', '')
+    try:
+        job = current_app.pdf_job_repository.get_job_by_storage_key(object_key)
+    except PdfJobValidationError as exc:
+        return jsonify({'error': str(exc)}), 400
+    if not job or (job['owner_username'] != username and not is_admin):
+        return jsonify({'error': 'Job not found'}), 404
+    if job['status'] != JobStatus.UPLOADING:
+        return jsonify({'error': f"Job cannot accept an upload from status '{job['status']}'."}), 409
+    if request.mimetype != 'application/pdf':
+        return jsonify({'error': 'Content-Type must be application/pdf.'}), 400
+    if request.content_length != job['file_size_bytes']:
+        return jsonify({'error': 'Uploaded file size does not match the upload request.'}), 400
+
+    pdf_bytes = request.get_data(cache=False, as_text=False)
+    if len(pdf_bytes) != job['file_size_bytes']:
+        return jsonify({'error': 'Uploaded file size does not match the upload request.'}), 400
+    try:
+        current_app.storage_service.upload_bytes(object_key, pdf_bytes, 'application/pdf')
+    except StorageOperationError as exc:
+        return jsonify({'error': str(exc)}), 500
+    return '', 204
 
 
 @bp.route('/api/uploads/<job_id>/start', methods=['POST'])

@@ -7,7 +7,9 @@ from app.services.books import BookService
 from app.services.book_repository import DatabaseBookRepository
 from app.services.pdf_jobs import PdfJobRepository
 from app.services.storage import B2StorageService
-from app.services.dispatcher import GitHubActionsDispatcher
+from app.services.local_storage import LocalFileStorage
+from app.services.dispatcher import GitHubActionsDispatcher, LocalProcessDispatcher
+from app.services.runtime_config import RuntimeConfig, RuntimeConfigurationError
 from app.services.likes import LikesService
 from app.services.tts import TTSService
 from app.services.user import UserService
@@ -17,20 +19,39 @@ def create_app(test_config=None):
     # Initialize the Flask application
     app = Flask(__name__, instance_relative_config=True)
 
+    runtime = RuntimeConfig.from_env()
     database_url = os.environ.get('NEON_DB') or os.environ.get('DATABASE_URL')
-
-    secret_key = os.environ.get('SECRET_KEY')
-    session_cookie_secure = os.environ.get('SESSION_COOKIE_SECURE', '').lower() == 'true'
-
     is_vercel = bool(os.environ.get('VERCEL'))
     default_db_dir = '/tmp' if is_vercel else app.instance_path
     default_db_path = os.path.join(default_db_dir, 'likes.sqlite3')
     default_cache_dir = os.path.join(app.instance_path, 'audio_cache')
     default_cache_dir_en = os.path.join(app.instance_path, 'audio_cache_en')
-    
+
+    if runtime.mode == 'local':
+        if runtime.database_path is None or runtime.storage_root is None:
+            raise RuntimeConfigurationError(
+                "Local runtime requires LOCAL_DATABASE_PATH and LOCAL_STORAGE_ROOT."
+            )
+        database_path = str(runtime.database_path)
+        default_cache_dir = str(runtime.database_path.parent / 'local_audio_cache')
+        default_cache_dir_en = str(runtime.database_path.parent / 'local_audio_cache_en')
+        storage_service = LocalFileStorage(runtime.storage_root)
+        job_dispatcher = LocalProcessDispatcher(os.path.dirname(app.root_path))
+    else:
+        database_path = default_db_path
+        storage_service = B2StorageService()
+        job_dispatcher = GitHubActionsDispatcher()
+
+    secret_key = os.environ.get('SECRET_KEY')
+    if runtime.mode == 'local' and (not secret_key or not secret_key.strip()):
+        raise RuntimeConfigurationError(
+            "Missing required environment variable: SECRET_KEY (required for local runtime)"
+        )
+    session_cookie_secure = os.environ.get('SESSION_COOKIE_SECURE', '').lower() == 'true'
+
     # Configure default settings
     app.config.from_mapping(
-        DATABASE_PATH=default_db_path,
+        DATABASE_PATH=database_path,
         AUDIO_CACHE_DIR=default_cache_dir,
         AUDIO_CACHE_DIR_EN=default_cache_dir_en,
         CONTENT_JSON_PATH=os.path.join(app.root_path, '..', 'data', 'sections.json'),
@@ -38,7 +59,10 @@ def create_app(test_config=None):
         BOOKS_DIR=os.path.join(app.root_path, '..', 'books'),
         SEND_FILE_MAX_AGE_DEFAULT=31536000,
         SECRET_KEY=secret_key or 'dev-key-placeholder-for-session-fallback',
-        DATABASE_URL=database_url,
+        DATABASE_URL='' if runtime.mode == 'local' else database_url,
+        PDF_RUNTIME=runtime.mode,
+        LOCAL_STORAGE_ROOT=str(runtime.storage_root) if runtime.storage_root else None,
+        MAX_CONTENT_LENGTH=PdfJobRepository.MAX_FILE_SIZE_BYTES if runtime.mode == 'local' else None,
         PERMANENT_SESSION_LIFETIME=timedelta(days=30),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE='Lax',
@@ -66,7 +90,6 @@ def create_app(test_config=None):
     )
     book_repository = DatabaseBookRepository(db_service=db_service)
     pdf_job_repository = PdfJobRepository(db_service=db_service)
-    storage_service = B2StorageService()
     book_service = BookService(
         books_dir=app.config['BOOKS_DIR'],
         content_service=content_service,
@@ -85,7 +108,7 @@ def create_app(test_config=None):
     app.book_repository = book_repository
     app.pdf_job_repository = pdf_job_repository
     app.storage_service = storage_service
-    app.job_dispatcher = GitHubActionsDispatcher()
+    app.job_dispatcher = job_dispatcher
     app.book_service = book_service
     app.likes_service = likes_service
     app.tts_service = tts_service

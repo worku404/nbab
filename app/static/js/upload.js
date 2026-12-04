@@ -195,10 +195,11 @@
                     throw new Error(presignData.error || 'Could not initialize upload.');
                 }
 
-                setProgress('Uploading PDF to cloud storage...', 10);
+                const destination = presignData.upload_destination;
+                setProgress('Uploading PDF to ' + destination + '...', 10);
                 await putToPresignedUrl(presignData.upload_url, selectedFile, function (pct) {
                     const scaled = Math.min(90, 10 + Math.round(pct * 0.8));
-                    setProgress('Uploading PDF to cloud storage...', scaled);
+                    setProgress('Uploading PDF to ' + destination + '...', scaled);
                 });
 
                 setProgress('Starting background processing...', 95);

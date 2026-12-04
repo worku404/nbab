@@ -1,4 +1,4 @@
-"""CLI entrypoint for GitHub Actions PDF processing jobs."""
+"""CLI entrypoint for remote and local PDF processing jobs."""
 
 from __future__ import annotations
 
@@ -21,13 +21,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--job-id", required=True, help="PDF job UUID to process.")
     args = parser.parse_args(argv)
 
-    database_url = (os.getenv("NEON_DB") or os.getenv("DATABASE_URL") or "").strip()
-    if not database_url:
-        raise RuntimeError("Missing required environment variable: NEON_DB (or DATABASE_URL)")
-
     app = create_app()
     with app.app_context():
-        app.storage_service.config  # Fail fast if S3_* environment variables are missing
+        if app.config["PDF_RUNTIME"] == "remote":
+            database_url = (os.getenv("NEON_DB") or os.getenv("DATABASE_URL") or "").strip()
+            if not database_url:
+                raise RuntimeError("Missing required environment variable: NEON_DB (or DATABASE_URL)")
+            app.storage_service.config  # Fail fast if S3_* environment variables are missing
         formatter = GeminiFormatter()
         extractor = PyMuPdfExtractor()
         processor = PdfJobProcessor(

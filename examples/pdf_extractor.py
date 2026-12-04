@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import math
 import multiprocessing
 import os
@@ -50,7 +51,7 @@ import time
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 try:
     import pymupdf as fitz
@@ -58,6 +59,7 @@ except ImportError:  # older PyMuPDF
     import fitz
 
 TEXT_FLAGS = fitz.TEXT_PRESERVE_LIGATURES | fitz.TEXT_PRESERVE_WHITESPACE | fitz.TEXT_MEDIABOX_CLIP
+logger = logging.getLogger(__name__)
 MONO_RE = re.compile(r"mono|courier|consolas|menlo|lucidacon|source ?code|andale|typewriter|fixed")
 BOLD_RE = re.compile(r"bold|black|heavy|semibold|demi")
 ITAL_RE = re.compile(r"italic|oblique")
@@ -1015,18 +1017,27 @@ def scan_document(path: str, sample: int = 60, page_limit: Optional[int] = None)
     return {"pages": n, "body": body, "heading_sizes": hs, "recurring": recurring, "meta": meta}
 
 
-def worker(args):
-    path, pages, cfg, info = args
+def worker(args: tuple[Any, ...]) -> list[dict[str, Any]]:
+    if len(args) not in (4, 5):
+        raise ValueError("worker expects (path, pages, config, info[, progress_callback]).")
+    path, pages, cfg, info = args[:4]
+    progress_callback: Optional[Callable[[int, int], None]] = args[4] if len(args) == 5 else None
+    if progress_callback is not None and not callable(progress_callback):
+        raise TypeError("progress_callback must be callable.")
     info = dict(info, recurring=set(info["recurring"]))
     doc = fitz.open(path)
     ocr = Ocr(cfg, quiet=True)
     res = []
     for p in pages:
+        logger.info("PDF extraction page started: %d/%d", p + 1, int(info["pages"]))
         try:
             res.append(process_page(doc, p, cfg, info, ocr))
         except Exception as e:                      # never lose the whole book to one bad page
             res.append({"page": p + 1, "error": repr(e), "elements": [], "running_heads": [], "skipped": []})
             print(f"[page {p + 1}] ERROR {e!r}", file=sys.stderr)
+        finally:
+            if progress_callback is not None:
+                progress_callback(p + 1, int(info["pages"]))
     doc.close()
     return res
 

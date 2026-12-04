@@ -173,6 +173,17 @@ class PdfJobRepository:
         cur.close()
         return self._row_to_dict(row) if row else None
 
+    def get_job_by_storage_key(self, storage_key: str) -> Optional[dict[str, Any]]:
+        if not storage_key or not storage_key.strip():
+            raise PdfJobValidationError("storage_key is required.")
+        cur = self.db_service.execute(
+            "SELECT * FROM pdf_jobs WHERE pdf_b2_key = ?",
+            (storage_key.strip(),),
+        )
+        row = cur.fetchone()
+        cur.close()
+        return self._row_to_dict(row) if row else None
+
     def list_user_jobs(self, owner_username: str, limit: int = 10) -> list[dict[str, Any]]:
         if not owner_username or not owner_username.strip():
             return []

@@ -1,6 +1,7 @@
 import io
 import json
 from pathlib import Path
+from typing import Callable, Optional
 from urllib.error import HTTPError
 import pytest
 
@@ -69,9 +70,17 @@ class FakeExtractor(PdfExtractor):
     def __init__(self, result: ExtractedBook | Exception):
         self._result = result
 
-    def extract(self, pdf_path: Path, work_dir: Path) -> ExtractedBook:
+    def extract(
+        self,
+        pdf_path: Path,
+        work_dir: Path,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> ExtractedBook:
         if isinstance(self._result, Exception):
             raise self._result
+        if progress_callback is not None:
+            for completed_pages in range(1, self._result.page_count + 1):
+                progress_callback(completed_pages, self._result.page_count)
         return self._result
 
     def detect_toc(

@@ -224,3 +224,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+instance/likes.sqlite3
+/examples
+.env.local
+instance/local_dev.sqlite3*
+instance/local_pdf_storage/

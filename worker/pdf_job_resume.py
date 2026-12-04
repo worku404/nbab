@@ -15,6 +15,7 @@ from worker.chapter_accumulator import (
     ChapterAssemblyError,
     ChapterContinuationAccumulator,
     ChunkValidationError,
+    UnmatchedTocTitleError,
 )
 from worker.chapter_builder import ChapterBuilder
 from worker.gemini_client import DEFAULT_LOOKAHEAD, GeminiMalformedResponseError
@@ -124,9 +125,54 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     job_id,
                     status=JobStatus.EXTRACTING,
                     progress_percent=15,
-                    stage_message="TOC found; extracting full PDF text, figures, and OCR...",
+                    stage_message="TOC found; preparing full-document text and OCR extraction...",
                 )
-                extracted = processor._extractor.extract(local_pdf, work_dir)
+                last_reported_page = 0
+
+                def report_extraction_progress(completed_pages: int, total_pages: int) -> None:
+                    nonlocal last_reported_page
+                    if total_pages <= 0 or completed_pages < 1 or completed_pages > total_pages:
+                        raise PdfJobError(
+                            f"Extractor reported invalid page progress {completed_pages}/{total_pages}."
+                        )
+                    logger.info(
+                        "PDF extraction progress: job_id=%s pages_completed=%d/%d",
+                        job_id,
+                        completed_pages,
+                        total_pages,
+                    )
+                    if completed_pages % 5 != 0 and completed_pages != total_pages:
+                        return
+
+                    progress_percent = 15 + int((completed_pages / total_pages) * 28)
+                    processor._ensure_not_cancelled(job_id)
+                    processor._job_repo.update_job(
+                        job_id,
+                        status=JobStatus.EXTRACTING,
+                        progress_percent=progress_percent,
+                        page_count=total_pages,
+                        stage_message=(
+                            f"Extracting PDF text and OCR: page {completed_pages} of {total_pages}..."
+                        ),
+                    )
+                    last_reported_page = completed_pages
+                    logger.info(
+                        "PDF extraction status updated: job_id=%s progress=%d pages_completed=%d/%d",
+                        job_id,
+                        progress_percent,
+                        completed_pages,
+                        total_pages,
+                    )
+
+                extracted = processor._extractor.extract(
+                    local_pdf,
+                    work_dir,
+                    progress_callback=report_extraction_progress,
+                )
+                if last_reported_page != extracted.page_count:
+                    raise PdfJobError(
+                        "Extractor completed without reporting progress for every PDF page."
+                    )
                 logger.info(
                     "PDF Stage 4 extraction complete: job_id=%s pages=%d scanned=%s raw_markdown_chars=%d images=%d pdf_toc_entries=%d",
                     job_id,
@@ -341,9 +387,62 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                             is_final_chunk=is_final_chunk,
                         )
                     except (GeminiMalformedResponseError, ChunkValidationError) as retry_exc:
-                        raise ChapterAssemblyError(
-                            f"Chunk {idx + 1}/{total_chunks} failed validation after retry: {retry_exc}"
-                        ) from retry_exc
+                        boundary_error = (
+                            first_exc
+                            if isinstance(first_exc, UnmatchedTocTitleError)
+                            else retry_exc
+                            if isinstance(retry_exc, UnmatchedTocTitleError)
+                            else None
+                        )
+                        if boundary_error is None:
+                            raise ChapterAssemblyError(
+                                f"Chunk {idx + 1}/{total_chunks} failed validation after retry: {retry_exc}"
+                            ) from retry_exc
+
+                        targeted_retry_reason = (
+                            f"{boundary_error}\n"
+                            "This retry is specifically for an ungrounded chapter boundary. Re-check the raw chunk, "
+                            "the allowed TOC titles, and the open chapter. Start a new chapter only when its "
+                            "listed title is present as a standalone heading in this raw chunk and is followed by "
+                            "that chapter's body text. Do not infer a boundary from page hints or chapter order. "
+                            "If the listed title is not present, keep the chunk text with the currently open "
+                            "chapter (or use null for front matter when no chapter is open); do not invent a title, "
+                            "chapter index, or replacement text. Preserve all source text and image tags."
+                        )
+                        logger.warning(
+                            "PDF chunk %d/%d still has an ungrounded TOC boundary; making one targeted Gemini recovery attempt for chapter %d.",
+                            idx + 1,
+                            total_chunks,
+                            boundary_error.chapter_index,
+                        )
+                        try:
+                            targeted_structured = processor._formatter.process_structured_chunk(
+                                chunk_md=chunk_md,
+                                open_index=prev_open_index,
+                                window_entries=window_entries,
+                                chunk_index=idx,
+                                total_chunks=total_chunks,
+                                retry_reason=targeted_retry_reason,
+                                temperature=VALIDATION_RETRY_TEMPERATURE,
+                            )
+                            newly_closed = accumulator.apply_chunk_result(
+                                targeted_structured,
+                                chunk_md=chunk_md,
+                                is_scanned=extracted.is_scanned,
+                                is_final_chunk=is_final_chunk,
+                            )
+                            logger.info(
+                                "PDF chunk targeted boundary recovery accepted: chunk=%d/%d recovered_chapter=%d next_open_index=%s pending_chars=%d",
+                                idx + 1,
+                                total_chunks,
+                                boundary_error.chapter_index,
+                                accumulator.open_index,
+                                accumulator.pending_chars,
+                            )
+                        except (GeminiMalformedResponseError, ChunkValidationError) as recovery_exc:
+                            raise ChapterAssemblyError(
+                                f"Chunk {idx + 1}/{total_chunks} failed validation after targeted boundary recovery: {recovery_exc}"
+                            ) from recovery_exc
 
                 logger.info(
                     "PDF chunk assembled: job_id=%s chunk=%d/%d prev_open_index=%s newly_closed_count=%d next_open_index=%s pending_chars=%d",

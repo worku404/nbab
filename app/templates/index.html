@@ -7,8 +7,8 @@
     <title id="page-title">{{ active_section.label }}{% if active_section.title %} - {{ active_section.title }}{% else %} - በቅርብ ቀን (Coming soon){% endif %} | {{ book.title_am }}</title>
     <meta name="description"
         content="{{ book.title_en }} ({{ book.title_am }}) reader interface in Amharic and English.">
-    <meta name="theme-color" content="#F1F2F4" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#13151C" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#F4F6F4" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#101A20" media="(prefers-color-scheme: dark)">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/favicon.svg') }}">
     <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32x32.png') }}">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
@@ -27,18 +27,18 @@
         })();
     </script>
 
-    <!-- Fonts: Cinzel (inscription titles), Abyssinica SIL (Ge'ez display),
-         Literata + Noto Serif Ethiopic (reading), Instrument Sans + Noto Sans Ethiopic (interface) -->
+    <!-- Literata + Noto Serif Ethiopic (reading), Instrument Sans + Noto Sans Ethiopic (interface) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
-        href="https://fonts.googleapis.com/css2?family=Abyssinica+SIL&family=Cinzel:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Noto+Sans+Ethiopic:wght@400;500;600&family=Noto+Serif+Ethiopic:wght@400;500;600&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Noto+Sans+Ethiopic:wght@400;500;600&family=Noto+Serif+Ethiopic:wght@400;500;600&display=swap"
         rel="stylesheet">
 
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.0.10') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reading-room.css', v='1.0.0') }}">
 </head>
 
-<body>
+<body class="reader-page">
     <a class="skip-link" href="#reader-viewport">Skip to reading</a>
 
     <!-- App Shell Container -->

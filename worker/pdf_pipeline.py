@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 import importlib.util
 import io
@@ -11,7 +12,7 @@ import logging
 import math
 from pathlib import Path
 import sys
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from app.services.book_repository import DatabaseBookRepository
 from app.services.pdf_jobs import JobStatus, PdfJobError, PdfJobRepository
@@ -31,6 +32,9 @@ from worker.toc_detector import (
 
 
 logger = logging.getLogger(__name__)
+
+# Bound concurrent page OCR to limit peak memory and Tesseract CPU oversubscription.
+PDF_EXTRACTION_MAX_WORKERS = 3
 
 
 @dataclass(frozen=True)
@@ -60,7 +64,12 @@ class PdfExtractor(ABC):
     """Abstract interface for extracting markdown, cover, and images from a PDF."""
 
     @abstractmethod
-    def extract(self, pdf_path: Path, work_dir: Path) -> ExtractedBook:
+    def extract(
+        self,
+        pdf_path: Path,
+        work_dir: Path,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> ExtractedBook:
         """Extract ordered markdown, cover WebP, and inline images from `pdf_path`."""
 
     @abstractmethod
@@ -179,7 +188,12 @@ class PyMuPdfExtractor(PdfExtractor):
             "debug": False,
         }
 
-    def extract(self, pdf_path: Path, work_dir: Path) -> ExtractedBook:
+    def extract(
+        self,
+        pdf_path: Path,
+        work_dir: Path,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> ExtractedBook:
         try:
             import pymupdf as fitz
         except ImportError:
@@ -212,12 +226,65 @@ class PyMuPdfExtractor(PdfExtractor):
 
         cfg = self._extraction_config(out_dir)
 
+        logger.info("PDF Stage 4 layout scan BEGIN pages=%d", page_count)
         info = mod.scan_document(str(pdf_path))
+        logger.info("PDF Stage 4 layout scan END pages=%d", info["pages"])
         pages = list(range(info["pages"]))
         chunk = max(1, min(25, math.ceil(len(pages) / 4)))
+        page_batches = [pages[i : i + chunk] for i in range(0, len(pages), chunk)]
+        worker_count = min(PDF_EXTRACTION_MAX_WORKERS, len(page_batches))
         ordered = []
-        for i in range(0, len(pages), chunk):
-            ordered.extend(mod.worker((str(pdf_path), pages[i : i + chunk], cfg, info)))
+        completed_pages = 0
+        logger.info(
+            "PDF Stage 4 OCR scheduling: pages=%d batches=%d batch_size<=%d workers=%d worker_cap=%d",
+            len(pages),
+            len(page_batches),
+            chunk,
+            worker_count,
+            PDF_EXTRACTION_MAX_WORKERS,
+        )
+        if worker_count == 1:
+            for page_batch in page_batches:
+                worker_args = (
+                    (str(pdf_path), page_batch, cfg, info, progress_callback)
+                    if progress_callback is not None
+                    else (str(pdf_path), page_batch, cfg, info)
+                )
+                batch_result = mod.worker(worker_args)
+                ordered.extend(batch_result)
+                completed_pages += len(page_batch)
+                logger.info(
+                    "PDF Stage 4 OCR batch completed: pages_completed=%d/%d batch_pages=%d",
+                    completed_pages,
+                    len(pages),
+                    len(page_batch),
+                )
+        else:
+            with ProcessPoolExecutor(max_workers=worker_count) as executor:
+                future_batches = {
+                    executor.submit(
+                        _extract_pdf_page_batch,
+                        str(pdf_path),
+                        page_batch,
+                        cfg,
+                        info,
+                    ): page_batch
+                    for page_batch in page_batches
+                }
+                for future in as_completed(future_batches):
+                    page_batch = future_batches[future]
+                    batch_result = future.result()
+                    ordered.extend(batch_result)
+                    completed_pages += len(page_batch)
+                    if progress_callback is not None:
+                        progress_callback(completed_pages, len(pages))
+                    logger.info(
+                        "PDF Stage 4 OCR batch completed: pages_completed=%d/%d batch_pages=%d workers=%d",
+                        completed_pages,
+                        len(pages),
+                        len(page_batch),
+                        worker_count,
+                    )
         ordered.sort(key=lambda r: r["page"])
 
         raw_markdown = mod.to_markdown(ordered, cfg)
@@ -251,6 +318,17 @@ class PyMuPdfExtractor(PdfExtractor):
             filename_map=filename_map,
             pdf_toc=pdf_toc,
         )
+
+
+def _extract_pdf_page_batch(
+    pdf_path: str,
+    page_batch: list[int],
+    cfg: dict[str, Any],
+    info: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Process one OCR batch through an importable top-level worker target."""
+    extractor_module = PyMuPdfExtractor._load_extractor_module()
+    return extractor_module.worker((pdf_path, page_batch, cfg, info))
 
 
 class PdfJobProcessor:
