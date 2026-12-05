@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -172,6 +173,83 @@ class PdfJobRepository:
         row = cur.fetchone()
         cur.close()
         return self._row_to_dict(row) if row else None
+
+    def add_event(
+        self,
+        job_id: str,
+        event_type: str,
+        stage: str,
+        message: str,
+        details: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        if not job_id or not job_id.strip():
+            raise PdfJobValidationError("job_id is required for a job event.")
+        if not event_type or not stage or not message:
+            raise PdfJobValidationError("event_type, stage, and message are required.")
+        try:
+            encoded_details = json.dumps(details or {}, ensure_ascii=False, separators=(",", ":"))
+            insert_sql = """
+                INSERT INTO pdf_job_events (job_id, event_type, stage, message, details_json)
+                VALUES (?, ?, ?, ?, ?)
+            """
+            if self.db_service.is_postgres():
+                insert_sql += " RETURNING event_id"
+            cur = self.db_service.execute(
+                insert_sql,
+                (job_id.strip(), event_type.strip(), stage.strip(), message.strip(), encoded_details),
+            )
+            if self.db_service.is_postgres():
+                inserted = cur.fetchone()
+                event_id = inserted["event_id"] if inserted else 0
+            else:
+                event_id = cur.lastrowid
+            cur.close()
+            self.db_service.commit()
+        except Exception as exc:
+            self.db_service.rollback()
+            raise PdfJobError(f"Failed recording event for PDF job '{job_id}': {exc}") from exc
+        return {
+            "event_id": int(event_id),
+            "job_id": job_id.strip(),
+            "event_type": event_type.strip(),
+            "stage": stage.strip(),
+            "message": message.strip(),
+            "details": details or {},
+        }
+
+    def list_events(
+        self, job_id: str, after_event_id: int = 0, limit: int = 300
+    ) -> list[dict[str, Any]]:
+        safe_after = max(0, int(after_event_id))
+        safe_limit = min(500, max(1, int(limit)))
+        cur = self.db_service.execute(
+            """
+            SELECT event_id, job_id, event_type, stage, message, details_json, created_at
+            FROM pdf_job_events
+            WHERE job_id = ? AND event_id > ?
+            ORDER BY event_id ASC
+            LIMIT ?
+            """,
+            (job_id.strip(), safe_after, safe_limit),
+        )
+        rows = cur.fetchall()
+        cur.close()
+        events: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                details = json.loads(row["details_json"] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                details = {}
+            events.append({
+                "event_id": int(row["event_id"]),
+                "job_id": row["job_id"],
+                "event_type": row["event_type"],
+                "stage": row["stage"],
+                "message": row["message"],
+                "details": details if isinstance(details, dict) else {},
+                "created_at": str(row["created_at"]),
+            })
+        return events
 
     def get_job_by_storage_key(self, storage_key: str) -> Optional[dict[str, Any]]:
         if not storage_key or not storage_key.strip():

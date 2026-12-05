@@ -375,6 +375,7 @@ class BookService:
                 'language': ch_lang,
                 'exact_language': exact,
                 'reading_seconds': db_ch['reading_seconds'],
+                'review_note': db_ch.get('review_note', ''),
             }
 
         if book['format'] == 'sections_json':

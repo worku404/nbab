@@ -267,6 +267,7 @@ class DatabaseBookRepository:
 
             body_html = str(render_markdown(body_md))
             wc, secs = _compute_word_stats(body_md)
+            review_note = str(ch.get("review_note") or "")
 
             conflict_clause = """
                 ON CONFLICT (book_slug, chapter_id) DO UPDATE SET
@@ -276,17 +277,21 @@ class DatabaseBookRepository:
                     body_html = excluded.body_html,
                     word_count = excluded.word_count,
                     reading_seconds = excluded.reading_seconds,
+                    review_note = CASE
+                        WHEN excluded.review_note <> '' THEN excluded.review_note
+                        ELSE book_chapters.review_note
+                    END,
                     updated_at = CURRENT_TIMESTAMP
             """ if replace_existing else ""
             ins = self.db_service.execute(
                 f"""
                 INSERT INTO book_chapters (
                     book_slug, chapter_id, language, title, body_markdown,
-                    body_html, word_count, reading_seconds
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    body_html, word_count, reading_seconds, review_note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 {conflict_clause}
                 """,
-                (book_slug, cid, lang, title, body_md, body_html, wc, secs),
+                (book_slug, cid, lang, title, body_md, body_html, wc, secs, review_note),
             )
             ins.close()
 
@@ -434,7 +439,7 @@ class DatabaseBookRepository:
         if not book:
             return []
         cur = self.db_service.execute(
-            "SELECT chapter_id, language, title FROM book_chapters WHERE book_slug = ? ORDER BY chapter_id ASC",
+            "SELECT chapter_id, language, title, review_note FROM book_chapters WHERE book_slug = ? ORDER BY chapter_id ASC",
             (book_slug,),
         )
         rows = cur.fetchall()
@@ -453,6 +458,7 @@ class DatabaseBookRepository:
                 "label_en": f"{label_en} {cid}",
                 "title": title if lang == "am" else "",
                 "title_en": title if lang == "en" else "",
+                "needs_review": bool(row["review_note"]),
             })
         return items
 
@@ -474,6 +480,7 @@ class DatabaseBookRepository:
             "body_html": row["body_html"],
             "word_count": int(row["word_count"]),
             "reading_seconds": int(row["reading_seconds"]),
+            "review_note": row["review_note"] or "",
         }
 
     def update_book_metadata(

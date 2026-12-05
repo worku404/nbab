@@ -520,6 +520,65 @@ class DatabaseService:
                 "INSERT INTO schema_migrations (name) VALUES ('v3_uploaded_books_schema')"
             )
 
+        cursor.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = 'v4_chapter_boundary_review'"
+        )
+        if cursor.fetchone() is None:
+            if self.is_postgres():
+                cursor.execute("""
+                    ALTER TABLE book_chapters
+                    ADD COLUMN IF NOT EXISTS review_note TEXT NOT NULL DEFAULT ''
+                """)
+            else:
+                cursor.execute("PRAGMA table_info(book_chapters)")
+                cols = {row[1] for row in cursor.fetchall()}
+                if 'review_note' not in cols:
+                    cursor.execute("""
+                        ALTER TABLE book_chapters
+                        ADD COLUMN review_note TEXT NOT NULL DEFAULT ''
+                    """)
+            cursor.execute(
+                "INSERT INTO schema_migrations (name) VALUES ('v4_chapter_boundary_review')"
+            )
+
+        cursor.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = 'v5_pdf_job_events'"
+        )
+        if cursor.fetchone() is None:
+            if self.is_postgres():
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS pdf_job_events (
+                        event_id BIGSERIAL PRIMARY KEY,
+                        job_id VARCHAR(64) NOT NULL,
+                        event_type VARCHAR(64) NOT NULL,
+                        stage VARCHAR(32) NOT NULL,
+                        message TEXT NOT NULL,
+                        details_json TEXT NOT NULL DEFAULT '{}',
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        FOREIGN KEY (job_id) REFERENCES pdf_jobs(job_id) ON DELETE CASCADE
+                    )
+                """)
+            else:
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS pdf_job_events (
+                        event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        job_id TEXT NOT NULL,
+                        event_type TEXT NOT NULL,
+                        stage TEXT NOT NULL,
+                        message TEXT NOT NULL,
+                        details_json TEXT NOT NULL DEFAULT '{}',
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        FOREIGN KEY (job_id) REFERENCES pdf_jobs(job_id) ON DELETE CASCADE
+                    )
+                """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_pdf_job_events_job_event
+                ON pdf_job_events (job_id, event_id)
+            """)
+            cursor.execute(
+                "INSERT INTO schema_migrations (name) VALUES ('v5_pdf_job_events')"
+            )
+
         conn.commit()
         cursor.close()
 

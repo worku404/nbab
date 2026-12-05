@@ -13,6 +13,11 @@ from worker.pdf_pipeline import PdfJobProcessor, PyMuPdfExtractor
 
 
 def main(argv: list[str] | None = None) -> int:
+    if os.environ.get("PDF_RUNTIME", "").strip().lower() == "local":
+        for stream in (sys.stdout, sys.stderr):
+            reconfigure = getattr(stream, "reconfigure", None)
+            if reconfigure is not None:
+                reconfigure(encoding="utf-8", errors="backslashreplace")
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
