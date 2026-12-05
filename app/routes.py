@@ -845,6 +845,9 @@ def start_pdf_upload_job(job_id):
     if job['status'] != JobStatus.UPLOADING:
         return jsonify({'error': f"Job cannot be started from status '{job['status']}'."}), 409
 
+    upload_data = request.get_json(silent=True) or {}
+    original_filename = str(upload_data.get('filename') or '').replace('\\', '/').rsplit('/', 1)[-1].strip()[:255]
+
     try:
         exists = current_app.storage_service.object_exists(job['pdf_b2_key'])
     except (StorageConfigurationError, StorageOperationError) as exc:
@@ -858,6 +861,19 @@ def start_pdf_upload_job(job_id):
         status=JobStatus.QUEUED,
         stage_message='Queued for background worker',
         progress_percent=5,
+    )
+    current_app.pdf_job_repository.add_event(
+        job_id,
+        'upload_complete',
+        'upload',
+        'PDF uploaded and ready for processing',
+        {'file_size_bytes': job['file_size_bytes'], 'filename': original_filename},
+    )
+    current_app.pdf_job_repository.add_event(
+        job_id,
+        'job_queued',
+        'startup',
+        'Waiting for a processing worker',
     )
 
     try:
@@ -906,8 +922,21 @@ def job_status_page(job_id):
         abort(404)
 
     ready_chapters = 0
+    ready_chapter_list = []
     if job.get('book_slug'):
-        ready_chapters = len(current_app.book_repository.get_chapters_sidebar(job['book_slug']))
+        sidebar = current_app.book_repository.get_chapters_sidebar(job['book_slug'])
+        by_id = {}
+        use_amharic = _get_ui_lang() == 'am'
+        for chapter in sidebar:
+            chapter_id = int(chapter['id'])
+            title = (chapter.get('title') if use_amharic else chapter.get('title_en')) or chapter.get('title') or chapter.get('title_en') or f"Chapter {chapter_id}"
+            by_id[chapter_id] = {
+                'id': chapter_id,
+                'title': title,
+                'needs_review': bool(chapter.get('needs_review')),
+            }
+        ready_chapter_list = list(by_id.values())
+        ready_chapters = len(ready_chapter_list)
 
     return render_template(
         'job_status.html',
@@ -933,15 +962,28 @@ def get_job_status(job_id):
     if not job or (job['owner_username'] != username and not is_admin):
         return jsonify({'error': 'Job not found'}), 404
 
-    ready_chapters = 0
+    ready_chapter_list = []
     if job.get('book_slug'):
-        ready_chapters = len(current_app.book_repository.get_chapters_sidebar(job['book_slug']))
+        sidebar = current_app.book_repository.get_chapters_sidebar(job['book_slug'])
+        by_id = {}
+        use_amharic = _get_ui_lang() == 'am'
+        for chapter in sidebar:
+            chapter_id = int(chapter['id'])
+            title = (chapter.get('title') if use_amharic else chapter.get('title_en')) or chapter.get('title') or chapter.get('title_en') or f"Chapter {chapter_id}"
+            by_id[chapter_id] = {
+                'id': chapter_id,
+                'title': title,
+                'needs_review': bool(chapter.get('needs_review')),
+            }
+        ready_chapter_list = list(by_id.values())
+    ready_chapters = len(ready_chapter_list)
 
     response_payload = {
         'job_id': job['job_id'],
         'owner_username': job['owner_username'],
         'book_slug': job.get('book_slug'),
         'ready_chapters': ready_chapters,
+        'ready_chapter_list': ready_chapter_list,
         'status': job['status'],
         'stage_message': job.get('stage_message'),
         'progress_percent': job.get('progress_percent', 0),
@@ -951,6 +993,17 @@ def get_job_status(job_id):
         'created_at': job.get('created_at'),
         'updated_at': job.get('updated_at'),
     }
+    try:
+        after_event_id = max(0, int(request.args.get('after_event_id', '0')))
+    except (TypeError, ValueError):
+        after_event_id = 0
+    events = current_app.pdf_job_repository.list_events(
+        job_id,
+        after_event_id=after_event_id,
+        limit=500,
+    )
+    response_payload['events'] = events
+    response_payload['events_last_id'] = events[-1]['event_id'] if events else after_event_id
     return jsonify(response_payload), 200
 
 
@@ -974,6 +1027,12 @@ def cancel_job_api(job_id):
         status=JobStatus.FAILED,
         stage_message='Cancelled by user',
         error_message='Cancelled by user',
+    )
+    current_app.pdf_job_repository.add_event(
+        job_id,
+        'job_cancelled',
+        'startup',
+        'Processing cancelled by the user',
     )
     return jsonify({
         'job_id': updated['job_id'],
@@ -1009,12 +1068,21 @@ def retry_job_api(job_id):
     if not exists:
         return jsonify({'error': 'Source PDF is no longer in storage. Please upload again.'}), 400
 
+    previous_events = current_app.pdf_job_repository.list_events(job_id, limit=500)
+    retry_number = 1 + sum(event['event_type'] == 'job_requeued' for event in previous_events)
     current_app.pdf_job_repository.update_job(
         job_id,
         status=JobStatus.QUEUED,
-        stage_message='Re-queued for background worker',
-        progress_percent=5,
+        stage_message='Retry queued; resuming from saved progress when available',
+        progress_percent=job.get('progress_percent', 5),
         error_message='',
+    )
+    current_app.pdf_job_repository.add_event(
+        job_id,
+        'job_requeued',
+        'startup',
+        'Retry queued; the worker will resume from saved progress when available',
+        {'retry_number': retry_number},
     )
 
     try:
@@ -1025,6 +1093,10 @@ def retry_job_api(job_id):
             status=JobStatus.FAILED,
             error_message=str(exc),
         )
+        current_app.pdf_job_repository.add_event(
+            job_id, 'job_failed', 'startup', 'Could not start the background worker',
+            {'failure_kind': type(exc).__name__},
+        )
         return jsonify({'error': str(exc)}), 503
     except DispatcherError as exc:
         current_app.pdf_job_repository.update_job(
@@ -1032,12 +1104,16 @@ def retry_job_api(job_id):
             status=JobStatus.FAILED,
             error_message=str(exc),
         )
+        current_app.pdf_job_repository.add_event(
+            job_id, 'job_failed', 'startup', 'Could not start the background worker',
+            {'failure_kind': type(exc).__name__},
+        )
         return jsonify({'error': str(exc)}), 502
 
     return jsonify({
         'job_id': job_id,
         'status': JobStatus.QUEUED,
-        'stage_message': 'Re-queued for background worker',
+        'stage_message': 'Retry queued; resuming from saved progress when available',
     }), 202
 
 

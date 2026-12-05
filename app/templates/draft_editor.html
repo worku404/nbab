@@ -81,6 +81,7 @@
                            {% if selected_chapter and selected_chapter.id == ch.id %}aria-current="page"{% endif %}>
                             <span class="law-number">{{ ch.id }}</span>
                             <span class="law-name">{{ ch.title or ch.title_en }}</span>
+                            {% if ch.needs_review %}<span class="boundary-review-dot" title="Chapter boundary needs review" aria-label="Chapter boundary needs review">!</span>{% endif %}
                             <span class="law-dot filled" title="Draft chapter"></span>
                         </a>
                     </li>
@@ -259,6 +260,11 @@
                     <article class="law-article" id="chapter-editor" data-chapter-id="{{ selected_chapter.id }}">
                         <header class="law-header">
                             <span class="law-eyebrow" id="chapter-eyebrow-label">{{ selected_chapter.title }}</span>
+                            {% if selected_chapter.review_note %}
+                            <p class="boundary-review-note" role="status">
+                                Chapter boundary needs review: {{ selected_chapter.review_note }}
+                            </p>
+                            {% endif %}
                             <h2 class="law-title inline-editable"
                                 id="edit-chapter-title"
                                 contenteditable="true"

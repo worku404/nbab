@@ -36,6 +36,7 @@
 
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.0.14') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/reading-room.css', v='1.0.0') }}">
+    {% block extra_head %}{% endblock %}
 </head>
 
 <body class="platform-page page-{{ request.endpoint|replace('.', '-') }}" data-logged-in="{{ 'true' if nav_logged_in else 'false' }}">

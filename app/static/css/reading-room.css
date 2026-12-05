@@ -377,6 +377,8 @@ body.reader-page, body.draft-shell-page { height: 100%; overflow: hidden; }
 .draft-editor-wrap .law-article { width: min(100%, 740px); max-width: 740px; margin: 0 auto; padding: 28px 32px; border: 1px solid var(--rule); border-radius: 12px; background: var(--paper-raised); }
 .draft-editor-wrap .law-header { margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
 .draft-editor-wrap .law-eyebrow { color: var(--gilt); font-size: 13px; font-weight: 600; }
+.draft-editor-wrap .boundary-review-dot { display: inline-grid; place-items: center; flex: 0 0 18px; width: 18px; height: 18px; border: 1px solid #b7791f; border-radius: 50%; color: #9a5b00; font-size: 12px; font-weight: 700; }
+.draft-editor-wrap .boundary-review-note { margin: 12px 0 0; padding: 10px 12px; border-left: 3px solid #b7791f; border-radius: 4px; background: color-mix(in srgb, #b7791f 10%, transparent); color: var(--ink-muted); font-size: 14px; line-height: 1.5; }
 .draft-editor-wrap .law-title { margin-top: 8px; font-size: 28px; }
 .inline-editable { border-radius: 4px; outline-offset: 3px; }
 .inline-editable:focus, .inline-editable-body:focus { background: var(--lapis-wash); }
