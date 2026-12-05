@@ -408,7 +408,7 @@ class GeminiFormatter:
             "Rules:\n"
             "1. Return ONLY a JSON array of objects with label, title, and page.\n"
             "2. Inspect all supplied pages. Read only contents rows; stop at ordinary chapter body text even if more pages were supplied.\n"
-            "3. Preserve the original language and script. Correct OCR noise in label/title only when the intended printed text is clear from this contents page; never invent missing titles.\n"
+            "3. Preserve the original language and script. Correct distorted OCR in a chapter title when the intended printed wording is recoverable from the TOC context, using its nearby printed page number as a clue when available; never copy garbled OCR as a title or invent unsupported wording. Return every recoverable top-level chapter title, and never return an empty title. If fewer than two usable chapter titles can be recovered, return an empty JSON array.\n"
             "4. Return the main chapter or group headings, not every topic listed beneath them. Numbered or indented items grouped under a parent heading are subsections, not separate chapters, unless the contents page clearly presents them as top-level chapters.\n"
             "5. Use hierarchy clues together: explicit chapter labels (such as 'Chapter' or 'ምዕራፍ') are strong evidence, but are not required. Also consider grouping, indentation, numbering patterns, spacing, and page sequence. OCR may distort or omit a label, so do not rely on an exact keyword alone.\n"
             "6. When the hierarchy is ambiguous, prefer clearly supported parent chapter headings and omit doubtful subordinate topics rather than inflating the chapter count. Do not invent parent headings or titles.\n"

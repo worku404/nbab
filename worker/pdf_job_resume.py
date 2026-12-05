@@ -180,6 +180,11 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 # Do not launch the full-document OCR stage if cancellation
                 # arrived while the bounded TOC scan or Gemini request ran.
                 processor._ensure_not_cancelled(job_id)
+                if not toc_result.entries or any(not entry.title.strip() for entry in toc_result.entries):
+                    raise PdfExtractionError(
+                        "No usable table of contents with non-empty chapter titles was detected; "
+                        "full-document extraction was stopped."
+                    )
                 _emit_event(
                     processor,
                     job_id,

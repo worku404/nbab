@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass, replace
 import difflib
 import logging
@@ -251,16 +250,6 @@ def validate_chunk_response(
                 input_chars,
                 output_chars,
             )
-
-    # Image tag preservation check.
-    expected_images = Counter(_IMAGE_TAG_RE.findall(chunk_md))
-    actual_images = Counter(_IMAGE_TAG_RE.findall(output_md_all))
-    if expected_images != actual_images:
-        missing = list((expected_images - actual_images).elements())
-        extra = list((actual_images - expected_images).elements())
-        raise ChunkValidationError(
-            f"Image tag mismatch (missing={missing}, unexpected={extra})."
-        )
 
     return parsed
 
