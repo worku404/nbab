@@ -171,31 +171,8 @@
             nodes['job-process-progress-fill'].style.width = progress + '%';
             nodes['job-process-progress-track'].setAttribute('aria-valuenow', String(Math.round(progress)));
         }
-        function setSubprogress(summary, items = [], percent = null) {
+        function setSubprogress(summary, percent = null) {
             nodes['job-subprocess-summary'].textContent = summary;
-            const fragment = document.createDocumentFragment();
-            items.forEach((item) => {
-                const li = document.createElement('li');
-                if (typeof item === 'string') {
-                    li.textContent = item;
-                } else {
-                    const label = document.createElement('span');
-                    label.textContent = item.title || item.text || '';
-                    li.append(label);
-                    if (item.page_hint != null) {
-                        const page = document.createElement('small');
-                        page.textContent = `p. ${item.page_hint}`;
-                        li.append(page);
-                    } else if (item.start_page != null) {
-                        const page = document.createElement('small');
-                        page.textContent = item.end_page && item.end_page !== item.start_page
-                            ? `pp. ${item.start_page}–${item.end_page}` : `p. ${item.start_page}`;
-                        li.append(page);
-                    }
-                }
-                fragment.append(li);
-            });
-            nodes['job-subprocess-list'].replaceChildren(fragment);
             if (percent == null) {
                 nodes['job-subprogress-track'].classList.add('hidden');
             } else {
@@ -276,7 +253,7 @@
             // the current-step detail while extraction is active. Otherwise
             // each status poll overwrites the active Gemini chunk progress.
             if (lastStage === 'extract') {
-                setSubprogress(`${pagesDone} of ${pageTotal} pages processed`, [], pct);
+                setSubprogress(`${pagesDone} of ${pageTotal} pages processed`, pct);
             }
         }
         function updateChunkCounter() {
@@ -334,6 +311,120 @@
             }
             return parts.join(' · ');
         }
+        const currentStepRows = new Map();
+        function addCurrentStepUpdate(event) {
+            if (!event) return;
+            const list = nodes['job-subprocess-list'];
+            const d = event.details || {};
+            const updateKey = event.event_type === 'page_progress' ? 'page_progress' : null;
+            const existing = updateKey ? currentStepRows.get(updateKey) : null;
+            const label = event.event_type === 'stage_started' || event.event_type === 'stage_completed'
+                ? (event.message || eventTitle(event))
+                : eventTitle(event);
+
+            if (existing && existing.title.isConnected) {
+                const oldTop = list.scrollTop;
+                const isAtLatest = oldTop <= 12;
+                const oldHeight = isAtLatest ? 0 : list.scrollHeight;
+                existing.title.textContent = label;
+                existing.meta.textContent = eventMeta(event);
+                if (existing.detail) existing.detail.textContent = `${d.pages_completed || 0} of ${d.total_pages || pageTotal} pages processed.`;
+                list.scrollTop = isAtLatest ? 0 : oldTop + (list.scrollHeight - oldHeight);
+                return;
+            }
+
+            const oldTop = list.scrollTop;
+            const isAtLatest = oldTop <= 12;
+            const oldHeight = isAtLatest ? 0 : list.scrollHeight;
+            const item = document.createElement('li');
+            item.dataset.kind = eventKind(event);
+            item.dataset.eventType = event.event_type;
+            const title = document.createElement('strong');
+            title.className = 'job-subprocess-item-title';
+            title.textContent = label;
+            const meta = document.createElement('small');
+            meta.className = 'job-subprocess-item-meta';
+            meta.textContent = eventMeta(event);
+            item.append(title, meta);
+
+            let detail = '';
+            if (event.event_type === 'stage_started' && event.stage === 'toc') {
+                detail = `Checking the first ${d.pages_to_check || 10} PDF pages for the contents list.`;
+            } else if (event.event_type === 'stage_started' && event.stage === 'extract') {
+                detail = d.chapter_count ? `The contents list has ${d.chapter_count} chapters. Extracting the full document now.` : 'Extracting the full document now.';
+            } else if (event.event_type === 'stage_started' && event.stage === 'structure') {
+                detail = d.chunk_count ? `Organizing ${d.chapter_count || 'the listed'} chapters across ${d.chunk_count} text sections.` : '';
+            } else if (event.event_type === 'stage_completed' && event.stage === 'toc') {
+                const source = d.source ? `Detected by ${d.source}.` : '';
+                detail = `${d.chapter_count || (d.entries || []).length} chapters found. ${source}`.trim();
+            } else if (event.event_type === 'stage_completed' && event.stage === 'extract') {
+                detail = `${d.pages_completed || d.total_pages || pageTotal} pages extracted${d.is_scanned ? ' · scanned pages included' : ''}${d.image_count ? ` · ${d.image_count} images retained` : ''}.`;
+            } else if (event.event_type === 'chunking_complete') {
+                detail = `${d.chunk_count || chunkTotal} text sections prepared for Gemini.`;
+            } else if (event.event_type === 'chunk_started') {
+                const pages = d.start_page ? (d.end_page && d.end_page !== d.start_page ? ` · PDF pages ${d.start_page}–${d.end_page}` : ` · PDF page ${d.start_page}`) : '';
+                detail = `Gemini is processing section ${d.chunk_index} of ${d.chunk_count}${pages}. ${readyChapters} chapters are ready for review.`;
+            } else if (event.event_type === 'chunk_completed') {
+                const chapters = Array.isArray(d.closed_chapters) ? d.closed_chapters : [];
+                detail = `Section saved. ${d.ready_chapters ?? readyChapters} chapters are ready for review.`;
+                if (chapters.length) {
+                    const chapterList = document.createElement('ul');
+                    chapterList.className = 'job-subprocess-chapters';
+                    chapters.forEach((chapter) => {
+                        const row = document.createElement('li');
+                        const range = chapter.start_page ? (chapter.end_page && chapter.end_page !== chapter.start_page ? ` · pp. ${chapter.start_page}–${chapter.end_page}` : ` · p. ${chapter.start_page}`) : '';
+                        row.textContent = `${chapter.title || 'Chapter'}${range}`;
+                        chapterList.append(row);
+                    });
+                    item.append(chapterList);
+                }
+            } else if (event.event_type === 'page_progress') {
+                detail = `${d.pages_completed || 0} of ${d.total_pages || pageTotal} pages processed.`;
+            } else if (event.event_type === 'chunk_retry_started' || event.event_type === 'chunk_attempt_failed' || event.event_type === 'chunk_retry_passed') {
+                detail = `Section ${d.chunk_index || currentChunk} of ${d.chunk_count || chunkTotal} · ${tr('retryOf', { attempt: d.attempt || currentAttempt || 1, max: d.max_attempts || maxAttempt || 3 })}.`;
+            } else if (event.event_type === 'gemini_api_retry') {
+                detail = `Gemini request ${d.api_attempt || 1} of up to ${d.max_api_attempts || d.api_attempt || 1}. The worker will retry automatically.`;
+            } else if (event.event_type === 'gemini_api_failed') {
+                detail = 'Gemini could not complete this request after its API retries.';
+            } else if (event.event_type === 'metadata_started') {
+                detail = 'Preparing the book title, language, and display details.';
+            } else if (event.event_type === 'metadata_completed') {
+                detail = 'Title, language, and display details are ready.';
+            } else if (event.event_type === 'draft_created') {
+                detail = 'A reusable draft is ready to receive completed chapters.';
+            } else if (event.event_type === 'stage_completed' && event.stage === 'prepare') {
+                detail = `${chunkTotal || d.chunk_count || 'Text'} sections are prepared for chapter structuring.`;
+            } else if (event.event_type === 'stage_started' && event.stage === 'finalize') {
+                detail = 'Checking the assembled chapters and preparing the draft for review.';
+            } else if (event.event_type === 'toc_chapters_need_review') {
+                detail = `${d.missing_count || 0} contents-list entries need a placement check in the draft.`;
+            } else if (event.event_type === 'chunk_fallback_retained' || event.event_type === 'boundary_deferred' || event.event_type === 'job_failed' || event.event_type === 'job_cancelled') {
+                detail = event.message || '';
+            }
+            if (detail) {
+                const paragraph = document.createElement('p');
+                paragraph.textContent = detail;
+                item.append(paragraph);
+                item._detailParagraph = paragraph;
+            }
+
+            if (event.event_type === 'stage_completed' && event.stage === 'toc' && Array.isArray(d.entries)) {
+                const toc = document.createElement('ol');
+                toc.className = 'job-subprocess-toc';
+                d.entries.forEach((entry) => {
+                    const row = document.createElement('li');
+                    const page = entry.page_hint == null ? '' : ` · p. ${entry.page_hint}`;
+                    row.textContent = `${entry.title || `Chapter ${entry.index || ''}`}${page}`;
+                    toc.append(row);
+                });
+                item.append(toc);
+            }
+
+            list.prepend(item);
+            if (updateKey) currentStepRows.set(updateKey, { title, meta, detail: item._detailParagraph });
+            while (list.children.length > 100) list.lastElementChild.remove();
+            list.scrollTop = isAtLatest ? 0 : oldTop + (list.scrollHeight - oldHeight);
+        }
         function addEvent(event) {
             if (!event || eventIds.has(event.event_id)) return;
             eventIds.add(event.event_id);
@@ -378,11 +469,15 @@
         }
         function handleEvent(event) {
             const d = event.details || {};
+            addCurrentStepUpdate(event);
             if (event.event_type === 'upload_complete' && d.filename && fileNameNode) {
                 fileNameNode.textContent = d.filename;
                 fileNameNode.title = d.filename;
             }
-            if (event.event_type === 'stage_started') setStage(event.stage, event.message);
+            if (event.event_type === 'stage_started') {
+                setStage(event.stage, event.message);
+                if (event.message) setSubprogress(event.message);
+            }
             if (event.event_type === 'stage_completed') {
                 if (event.stage === 'toc' && Array.isArray(d.entries)) renderToc(d.entries);
                 if (event.stage === 'extract' && d.total_pages) { pageTotal = Number(d.total_pages); pagesDone = pageTotal; updatePageCounter(); }
@@ -394,14 +489,14 @@
                 chunkTotal = Number(d.chunk_count || chunkTotal);
                 nodes['job-prepare-counter'].textContent = language() === 'am' ? `${chunkTotal} ክፍሎች ተዘጋጅተዋል` : `${chunkTotal} sections prepared`;
                 nodes['job-prepare-counter'].classList.remove('hidden');
-                setSubprogress(`${chunkTotal} text sections prepared for chapter structuring.`, [], 100);
+                setSubprogress(`${chunkTotal} text sections prepared for chapter structuring.`, 100);
             }
             if (event.event_type === 'chunk_started') {
                 currentChunk = Number(d.chunk_index || currentChunk); chunkTotal = Number(d.chunk_count || chunkTotal); currentAttempt = 1; maxAttempt = 3;
                 setStage('structure'); updateChunkCounter();
                 nodes['job-current-task'].classList.remove('hidden');
                 const activeRange = d.start_page ? (d.end_page && d.end_page !== d.start_page ? ` · pages ${d.start_page}–${d.end_page}` : ` · page ${d.start_page}`) : '';
-                setSubprogress(`Working on section ${currentChunk} of ${chunkTotal}${activeRange}. ${readyChapters} ${readyChapters === 1 ? 'chapter is' : 'chapters are'} ready for review.`, [], chunkTotal ? ((currentChunk - 1) / chunkTotal) * 100 : null);
+                setSubprogress(`Working on section ${currentChunk} of ${chunkTotal}${activeRange}. ${readyChapters} ${readyChapters === 1 ? 'chapter is' : 'chapters are'} ready for review.`, chunkTotal ? ((currentChunk - 1) / chunkTotal) * 100 : null);
                 const range = d.start_page ? (d.end_page && d.end_page !== d.start_page ? `${d.start_page}–${d.end_page}` : String(d.start_page)) : '';
                 nodes['job-current-task'].textContent = language() === 'am' ? `ክፍል ${currentChunk}/${chunkTotal}${range ? ` · ገጽ ${range}` : ''}` : `Working on section ${currentChunk} of ${chunkTotal}${range ? ` · pages ${range}` : ''}`;
             }
@@ -420,7 +515,7 @@
                 const pageRange = d.start_page
                     ? (d.end_page && d.end_page !== d.start_page ? ` · pages ${d.start_page}–${d.end_page}` : ` · page ${d.start_page}`)
                     : '';
-                setSubprogress(`Section ${d.chunk_index} of ${d.chunk_count}${pageRange} saved. ${readyChapters} ${readyChapters === 1 ? 'chapter is' : 'chapters are'} ready for review.`, [], d.chunk_count ? (Number(d.chunk_index) / Number(d.chunk_count)) * 100 : null);
+                setSubprogress(`Section ${d.chunk_index} of ${d.chunk_count}${pageRange} saved. ${readyChapters} ${readyChapters === 1 ? 'chapter is' : 'chapters are'} ready for review.`, d.chunk_count ? (Number(d.chunk_index) / Number(d.chunk_count)) * 100 : null);
                 nodes['job-current-task'].classList.add('hidden');
             }
             if (event.event_type === 'gemini_api_retry' || event.event_type === 'gemini_api_failed') {
@@ -440,7 +535,7 @@
                 title: String(entry.title || '').trim(),
                 page_hint: entry.page_hint
             })).filter((entry) => entry.title);
-            setSubprogress(`${cleanEntries.length} chapters detected in the contents list`, cleanEntries);
+            setSubprogress(`${cleanEntries.length} chapters detected in the contents list. The detected titles and page hints are listed below.`);
         }
         function applyJob(job) {
             setStatus(job.status);
@@ -502,7 +597,6 @@
                     chunkFailure
                         ? `Section ${chunkFailure[1]} of ${chunkFailure[2]} failed after retry. No further sections are being processed.`
                         : (job.error_message || 'Processing stopped.'),
-                    [],
                     null
                 );
                 nodes['job-action-message'].textContent = language() === 'am' ? 'ስራውን እንደገና ማስኬድ ወይም ሌላ PDF መስቀል ይችላሉ።' : 'You can retry this job or upload a different PDF.';

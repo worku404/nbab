@@ -15,14 +15,15 @@ ALLOWED_ATTRIBUTES = {
     **bleach.sanitizer.ALLOWED_ATTRIBUTES,
     "img": ["src", "alt", "title", "class", "loading", "width", "height"],
     "a": ["href", "title", "target", "rel"],
-    "th": ["scope", "colspan", "rowspan"],
-    "td": ["colspan", "rowspan"],
+    "th": ["scope", "colspan", "rowspan", "align"],
+    "td": ["colspan", "rowspan", "align"],
+    "ol": ["start", "type"],
+    "li": ["class", "value"],
     "col": ["span"],
     "code": ["class"],
     "span": ["class"],
     "blockquote": ["class"],
     "p": ["class"],
-    "li": ["class"],
     "details": ["class", "open"],
     "summary": ["class"],
     "div": ["class", "id"],
@@ -111,6 +112,16 @@ def convert_task_lists(html: str) -> str:
     )
 
 
+def preserve_table_alignment(html: str) -> str:
+    """Keep only safe, supported table alignment values through sanitization."""
+    return re.sub(
+        r'(<(?:th|td)\b[^>]*?)\sstyle=["\']text-align:\s*(left|center|right);?["\']',
+        r'\1 align="\2"',
+        html,
+        flags=re.IGNORECASE,
+    )
+
+
 def render_markdown(value: str) -> Markup:
     """Converts markdown source (with callouts and details blocks) to sanitized HTML."""
     if value is None:
@@ -124,5 +135,6 @@ def render_markdown(value: str) -> Markup:
     )
     html = convert_callouts(html)
     html = convert_task_lists(html)
+    html = preserve_table_alignment(html)
     cleaned = bleach.clean(html, tags=ALLOWED_TAGS, attributes=ALLOWED_ATTRIBUTES)
     return Markup(cleaned)

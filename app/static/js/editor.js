@@ -39,6 +39,7 @@
         const inner = Array.from(node.childNodes).map(serializeInline).join('');
         if (tag === 'strong' || tag === 'b') return inner ? `**${inner}**` : '';
         if (tag === 'em' || tag === 'i') return inner ? `*${inner}*` : '';
+        if (tag === 'del' || tag === 's' || tag === 'strike') return inner ? `~~${inner}~~` : '';
         if (tag === 'code') return inner ? `\`${inner}\`` : '';
         if (tag === 'a') {
             const href = node.getAttribute('href') || '';
@@ -47,47 +48,111 @@
         return inner;
     }
 
-    function domToMarkdown(root) {
-        const blocks = [];
-        Array.from(root.childNodes).forEach((node) => {
-            if (node.nodeType === Node.TEXT_NODE) {
-                const txt = (node.nodeValue || '').trim();
-                if (txt) blocks.push(txt);
-                return;
-            }
-            if (node.nodeType !== Node.ELEMENT_NODE) return;
-            const tag = node.tagName.toLowerCase();
-            if (tag === 'h1' || tag === 'h2') {
-                const t = serializeInline(node).trim();
-                if (t) blocks.push(`## ${t}`);
-            } else if (tag === 'h3') {
-                const t = serializeInline(node).trim();
-                if (t) blocks.push(`### ${t}`);
-            } else if (tag === 'h4') {
-                const t = serializeInline(node).trim();
-                if (t) blocks.push(`#### ${t}`);
-            } else if (tag === 'blockquote') {
-                const lines = serializeInline(node).trim().split('\n').map((l) => `> ${l}`);
-                if (lines.length) blocks.push(lines.join('\n'));
-            } else if (tag === 'pre') {
-                const code = (node.textContent || '').trim();
-                if (code) blocks.push('```\n' + code + '\n```');
-            } else if (tag === 'ul') {
-                const items = Array.from(node.querySelectorAll(':scope > li'))
-                    .map((li) => `- ${serializeInline(li).trim()}`)
-                    .filter((s) => s !== '-');
-                if (items.length) blocks.push(items.join('\n'));
-            } else if (tag === 'ol') {
-                const items = Array.from(node.querySelectorAll(':scope > li'))
-                    .map((li, i) => `${i + 1}. ${serializeInline(li).trim()}`)
-                    .filter(Boolean);
-                if (items.length) blocks.push(items.join('\n'));
-            } else {
-                const t = serializeInline(node).trim();
-                if (t) blocks.push(t);
-            }
+    function serializeList(list, depth) {
+        const isOrdered = list.tagName.toLowerCase() === 'ol';
+        const start = Math.max(1, Number.parseInt(list.getAttribute('start') || '1', 10) || 1);
+        const indent = '    '.repeat(depth || 0);
+        const items = Array.from(list.children).filter((child) => child.tagName.toLowerCase() === 'li');
+        return items.map((li, index) => {
+            const nestedLists = Array.from(li.children).filter((child) => ['ul', 'ol'].includes(child.tagName.toLowerCase()));
+            const contentNodes = Array.from(li.childNodes).filter((child) => (
+                child.nodeType !== Node.ELEMENT_NODE || !['ul', 'ol'].includes(child.tagName.toLowerCase())
+            ));
+            const content = contentNodes.map(serializeInline).join('').trim();
+            const itemValue = Number.parseInt(li.getAttribute('value') || '', 10);
+            const marker = isOrdered ? `${Number.isFinite(itemValue) ? itemValue : start + index}.` : '-';
+            const lines = [`${indent}${marker}${content ? ` ${content}` : ''}`];
+            nestedLists.forEach((nested) => lines.push(serializeList(nested, (depth || 0) + 1)));
+            return lines.join('\n');
+        }).filter(Boolean).join('\n');
+    }
+
+    function escapeTableCell(value) {
+        return value.replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>').trim();
+    }
+
+    function serializeTable(table) {
+        const rows = Array.from(table.querySelectorAll('tr')).map((row) =>
+            Array.from(row.children)
+                .filter((cell) => ['th', 'td'].includes(cell.tagName.toLowerCase()))
+                .map((cell) => ({
+                    value: escapeTableCell(serializeInline(cell)),
+                    align: (cell.getAttribute('align') || '').toLowerCase(),
+                }))
+        ).filter((row) => row.length);
+        if (!rows.length) return '';
+
+        const columnCount = Math.max(...rows.map((row) => row.length));
+        const formatRow = (row) => `| ${Array.from({ length: columnCount }, (_, i) => row[i]?.value || '').join(' | ')} |`;
+        const headers = rows[0];
+        const separator = Array.from({ length: columnCount }, (_, i) => {
+            const align = headers[i]?.align;
+            if (align === 'center') return ':---:';
+            if (align === 'right') return '---:';
+            if (align === 'left') return ':---';
+            return '---';
         });
-        return blocks.join('\n\n').trim();
+        return [formatRow(headers), `| ${separator.join(' | ')} |`, ...rows.slice(1).map(formatRow)].join('\n');
+    }
+
+    function serializeCodeBlock(pre) {
+        const codeNode = pre.querySelector('code') || pre;
+        const languageClass = Array.from(codeNode.classList || []).find((name) => name.startsWith('language-'));
+        const language = languageClass ? languageClass.slice('language-'.length).replace(/[^a-zA-Z0-9_+-]/g, '') : '';
+        const code = (codeNode.textContent || '').replace(/\s+$/, '');
+        if (!code) return '';
+        const longestFence = Math.max(2, ...Array.from(code.matchAll(/`+/g), (match) => match[0].length));
+        const fence = '`'.repeat(longestFence + 1);
+        return `${fence}${language}\n${code}\n${fence}`;
+    }
+
+    function serializeBlocks(nodes) {
+        return Array.from(nodes).map(serializeBlock).filter(Boolean).join('\n\n');
+    }
+
+    function quoteMarkdown(value) {
+        return value.split('\n').map((line) => `> ${line}`).join('\n');
+    }
+
+    function serializeBlock(node) {
+        if (node.nodeType === Node.TEXT_NODE) return (node.nodeValue || '').trim();
+        if (node.nodeType !== Node.ELEMENT_NODE) return '';
+        const tag = node.tagName.toLowerCase();
+        if (/^h[1-6]$/.test(tag)) {
+            const level = Number(tag.slice(1));
+            const title = serializeInline(node).trim();
+            return title ? `${'#'.repeat(level)} ${title}` : '';
+        }
+        if (tag === 'p') return serializeInline(node).trim();
+        if (tag === 'blockquote') {
+            const calloutClass = Array.from(node.classList).find((name) => /^callout-(note|tip|important|warning|caution)$/.test(name));
+            const titleNode = node.querySelector(':scope > .callout-title');
+            const bodyNodes = Array.from(node.childNodes).filter((child) => child !== titleNode);
+            const body = serializeBlocks(bodyNodes);
+            if (calloutClass) {
+                const type = calloutClass.slice('callout-'.length).toUpperCase();
+                return [`> [!${type}]`, body ? quoteMarkdown(body) : ''].filter(Boolean).join('\n');
+            }
+            return quoteMarkdown(serializeBlocks(node.childNodes));
+        }
+        if (tag === 'pre') return serializeCodeBlock(node);
+        if (tag === 'ul' || tag === 'ol') return serializeList(node, 0);
+        if (tag === 'table') return serializeTable(node);
+        if (tag === 'details') {
+            const summary = node.querySelector(':scope > summary');
+            if (!summary) return serializeBlocks(node.childNodes);
+            const content = Array.from(node.childNodes).filter((child) => child !== summary);
+            const body = serializeBlocks(content);
+            const open = node.hasAttribute('open') ? ' open' : '';
+            return `<details${open}>\n<summary>${serializeInline(summary).trim()}</summary>${body ? `\n\n${body}` : ''}\n</details>`;
+        }
+        if (tag === 'hr') return '---';
+        if (tag === 'div' || tag === 'section') return serializeBlocks(node.childNodes);
+        return serializeInline(node).trim();
+    }
+
+    function domToMarkdown(root) {
+        return serializeBlocks(root.childNodes).trim();
     }
 
     function initInlineDraftEditor() {

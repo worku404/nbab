@@ -3,7 +3,7 @@
 {% block title %}Book preparation · Nebab{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/job-status.css', v='1.0.4') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/job-status.css', v='1.0.7') }}">
 {% endblock %}
 
 {% block content %}
@@ -118,7 +118,8 @@
                 <h2 id="job-current-title" aria-live="polite">Preparing your PDF</h2>
                 <p class="job-subprocess-summary" id="job-subprocess-summary">Waiting for the processing worker.</p>
                 <div class="job-subprogress-track hidden" id="job-subprogress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="job-subprogress-fill"></span></div>
-                <ol class="job-subprocess-list" id="job-subprocess-list" aria-live="polite"></ol>
+                <p class="job-subprocess-history-hint" data-am="አዲሱ ውጤት ከላይ ይታያል፤ ቀደም ያሉትን ለማየት ወደ ታች ይሸብልሉ።" data-en="Latest updates appear at the top. Scroll down to review earlier results.">Latest updates appear at the top. Scroll down to review earlier results.</p>
+                <ol class="job-subprocess-list" id="job-subprocess-list" aria-label="Processing updates, newest first" aria-live="polite"></ol>
                 <p class="hidden" id="job-current-description"></p>
             </aside>
         </div>
@@ -144,5 +145,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/job-status.js', v='1.0.5') }}" defer></script>
+<script src="{{ url_for('static', filename='js/job-status.js', v='1.0.7') }}" defer></script>
 {% endblock %}

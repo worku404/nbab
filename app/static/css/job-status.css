@@ -8,7 +8,11 @@
     font-family: var(--font-ui);
 }
 [data-theme="dark"] .job-page { --job-success: #80c49a; }
-.job-page * { box-sizing: border-box; }
+.job-page * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
+.job-page *::-webkit-scrollbar { width: 5px; height: 5px; }
+.job-page *::-webkit-scrollbar-track { background: transparent; }
+.job-page *::-webkit-scrollbar-thumb { border: 1px solid transparent; border-radius: 99px; background: var(--rule-strong); background-clip: padding-box; }
+.job-page *::-webkit-scrollbar-thumb:hover { background: var(--ink-faint); background-clip: padding-box; }
 .job-shell { display: grid; gap: 28px; }
 .job-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
 .job-kicker, .job-overline { margin: 0; color: var(--gilt); font-size: .72rem; font-weight: 700; letter-spacing: .12em; line-height: 1.4; }
@@ -242,16 +246,29 @@
 .job-subprocess-panel { padding: clamp(20px, 3vw, 28px); border: 1px solid var(--rule); border-radius: var(--radius-l); background: var(--paper-raised); }
 .job-subprocess-panel h2 { margin: 6px 0 8px; font: 500 1.35rem/1.25 var(--font-display); }
 .job-subprocess-summary { margin: 0; color: var(--ink-soft); font-size: .86rem; line-height: 1.55; overflow-wrap: anywhere; }
+.job-subprocess-history-hint { margin: 13px 0 0; color: var(--ink-faint); font-size: .68rem; line-height: 1.4; }
 .job-subprogress-track { height: 6px; margin: 18px 0 12px; overflow: hidden; border-radius: var(--radius-pill); background: var(--paper-sunk); }
 .job-subprogress-track span { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--lapis); transition: width 300ms ease; }
-.job-subprocess-list { display: grid; gap: 5px; max-height: 360px; overflow-y: auto; margin: 15px 0 0; padding: 0; list-style: none; }
+.job-subprocess-list { display: grid; gap: 0; max-height: min(420px, 52vh); overflow-y: auto; overscroll-behavior: contain; margin: 15px -7px 0 0; padding: 0 7px 0 0; list-style: none; scroll-behavior: auto; }
 .job-subprocess-list:empty { display: none; }
-.job-subprocess-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--rule); color: var(--ink-soft); font-size: .79rem; line-height: 1.45; }
-.job-subprocess-list li:last-child { border-bottom: 0; }
-.job-subprocess-list small { flex: 0 0 auto; color: var(--ink-faint); font-size: .68rem; }
+.job-subprocess-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 10px; padding: 11px 8px; border-bottom: 1px solid var(--rule); border-radius: 5px; color: var(--ink-soft); font-size: .79rem; line-height: 1.45; opacity: .58; transition: opacity 160ms ease, background 160ms ease; }
+.job-subprocess-list > li:first-child { opacity: 1; background: var(--paper-sunk); }
+.job-subprocess-list > li:nth-child(2) { opacity: .82; }
+.job-subprocess-list > li:nth-child(3) { opacity: .7; }
+.job-subprocess-list > li:hover, .job-subprocess-list > li:focus-within { opacity: 1; }
+.job-subprocess-list > li[data-kind="error"] .job-subprocess-item-title { color: var(--danger); }
+.job-subprocess-list > li[data-kind="retry"] .job-subprocess-item-title { color: var(--gilt); }
+.job-subprocess-list > li[data-kind="review"] .job-subprocess-item-title { color: var(--gilt); }
+.job-subprocess-list > li[data-kind="success"] .job-subprocess-item-title { color: var(--job-success); }
+.job-subprocess-item-title { min-width: 0; color: var(--ink); font-size: .78rem; font-weight: 650; }
+.job-subprocess-item-meta { color: var(--ink-faint); font-size: .67rem; white-space: nowrap; }
+.job-subprocess-list > li > p { grid-column: 1 / -1; margin: 0; color: var(--ink-soft); font-size: .75rem; line-height: 1.5; overflow-wrap: anywhere; }
+.job-subprocess-toc, .job-subprocess-chapters { grid-column: 1 / -1; display: grid; gap: 2px; max-height: 190px; overflow-y: auto; margin: 5px 0 0; padding: 0 5px 0 22px; color: var(--ink-soft); font-size: .73rem; line-height: 1.5; }
+.job-subprocess-toc li, .job-subprocess-chapters li { padding: 2px 0; overflow-wrap: anywhere; }
 .job-step-list li[data-state="active"] .job-step-symbol { box-shadow: none; animation: none; }
 @media (max-width: 760px) {
     .job-content-grid { grid-template-columns: 1fr; }
     .job-subprocess-panel { padding: 17px; }
     .job-process-live { margin: -2px 0 16px; }
+    .job-subprocess-list { max-height: min(340px, 45vh); }
 }

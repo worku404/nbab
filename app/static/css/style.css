@@ -1422,7 +1422,15 @@ html[lang="am"] .reader-body .law-judgment {
 .reader-body.markdown-body h1,
 .reader-body.markdown-body h2,
 .reader-body.markdown-body h3,
-.reader-body.markdown-body h4 {
+.reader-body.markdown-body h4,
+.reader-body.markdown-body h5,
+.reader-body.markdown-body h6,
+.law-body h1,
+.law-body h2,
+.law-body h3,
+.law-body h4,
+.law-body h5,
+.law-body h6 {
     margin: 2.25rem 0 0.85rem;
     font-family: var(--font-display);
     font-size: 1.15rem;
@@ -1444,7 +1452,9 @@ html[lang="am"] .reader-body .law-judgment {
 }
 
 .reader-body.markdown-body ul,
-.reader-body.markdown-body ol {
+.reader-body.markdown-body ol,
+.law-body ul,
+.law-body ol {
     margin: 0 0 1.4rem 1.4rem;
 }
 
@@ -1457,6 +1467,30 @@ html[lang="am"] .reader-body .law-judgment {
     padding: 0.4rem 0 0.4rem 1.2rem;
     border-left: 3px solid var(--gilt);
     color: var(--ink);
+}
+
+.law-body blockquote {
+    margin: 1rem 0;
+    padding: 0.4rem 0 0.4rem 1rem;
+    border-left: 3px solid var(--gilt);
+    color: var(--ink-soft);
+}
+
+.law-body blockquote.callout {
+    padding: 0.8rem 1rem;
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--lapis);
+    border-radius: 0 var(--radius-m) var(--radius-m) 0;
+    background: var(--paper-raised);
+}
+
+.law-body .callout-title {
+    margin-bottom: 0.4rem;
+    font-family: var(--font-ui);
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--lapis);
 }
 
 .reader-body.markdown-body blockquote.callout {
@@ -1527,6 +1561,81 @@ html[lang="am"] .reader-body .law-judgment {
     margin-bottom: 0.75rem;
     padding-bottom: 0.6rem;
     border-bottom: 1px solid var(--rule);
+}
+
+.reader-body.markdown-body pre,
+.law-body pre {
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-m);
+    background: var(--paper-raised);
+    font-size: 0.88em;
+    line-height: 1.6;
+    white-space: pre;
+}
+
+.reader-body.markdown-body :not(pre) > code,
+.law-body :not(pre) > code {
+    padding: 0.12em 0.35em;
+    border-radius: 0.3em;
+    background: var(--paper-raised);
+    font-size: 0.9em;
+}
+
+.reader-body.markdown-body table,
+.law-body table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+    margin: 1.4rem 0;
+}
+
+.reader-body.markdown-body th,
+.reader-body.markdown-body td,
+.law-body th,
+.law-body td {
+    min-width: 6rem;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--rule);
+    text-align: start;
+    vertical-align: top;
+}
+
+.reader-body.markdown-body [align="center"],
+.law-body [align="center"] {
+    text-align: center;
+}
+
+.reader-body.markdown-body [align="right"],
+.law-body [align="right"] {
+    text-align: right;
+}
+
+.reader-body.markdown-body [align="left"],
+.law-body [align="left"] {
+    text-align: left;
+}
+
+.reader-body.markdown-body th,
+.law-body th {
+    background: var(--paper-raised);
+    font-weight: 600;
+}
+
+.law-body details {
+    margin: 1rem 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-m);
+    background: var(--paper-raised);
+}
+
+.law-body summary {
+    cursor: pointer;
+    font-weight: 600;
 }
 
 /* ==========================================================================
