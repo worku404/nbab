@@ -169,6 +169,7 @@
         const eyebrowEl = document.getElementById('chapter-eyebrow-label');
         const floatingSaveBtn = document.getElementById('floating-save-btn');
         const saveButtons = Array.from(document.querySelectorAll('.js-save-all'));
+        const sidebarTitleInputs = Array.from(document.querySelectorAll('.draft-sidebar-title-input'));
 
         const metaState = {
             title_en: shell.dataset.titleEn || '',
@@ -217,8 +218,33 @@
         if (chapterTitleEl && eyebrowEl) {
             chapterTitleEl.addEventListener('input', () => {
                 eyebrowEl.textContent = chapterTitleEl.textContent.trim();
+                const currentSidebarTitle = sidebarTitleInputs.find((input) => input.dataset.chapterId === chapterArticle?.dataset.chapterId);
+                if (currentSidebarTitle) currentSidebarTitle.value = chapterTitleEl.textContent.trim();
             });
         }
+
+        sidebarTitleInputs.forEach((input) => {
+            const row = input.closest('.draft-sidebar-item');
+            const link = row?.querySelector('.sidebar-link');
+            const name = link?.querySelector('.law-name');
+            const toggle = row?.querySelector('.draft-sidebar-title-toggle');
+            toggle?.addEventListener('click', () => {
+                const opening = input.hidden;
+                input.hidden = !opening;
+                if (name) name.hidden = opening;
+                toggle.textContent = opening ? 'Done' : 'Edit';
+                if (opening) input.focus();
+                else if (name) name.textContent = input.value.trim();
+            });
+            input.addEventListener('input', () => {
+                markDirty();
+                if (name) name.textContent = input.value;
+                if (chapterArticle?.dataset.chapterId === input.dataset.chapterId && chapterTitleEl) {
+                    chapterTitleEl.textContent = input.value;
+                    if (eyebrowEl) eyebrowEl.textContent = input.value;
+                }
+            });
+        });
 
         const sidebarToggle = document.getElementById('sidebar-toggle');
         const sidebarClose = document.getElementById('sidebar-close');
@@ -251,6 +277,10 @@
                 notify('Both English and Amharic titles are required.', 'error');
                 return;
             }
+            if (sidebarTitleInputs.some((input) => !input.value.trim())) {
+                notify('Chapter headings cannot be empty.', 'error');
+                return;
+            }
 
             saveButtons.forEach((b) => setBusy(b, true, 'Saving...'));
             try {
@@ -281,8 +311,34 @@
                     if (!chResp.ok) throw new Error(chData.error || 'Could not save chapter.');
                 }
 
+                for (const input of sidebarTitleInputs) {
+                    const title = input.value.trim();
+                    const link = input.closest('.draft-sidebar-item')?.querySelector('.sidebar-link');
+                    if (title === (input.dataset.savedTitle || '').trim()) continue;
+                    const response = await fetch(
+                        '/api/books/' + encodeURIComponent(slug) + '/chapters/' + encodeURIComponent(input.dataset.chapterId),
+                        {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ title }),
+                        }
+                    );
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not save a chapter heading.');
+                    if (link?.querySelector('.law-name')) link.querySelector('.law-name').textContent = title;
+                    if (link) {
+                        if (link.dataset.titleLanguage === 'en') link.dataset.titleEn = title;
+                        else link.dataset.titleAm = title;
+                    }
+                    input.dataset.savedTitle = title;
+                }
+
+                sidebarTitleInputs.forEach((input) => {
+                    if (!input.hidden) input.closest('.draft-sidebar-item')?.querySelector('.draft-sidebar-title-toggle')?.click();
+                });
+
                 if (floatingSaveBtn) floatingSaveBtn.classList.add('hidden');
-                notify('Saved metadata and chapter', 'success');
+                notify('Saved book details, chapter content, and headings', 'success');
             } catch (err) {
                 notify(err.message || 'Save failed.', 'error');
             } finally {
@@ -293,6 +349,40 @@
         saveButtons.forEach((btn) => {
             btn.addEventListener('click', saveAll);
         });
+
+        const coverInput = document.getElementById('draft-cover-file');
+        const coverButton = document.getElementById('draft-cover-change');
+        const coverImage = document.getElementById('draft-cover-image');
+        const coverPlaceholder = document.getElementById('draft-cover-placeholder');
+        if (coverButton && coverInput) {
+            coverButton.addEventListener('click', () => coverInput.click());
+            coverInput.addEventListener('change', async () => {
+                const file = coverInput.files?.[0];
+                if (!file) return;
+                const formData = new FormData();
+                formData.append('cover', file);
+                setBusy(coverButton, true, 'Uploading...');
+                try {
+                    const response = await fetch('/api/books/' + encodeURIComponent(slug) + '/cover', {
+                        method: 'POST',
+                        body: formData,
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not update the cover.');
+                    if (coverImage) {
+                        coverImage.src = data.cover_url + (data.cover_url.includes('?') ? '&' : '?') + 'v=' + Date.now();
+                        coverImage.hidden = false;
+                    }
+                    if (coverPlaceholder) coverPlaceholder.hidden = true;
+                    notify('Book cover updated', 'success');
+                } catch (err) {
+                    notify(err.message || 'Cover upload failed.', 'error');
+                } finally {
+                    setBusy(coverButton, false);
+                    coverInput.value = '';
+                }
+            });
+        }
 
         const delChapterBtn = document.getElementById('delete-chapter-btn');
         if (delChapterBtn && chapterArticle) {

@@ -1236,6 +1236,23 @@ def update_book_chapter_api(slug, chapter_id):
     if not isinstance(data, dict):
         return jsonify({'error': 'JSON request body is required.'}), 400
 
+    if 'body_markdown' not in data:
+        try:
+            updated = current_app.book_repository.update_chapter_title(
+                slug,
+                chapter_id,
+                actor_username=username,
+                title=data.get('title', ''),
+                is_admin=is_admin,
+            )
+        except BookNotFoundError as exc:
+            return jsonify({'error': str(exc)}), 404
+        except BookAccessError as exc:
+            return jsonify({'error': str(exc)}), 403
+        except BookRepositoryError as exc:
+            return jsonify({'error': str(exc)}), 400
+        return jsonify({'chapter': updated}), 200
+
     title = str(data.get('title') or '').strip()
     body_markdown = str(data.get('body_markdown') or '')
 
@@ -1256,6 +1273,75 @@ def update_book_chapter_api(slug, chapter_id):
         return jsonify({'error': str(exc)}), 400
 
     return jsonify({'chapter': updated}), 200
+
+
+@bp.route('/api/books/<slug>/cover', methods=['POST'])
+def update_book_cover_api(slug):
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    book = current_app.book_repository.get_book(slug)
+    if not book:
+        return jsonify({'error': f"Book '{slug}' not found."}), 404
+    if not BookAccessPolicy.can_edit(book, username, is_admin=is_admin):
+        return jsonify({'error': 'You do not have permission to edit this book.'}), 403
+    if request.content_length and request.content_length > (5 * 1024 * 1024) + (64 * 1024):
+        return jsonify({'error': 'Cover images must be 5 MB or smaller.'}), 413
+
+    uploaded = request.files.get('cover')
+    if not uploaded or not uploaded.filename:
+        return jsonify({'error': 'Choose a cover image to upload.'}), 400
+    image_bytes = uploaded.stream.read(5 * 1024 * 1024 + 1)
+    if len(image_bytes) > 5 * 1024 * 1024:
+        return jsonify({'error': 'Cover images must be 5 MB or smaller.'}), 413
+
+    image_formats = (
+        (b'\x89PNG\r\n\x1a\n', 'png', 'image/png'),
+        (b'\xff\xd8\xff', 'jpg', 'image/jpeg'),
+    )
+    image_type = next((item for item in image_formats if image_bytes.startswith(item[0])), None)
+    if image_type is None and len(image_bytes) >= 12 and image_bytes[:4] == b'RIFF' and image_bytes[8:12] == b'WEBP':
+        image_type = ('', 'webp', 'image/webp')
+    if image_type is None:
+        return jsonify({'error': 'Use a valid PNG, JPEG, or WebP image.'}), 400
+
+    _, extension, content_type = image_type
+    new_key = f'books/{slug}/cover-{uuid.uuid4().hex}.{extension}'
+    try:
+        current_app.storage_service.upload_bytes(new_key, image_bytes, content_type)
+        updated = current_app.book_repository.update_book_metadata(
+            slug,
+            actor_username=username,
+            is_admin=is_admin,
+            cover_key=new_key,
+        )
+    except (BookNotFoundError, BookAccessError, BookRepositoryError) as exc:
+        try:
+            current_app.storage_service.delete_object(new_key)
+        except (StorageConfigurationError, StorageOperationError):
+            pass
+        if isinstance(exc, BookNotFoundError):
+            return jsonify({'error': str(exc)}), 404
+        if isinstance(exc, BookAccessError):
+            return jsonify({'error': str(exc)}), 403
+        return jsonify({'error': str(exc)}), 400
+    except (StorageConfigurationError, StorageOperationError) as exc:
+        return jsonify({'error': str(exc)}), 503
+
+    old_key = book.get('cover_key')
+    if old_key and old_key != new_key:
+        try:
+            current_app.storage_service.delete_object(old_key)
+        except (StorageConfigurationError, StorageOperationError):
+            current_app.logger.warning('Could not remove replaced cover asset: slug=%s', slug)
+
+    return jsonify({
+        'book': updated,
+        'cover_url': url_for('main.book_cover', slug=slug),
+    }), 200
 
 
 @bp.route('/api/books/<slug>/chapters/<int:chapter_id>', methods=['DELETE'])

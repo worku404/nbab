@@ -31,7 +31,7 @@
         rel="stylesheet">
 
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.0.14') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/reading-room.css', v='1.0.0') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reading-room.css', v='1.0.1') }}">
 </head>
 
 <body class="draft-shell-page" data-logged-in="{{ 'true' if nav_logged_in else 'false' }}">
@@ -73,9 +73,11 @@
             <nav class="sidebar-nav" aria-label="Chapters">
                 <ol class="law-list">
                     {% for ch in chapters_sidebar %}
-                    <li>
+                    <li class="draft-sidebar-item">
                         <a href="{{ url_for('main.draft_editor_page', slug=book.slug, chapter=ch.id) }}"
                            class="sidebar-link {% if selected_chapter and selected_chapter.id == ch.id %}active{% endif %}"
+                           data-chapter-id="{{ ch.id }}"
+                           data-title-language="{{ ch.language }}"
                            data-title-am="{{ ch.title }}"
                            data-title-en="{{ ch.title_en }}"
                            {% if selected_chapter and selected_chapter.id == ch.id %}aria-current="page"{% endif %}>
@@ -84,6 +86,11 @@
                             {% if ch.needs_review %}<span class="boundary-review-dot" title="Chapter boundary needs review" aria-label="Chapter boundary needs review">!</span>{% endif %}
                             <span class="law-dot filled" title="Draft chapter"></span>
                         </a>
+                        <input class="draft-sidebar-title-input" data-chapter-id="{{ ch.id }}"
+                               data-saved-title="{{ ch.title or ch.title_en }}"
+                               aria-label="Edit chapter {{ ch.id }} heading" value="{{ ch.title or ch.title_en }}" hidden>
+                        <button type="button" class="draft-sidebar-title-toggle" data-chapter-id="{{ ch.id }}"
+                                aria-label="Edit chapter {{ ch.id }} heading" title="Edit heading">Edit</button>
                     </li>
                     {% endfor %}
                 </ol>
@@ -181,10 +188,13 @@
                     <section class="book-hero" aria-label="Editable book metadata">
                         <div class="book-hero-cover">
                             {% if cover_url %}
-                            <img src="{{ cover_url }}" alt="{{ book.title_en }}" width="260" height="336">
+                            <img id="draft-cover-image" src="{{ cover_url }}" alt="{{ book.title_en }}" width="260" height="336">
                             {% else %}
-                            <div class="draft-cover-placeholder">No Cover</div>
+                            <div class="draft-cover-placeholder" id="draft-cover-placeholder">No Cover</div>
+                            <img id="draft-cover-image" alt="{{ book.title_en }}" width="260" height="336" hidden>
                             {% endif %}
+                            <input type="file" id="draft-cover-file" accept="image/png,image/jpeg,image/webp" hidden>
+                            <button type="button" class="btn-outline draft-cover-change" id="draft-cover-change">Change cover</button>
                         </div>
 
                         <div class="book-hero-info">
@@ -305,7 +315,7 @@
     <div id="toast-notification" class="toast" role="alert" aria-live="polite"></div>
 
     <script src="{{ url_for('static', filename='js/platform.js', v='2.0.5') }}"></script>
-    <script src="{{ url_for('static', filename='js/editor.js', v='2.0.5') }}"></script>
+    <script src="{{ url_for('static', filename='js/editor.js', v='2.0.6') }}"></script>
 </body>
 
 </html>

@@ -454,6 +454,7 @@ class DatabaseBookRepository:
             title = row["title"]
             items.append({
                 "id": cid,
+                "language": lang,
                 "label": f"{label_am} {cid}",
                 "label_en": f"{label_en} {cid}",
                 "title": title if lang == "am" else "",
@@ -563,6 +564,42 @@ class DatabaseBookRepository:
             self.db_service.rollback()
             raise BookRepositoryError(f"Failed updating chapter {chapter_id}: {exc}") from exc
 
+        updated = self.get_chapter(book_slug, chapter_id)
+        assert updated is not None
+        return updated
+
+    def update_chapter_title(
+        self,
+        book_slug: str,
+        chapter_id: int,
+        actor_username: str,
+        title: str,
+        is_admin: bool = False,
+    ) -> dict[str, Any]:
+        book = self.get_book(book_slug)
+        if not book:
+            raise BookNotFoundError(f"Book '{book_slug}' not found.")
+        if not BookAccessPolicy.can_edit(book, actor_username, is_admin=is_admin):
+            raise BookAccessError("You do not have permission to edit this book.")
+        clean_title = str(title or '').strip()
+        if not clean_title:
+            raise BookRepositoryError("Chapter title cannot be empty.", code="INVALID_CHAPTER")
+        try:
+            cur = self.db_service.execute(
+                "UPDATE book_chapters SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE book_slug = ? AND chapter_id = ?",
+                (clean_title, book_slug, chapter_id),
+            )
+            if cur.rowcount == 0:
+                cur.close()
+                raise BookNotFoundError(f"Chapter {chapter_id} in '{book_slug}' not found.")
+            cur.close()
+            self.db_service.commit()
+        except BookRepositoryError:
+            self.db_service.rollback()
+            raise
+        except Exception as exc:
+            self.db_service.rollback()
+            raise BookRepositoryError(f"Failed updating chapter {chapter_id} title: {exc}") from exc
         updated = self.get_chapter(book_slug, chapter_id)
         assert updated is not None
         return updated

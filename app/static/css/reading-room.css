@@ -325,6 +325,15 @@ body.reader-page, body.draft-shell-page { height: 100%; overflow: hidden; }
 .sidebar-link.active .law-number, .sidebar-link.active .law-name { color: var(--lapis-strong); }
 .law-number { font-family: var(--font-ui); font-size: 13px; font-variant-numeric: tabular-nums; }
 .law-name { color: var(--ink-soft); font-size: 13px; font-weight: 400; }
+.draft-sidebar-item { position: relative; }
+.draft-sidebar-title-toggle { position: absolute; inset-inline-end: 7px; top: 50%; z-index: 2; transform: translateY(-50%); min-height: 28px; padding: 3px 6px; border: 1px solid var(--rule); border-radius: 5px; color: var(--ink-faint); background: var(--paper-raised); font: inherit; font-size: 10px; cursor: pointer; }
+.draft-sidebar-title-toggle:hover { color: var(--lapis-strong); border-color: var(--lapis); }
+.draft-sidebar-title-input { width: calc(100% - 12px); min-height: 34px; margin: 3px 6px; padding: 5px 7px; border: 1px solid var(--lapis); border-radius: 6px; color: var(--ink); background: var(--paper); font: inherit; font-size: 13px; }
+.draft-sidebar-title-input[hidden], .draft-sidebar-title-toggle[hidden] { display: none; }
+.draft-sidebar-item .sidebar-link { padding-inline-end: 48px; }
+.draft-editor-wrap .book-hero-cover { display: grid; justify-items: start; gap: 10px; }
+.draft-editor-wrap .book-hero-cover img[hidden], .draft-editor-wrap .draft-cover-placeholder[hidden] { display: none; }
+.draft-cover-change { min-height: 34px; padding: 6px 10px; font-size: 12px; }
 .law-dot.filled { width: 7px; height: 7px; border-radius: 50%; background: var(--gilt); }
 .sidebar-footer { padding: 12px 16px; border-top: 1px solid var(--rule); }
 .main-content { min-width: 0; background: var(--paper); }
