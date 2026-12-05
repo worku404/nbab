@@ -1029,13 +1029,23 @@ def worker(args: tuple[Any, ...]) -> list[dict[str, Any]]:
     ocr = Ocr(cfg, quiet=True)
     res = []
     for p in pages:
+        page_started = time.perf_counter()
+        page_status = "ok"
         logger.info("PDF extraction page started: %d/%d", p + 1, int(info["pages"]))
         try:
             res.append(process_page(doc, p, cfg, info, ocr))
         except Exception as e:                      # never lose the whole book to one bad page
+            page_status = "error"
             res.append({"page": p + 1, "error": repr(e), "elements": [], "running_heads": [], "skipped": []})
             print(f"[page {p + 1}] ERROR {e!r}", file=sys.stderr)
         finally:
+            logger.info(
+                "PDF extraction page finished: %d/%d elapsed_seconds=%.3f status=%s",
+                p + 1,
+                int(info["pages"]),
+                time.perf_counter() - page_started,
+                page_status,
+            )
             if progress_callback is not None:
                 progress_callback(p + 1, int(info["pages"]))
     doc.close()

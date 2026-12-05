@@ -29,7 +29,19 @@ jobs:
       - name: Install Tesseract OCR (English + Amharic)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-amh
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-amh sysstat
+
+      - name: Report OCR environment
+        run: |
+          echo "Runner OS: $RUNNER_OS"
+          echo "Runner architecture: $RUNNER_ARCH"
+          echo "CPU count: $(nproc)"
+          echo "Memory:"
+          free -h
+          echo "Tesseract version:"
+          tesseract --version
+          echo "Installed OCR languages:"
+          tesseract --list-langs
 
       - name: Install Python dependencies
         run: |
@@ -54,4 +66,7 @@ jobs:
           API7_KEY: ${{ secrets.API7_KEY }}
           GEMINI_MODEL: gemini-3.5-flash-lite
         run: |
+          pidstat -u -r -C 'python|tesseract' 15 &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
           python -m worker.run_job --job-id "${{ inputs.job_id }}"
