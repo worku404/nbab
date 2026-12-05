@@ -1,9 +1,9 @@
-"""Index-based TOC chapter accumulator and strict per-chunk response validator."""
+"""Index-based TOC chapter accumulator and structural chunk response checks."""
 
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import difflib
 import logging
 import re
@@ -13,8 +13,6 @@ from worker.gemini_client import DEFAULT_LOOKAHEAD
 from worker.toc_detector import (
     TocEntry,
     contains_ethiopic,
-    fuzzy_threshold_for,
-    line_fuzzy_score,
     normalize_for_match,
     title_matches_line,
 )
@@ -45,20 +43,8 @@ class ChunkValidationError(ChapterAssemblyError):
     """Raised when one Gemini chunk response violates validation rules."""
 
 
-class UnmatchedTocTitleError(ChunkValidationError):
-    """Raised when a proposed chapter boundary is not grounded by its TOC title."""
-
-    def __init__(self, chapter_index: int, title: str) -> None:
-        self.chapter_index = chapter_index
-        self.title = title
-        super().__init__(
-            f"Hallucinated boundary for chapter {chapter_index}: "
-            f"TOC title '{title}' does not fuzzy-match any line in raw chunk."
-        )
-
-
-class InvalidNullChapterSegmentError(ChunkValidationError):
-    """Raised when unassigned text appears between listed chapters."""
+class EmptyCleanedChunkError(ChunkValidationError):
+    """Raised when Gemini returns no readable text for a chunk containing text."""
 
 
 @dataclass(frozen=True)
@@ -69,6 +55,7 @@ class ClosedChapter:
     start_page: int
     end_page: int
     markdown: str
+    review_note: str = ""
 
 
 @dataclass(frozen=True)
@@ -160,24 +147,6 @@ def _locate_source_start_in_chunk(
     return best_pos
 
 
-def _title_matches_chunk_lines(title: str, chunk_md: str) -> bool:
-    """Verify `title` fuzzy-matches a heading/line (or 2-line wrap) in the raw chunk."""
-    thresh = fuzzy_threshold_for(title)
-    lines = [
-        ln.strip()
-        for ln in chunk_md.splitlines()
-        if ln.strip() and not ln.strip().startswith("<!--") and not ln.strip().startswith("![")
-    ]
-    for idx, line in enumerate(lines):
-        if line_fuzzy_score(title, line) >= thresh:
-            return True
-        if idx + 1 < len(lines):
-            combined = f"{line} {lines[idx + 1]}"
-            if line_fuzzy_score(title, combined) >= thresh:
-                return True
-    return False
-
-
 def validate_chunk_response(
     result: dict[str, Any],
     chunk_md: str,
@@ -187,7 +156,7 @@ def validate_chunk_response(
     seen_indices: set[int],
     is_scanned: bool = False,
 ) -> list[ValidatedSegment]:
-    """Validate schema, index ordering, coverage, images, and boundary grounding."""
+    """Check response structure and index order; report text coverage as a warning."""
     if not isinstance(result, dict):
         raise ChunkValidationError("Structured chunk result must be a JSON object.")
 
@@ -218,51 +187,47 @@ def validate_chunk_response(
             )
         )
 
-    toc_map = {entry.index: entry for entry in all_toc_entries}
     first_toc_index = all_toc_entries[0].index
     last_toc_index = all_toc_entries[-1].index
     window_set = {entry.index for entry in window_entries}
 
     prev_non_null: Optional[int] = open_index
-    has_seen_any_chapter = (open_index is not None) or bool(seen_indices)
     has_reached_last_chapter = last_toc_index in seen_indices
-    seen_trailing_null = False
+    normalized: list[ValidatedSegment] = []
 
     for seg in parsed:
         if seg.chapter_index is None:
-            if not has_seen_any_chapter:
+            if prev_non_null is not None and not has_reached_last_chapter:
+                logger.warning(
+                    "Unassigned text between chapters kept with the open chapter: chapter_index=%d",
+                    prev_non_null,
+                )
+                seg = ValidatedSegment(prev_non_null, "", "", seg.markdown)
+            elif prev_non_null is None and not has_reached_last_chapter:
+                logger.warning(
+                    "Unassigned text before the first chapter provisionally assigned to TOC chapter %d.",
+                    first_toc_index,
+                )
+                seg = ValidatedSegment(first_toc_index, "", "", seg.markdown)
+            else:
+                normalized.append(seg)
                 continue
-            if has_reached_last_chapter:
-                seen_trailing_null = True
-                continue
-            raise InvalidNullChapterSegmentError(
-                "chapter_index=null is only allowed before the first chapter or after the last chapter."
-            )
 
-        if seen_trailing_null:
-            raise ChunkValidationError("No chapter segment may appear after trailing null back matter.")
         if seg.chapter_index not in window_set:
             raise ChunkValidationError(
                 f"chapter_index={seg.chapter_index} is outside allowed window {sorted(window_set)}."
             )
-        if prev_non_null is None:
-            if seg.chapter_index != first_toc_index:
-                raise ChunkValidationError(
-                    f"First chapter index must be {first_toc_index} before any chapter is open, got {seg.chapter_index}."
-                )
-        else:
-            if seg.chapter_index < prev_non_null:
-                raise ChunkValidationError(
-                    f"Non-ascending chapter_index {seg.chapter_index} after {prev_non_null}."
-                )
-            if seg.chapter_index > prev_non_null + 1:
-                raise ChunkValidationError(
-                    f"Skipped chapter index between {prev_non_null} and {seg.chapter_index}."
-                )
+        if prev_non_null is not None and seg.chapter_index < prev_non_null:
+            raise ChunkValidationError(
+                f"Non-ascending chapter_index {seg.chapter_index} after {prev_non_null}."
+            )
+        # OCR may hide a heading. Preserve forward order and let final review
+        # notes identify TOC entries that never received a segment.
         prev_non_null = seg.chapter_index
-        has_seen_any_chapter = True
         if seg.chapter_index == last_toc_index:
             has_reached_last_chapter = True
+        normalized.append(seg)
+    parsed = normalized
 
     # Coverage check across ALL segments (including null).
     input_chars = _count_non_whitespace(_strip_markers_and_images(chunk_md))
@@ -273,10 +238,18 @@ def validate_chunk_response(
         cov_min = COVERAGE_MIN_LENIENT if lenient else COVERAGE_MIN_DIGITAL
         cov_max = COVERAGE_MAX_LENIENT if lenient else COVERAGE_MAX_DIGITAL
         ratio = output_chars / input_chars
+        if output_chars == 0:
+            raise EmptyCleanedChunkError(
+                "Gemini returned no readable text for a chunk that contains source text."
+            )
         if ratio < cov_min or ratio > cov_max:
-            raise ChunkValidationError(
-                f"Text coverage ratio {ratio:.2f} outside [{cov_min:.2f}, {cov_max:.2f}] "
-                f"(input={input_chars}, output={output_chars})."
+            logger.warning(
+                "Gemini chunk text coverage outside advisory range: ratio=%.2f expected=[%.2f, %.2f] input_chars=%d output_chars=%d",
+                ratio,
+                cov_min,
+                cov_max,
+                input_chars,
+                output_chars,
             )
 
     # Image tag preservation check.
@@ -288,39 +261,6 @@ def validate_chunk_response(
         raise ChunkValidationError(
             f"Image tag mismatch (missing={missing}, unexpected={extra})."
         )
-
-    # Boundary grounding for every segment that starts a new chapter.
-    running_seen = set(seen_indices)
-    search_cursor = 0
-    for seg in parsed:
-        if seg.chapter_index is None or seg.chapter_index in running_seen:
-            continue
-        running_seen.add(seg.chapter_index)
-        toc_entry = toc_map[seg.chapter_index]
-
-        if not seg.source_start:
-            raise ChunkValidationError(
-                f"Chapter {seg.chapter_index} ({toc_entry.title}) started without source_start quote."
-            )
-        start_pos = _locate_source_start_in_chunk(seg.source_start, chunk_md, search_from=search_cursor)
-        if start_pos is None:
-            # Retry search over whole chunk in case cursor moved past a small preface snippet.
-            start_pos = _locate_source_start_in_chunk(seg.source_start, chunk_md, search_from=0)
-        if start_pos is None:
-            raise ChunkValidationError(
-                f"Hallucinated boundary for chapter {seg.chapter_index} ({toc_entry.title}): "
-                f"source_start '{seg.source_start[:60]}' not found in raw chunk."
-            )
-        search_cursor = start_pos
-
-        if not _title_matches_chunk_lines(toc_entry.title, chunk_md):
-            raise UnmatchedTocTitleError(seg.chapter_index, toc_entry.title)
-
-        if seg.title and normalize_for_match(seg.title) != normalize_for_match(toc_entry.title):
-            logger.warning(
-                "Gemini echoed a mismatched title for chapter %d; keeping the TOC title.",
-                seg.chapter_index,
-            )
 
     return parsed
 
@@ -385,7 +325,9 @@ class ChapterContinuationAccumulator:
         self._open_start_page: int = 1
         self._open_end_page: int = 1
         self._seen_indices: set[int] = set()
+        self._deferred_indices: set[int] = set()
         self._closed_count: int = 0
+        self._open_review_notes: list[str] = []
 
     def checkpoint(self) -> dict[str, Any]:
         """Return the complete continuation state needed to resume after a chunk."""
@@ -395,7 +337,9 @@ class ChapterContinuationAccumulator:
             "open_start_page": self._open_start_page,
             "open_end_page": self._open_end_page,
             "seen_indices": sorted(self._seen_indices),
+            "deferred_indices": sorted(self._deferred_indices),
             "closed_count": self._closed_count,
+            "open_review_notes": list(self._open_review_notes),
         }
 
     @classmethod
@@ -415,7 +359,9 @@ class ChapterContinuationAccumulator:
             raise ValueError("Accumulator checkpoint has an invalid open_index.")
         open_markdown = state.get("open_markdown")
         seen_indices = state.get("seen_indices")
+        deferred_indices = state.get("deferred_indices", [])
         closed_count = state.get("closed_count")
+        open_review_notes = state.get("open_review_notes", [])
         open_start_page = state.get("open_start_page")
         open_end_page = state.get("open_end_page")
         if not isinstance(open_markdown, str):
@@ -425,6 +371,13 @@ class ChapterContinuationAccumulator:
             for index in seen_indices
         ):
             raise ValueError("Accumulator checkpoint has invalid seen_indices.")
+        if not isinstance(deferred_indices, list) or any(
+            isinstance(index, bool) or not isinstance(index, int) or index not in accumulator._toc_map
+            for index in deferred_indices
+        ):
+            raise ValueError("Accumulator checkpoint has invalid deferred_indices.")
+        if not isinstance(open_review_notes, list) or any(not isinstance(note, str) for note in open_review_notes):
+            raise ValueError("Accumulator checkpoint has invalid open_review_notes.")
         if isinstance(closed_count, bool) or not isinstance(closed_count, int) or closed_count < 0:
             raise ValueError("Accumulator checkpoint has an invalid closed_count.")
         if (
@@ -443,7 +396,9 @@ class ChapterContinuationAccumulator:
         accumulator._open_start_page = open_start_page
         accumulator._open_end_page = open_end_page
         accumulator._seen_indices = set(seen_indices)
+        accumulator._deferred_indices = set(deferred_indices)
         accumulator._closed_count = closed_count
+        accumulator._open_review_notes = list(open_review_notes)
         return accumulator
 
     @property
@@ -459,6 +414,17 @@ class ChapterContinuationAccumulator:
     def closed_count(self) -> int:
         return self._closed_count
 
+    def mark_boundary_for_review(self, chapter_index: int, title: str) -> None:
+        """Defer an ungrounded TOC boundary into the currently open chapter."""
+        if self._open_index is None:
+            raise ChunkValidationError("Cannot defer an ungrounded chapter boundary before any chapter is open.")
+        if chapter_index not in self._toc_map:
+            raise ChunkValidationError(f"Unknown TOC chapter index {chapter_index}.")
+        self._deferred_indices.add(chapter_index)
+        note = f"Chapter boundary {chapter_index} ({title}) was not confirmed on nearby source pages."
+        if note not in self._open_review_notes:
+            self._open_review_notes.append(note)
+
     @property
     def pending_chars(self) -> int:
         """Character count buffered in the currently open chapter."""
@@ -473,7 +439,8 @@ class ChapterContinuationAccumulator:
 
     def missing_entries(self) -> list[TocEntry]:
         """Return non-skipped TOC entries that never appeared in any chunk."""
-        return [entry for entry in self._entries if entry.index not in self._seen_indices]
+        resolved = self._seen_indices | self._deferred_indices
+        return [entry for entry in self._entries if entry.index not in resolved]
 
     def apply_chunk_result(
         self,
@@ -552,6 +519,7 @@ class ChapterContinuationAccumulator:
                         start_page=self._open_start_page,
                         end_page=max(self._open_start_page, self._open_end_page),
                         markdown=self._open_markdown.strip(),
+                        review_note=" ".join(self._open_review_notes),
                     )
                 )
                 self._closed_count += 1
@@ -576,11 +544,52 @@ class ChapterContinuationAccumulator:
             self._open_start_page = start_page
             self._open_end_page = max(start_page, seg_end_page)
             self._seen_indices.add(seg.chapter_index)
+            self._open_review_notes = []
 
         if is_final_chunk:
+            if self._open_index is not None:
+                for entry in self.missing_entries():
+                    note = f"TOC chapter {entry.index} ({entry.title}) was not confidently placed and needs review."
+                    if note not in self._open_review_notes:
+                        self._open_review_notes.append(note)
             newly_closed.extend(self.finalize())
 
         return newly_closed
+
+    def apply_raw_chunk_fallback(
+        self,
+        chunk_md: str,
+        is_scanned: bool = False,
+        is_final_chunk: bool = False,
+    ) -> list[ClosedChapter]:
+        """Retain the source chunk in a chapter when Gemini cleaning stays empty."""
+        target_index = self._open_index
+        if target_index is None:
+            target_index = next(
+                (entry.index for entry in self._entries if entry.index not in self._seen_indices),
+                self._entries[0].index,
+            )
+        result = {
+            "segments": [{
+                "chapter_index": target_index,
+                "title": "",
+                "source_start": "",
+                "markdown": chunk_md,
+            }]
+        }
+        closed = self.apply_chunk_result(
+            result,
+            chunk_md=chunk_md,
+            is_scanned=is_scanned,
+            is_final_chunk=is_final_chunk,
+        )
+        note = "Raw OCR text was retained because Gemini returned no readable text after retry. Review this chapter."
+        if self._open_index is not None and note not in self._open_review_notes:
+            self._open_review_notes.append(note)
+        return [
+            replace(chapter, review_note=" ".join(filter(None, (chapter.review_note, note))))
+            for chapter in closed
+        ]
 
     def finalize(self) -> list[ClosedChapter]:
         """Flush and close the final open chapter at the end of the book."""
@@ -592,8 +601,10 @@ class ChapterContinuationAccumulator:
             start_page=self._open_start_page,
             end_page=max(self._open_start_page, self._open_end_page),
             markdown=self._open_markdown.strip(),
+            review_note=" ".join(self._open_review_notes),
         )
         self._open_index = None
         self._open_markdown = ""
+        self._open_review_notes = []
         self._closed_count += 1
         return [closed]

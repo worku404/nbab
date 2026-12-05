@@ -459,6 +459,8 @@ def render_clip(page, bbox, dpi, max_px, img_dir, name, pad=2.0):
 # ----------------------------------------------------------------------------- OCR
 class Ocr:
     PROSE_PSMS = (1, 3, 4, 6)
+    MIN_SCAN_OCR_CHARS = 120
+    MIN_SCAN_OCR_WORDS = 15
 
     def __init__(self, cfg, quiet=False):
         self.engine, self.cache, self.ok = None, {}, False
@@ -606,6 +608,61 @@ class Ocr:
             return int(self.cfg["psm"])
         return 6 if scan else 11
 
+    @classmethod
+    def _usable_scan_text(cls, result):
+        if not result or not result.get("text"):
+            return False
+        text = result["text"]
+        alnum_chars = sum(char.isalnum() for char in text)
+        words = len(re.findall(r"\S+", text))
+        return alnum_chars >= cls.MIN_SCAN_OCR_CHARS and words >= cls.MIN_SCAN_OCR_WORDS
+
+    @staticmethod
+    def _scan_text_score(result):
+        if not result or not result.get("text"):
+            return (0, 0, 0.0)
+        text = result["text"]
+        return (
+            sum(char.isalnum() for char in text),
+            len(re.findall(r"\S+", text)),
+            float(result.get("conf") or 0.0),
+        )
+
+    def _recognize(self, im, scan, psm):
+        slices = self._split_two_page_spread(im) if scan else [im]
+        parts, confs = [], []
+        for piece in slices:
+            part = (
+                self._tess(piece, psm)
+                if self.engine == "tesseract"
+                else self._paddle(piece)
+            )
+            if part and part.get("text"):
+                parts.append(part["text"])
+                confs.append(part["conf"])
+        if not parts:
+            return None
+        return {
+            "text": "\n\n".join(parts),
+            "conf": round(sum(confs) / len(confs), 1),
+        }
+
+    def _orientation_rotation(self, im):
+        """Return Tesseract's suggested clockwise correction, when confident."""
+        if self.engine != "tesseract":
+            return None
+        try:
+            orientation = self.pt.image_to_osd(im, output_type=self.pt.Output.DICT)
+            rotation = int(orientation.get("rotate", 0)) % 360
+            confidence = float(orientation.get("orientation_conf", 0.0))
+            if rotation in (90, 180, 270) and confidence >= 2.0:
+                return rotation
+        except Exception:
+            # OSD can fail on sparse/low-quality scans; the bounded rotation
+            # candidates below still get a chance to recover the page.
+            return None
+        return None
+
     def run(self, abs_path, scan=False):
         """Return {'text','conf'} or None. Low-confidence / non-text-like output is discarded."""
         if not self.ok:
@@ -618,24 +675,45 @@ class Ocr:
         try:
             im = self._prep(abs_path)
             if im is not None:
-                slices = self._split_two_page_spread(im) if scan else [im]
-                parts, confs = [], []
-                for piece in slices:
-                    part = self._tess(piece, psm) if self.engine == "tesseract" else self._paddle(piece)
-                    if part and part.get("text"):
-                        parts.append(part["text"])
-                        confs.append(part["conf"])
-                if parts:
-                    res = {
-                        "text": "\n\n".join(parts),
-                        "conf": round(sum(confs) / len(confs), 1),
-                    }
+                res = self._recognize(im, scan, psm)
+                if scan and not self._usable_scan_text(res):
+                    suggested_rotation = self._orientation_rotation(im)
+                    if suggested_rotation is not None:
+                        # Tesseract reports a clockwise correction; Pillow's
+                        # positive rotation is counter-clockwise.
+                        angles = [(-suggested_rotation) % 360]
+                    else:
+                        # Orientation detection can be inconclusive for OCR
+                        # fragments. Try the two sideways orientations only.
+                        angles = [90, 270]
+
+                    best_result = res
+                    best_image = im
+                    for angle in angles:
+                        candidate_image = im.rotate(angle, expand=True)
+                        candidate = self._recognize(candidate_image, scan, psm)
+                        if self._scan_text_score(candidate) > self._scan_text_score(best_result):
+                            best_result = candidate
+                            best_image = candidate_image
+
+                    # A dense scan can respond better to block-oriented PSM 4
+                    # than PSM 6. Keep this extra pass bounded to weak scans.
+                    if (
+                        self.engine == "tesseract"
+                        and not self._usable_scan_text(best_result)
+                        and psm != 4
+                    ):
+                        alternate = self._recognize(best_image, scan, 4)
+                        if self._scan_text_score(alternate) > self._scan_text_score(best_result):
+                            best_result = alternate
+                    res = best_result
         except Exception as e:
             print(f"[ocr] failed on {abs_path}: {e}", file=sys.stderr)
         self.cache[key] = res
         return res
 
-    def _tess(self, im, psm):
+    def _tess(self, im, psm=None):
+        psm = self._effective_psm(False) if psm is None else int(psm)
         d = self.pt.image_to_data(im, lang=self.cfg["lang"], config=f"--psm {psm}",
                                   output_type=self.pt.Output.DICT)
         lines = defaultdict(list)
@@ -813,8 +891,19 @@ def process_page(doc, pno, cfg, info, ocr):
     # 3. vectors
     vec_figs, containers = analyse_vectors(page, pa, text_els, cfg)
 
-    # 4. merge touching rasters + vector figures into composite figures
-    items = [("r", r) for r in rasters if not r["bg"]] + [("v", {"bbox": b}) for b in vec_figs]
+    dominant_rasters = [
+        r for r in rasters
+        if area(r["bbox"]) >= 0.55 * pa
+        and (r["bbox"][2] - r["bbox"][0]) >= 0.75 * W
+        and (r["bbox"][3] - r["bbox"][1]) >= 0.75 * H
+    ]
+
+    # 4. merge ordinary raster figures + vector figures. A page-sized raster
+    # stays independent so nearby vector marks cannot hide a scanned page.
+    dominant_ids = {id(r) for r in dominant_rasters}
+    items = [
+        ("r", r) for r in rasters if not r["bg"] and id(r) not in dominant_ids
+    ] + [("v", {"bbox": b}) for b in vec_figs]
     comps = []
     for members in cluster_rects([it[1]["bbox"] for it in items], cfg["merge_tol"]):
         ms = [items[i] for i in members]
@@ -822,12 +911,25 @@ def process_page(doc, pno, cfg, info, ocr):
             comps += [[m] for m in ms]          # safety valve: do not fuse half the page
         else:
             comps.append(ms)
+    comps.extend([[('r', r)] for r in dominant_rasters if not r["bg"]])
     comps.sort(key=lambda c: (union_b([m[1]["bbox"] for m in c])[1], union_b([m[1]["bbox"] for m in c])[0]))
 
     def do_ocr(path, scan=False):
         return ocr.run(out / path, scan=scan) if ocr.ok else None
 
-    is_scan_page = (n_chars < 15 and not vec_figs)
+    # Raster geometry is stronger evidence of a scanned page than the absence
+    # of PDF text/vector objects: scans often have noisy hidden text layers or
+    # small vector marks. Keep the old sparse-page signal for smaller scans.
+    is_scan_page = bool(dominant_rasters) or (n_chars < 15 and bool(rasters))
+    if is_scan_page:
+        coverage = max((area(r["bbox"]) / pa for r in rasters), default=0.0)
+        logger.info(
+            "PDF page raster classification: page=%d scan_candidate=true native_text_chars=%d vector_figures=%d raster_coverage=%.3f",
+            pno + 1,
+            n_chars,
+            len(vec_figs),
+            coverage,
+        )
     visual, k = [], 0
     for ms in comps:
         k += 1
@@ -841,8 +943,12 @@ def process_page(doc, pno, cfg, info, ocr):
                 continue
             is_scan = is_scan_page and area(bb) >= 0.25 * pa
             o = do_ocr(saved[0], scan=is_scan) if min(bb[2] - bb[0], bb[3] - bb[1]) >= cfg["ocr_min_pt"] else None
-            visual.append(El("image", bb, file=saved[0], px=[saved[1], saved[2]],
-                             role="scan" if is_scan else "image", ocr=o, scan=is_scan))
+            ocr_usable = Ocr._usable_scan_text(o) if is_scan else False
+            visual.append(El(
+                "image", bb, file=saved[0], px=[saved[1], saved[2]],
+                role="scan" if is_scan else "image", ocr=o, scan=is_scan,
+                ocr_usable=ocr_usable, ocr_incomplete=is_scan and not ocr_usable,
+            ))
             continue
         parts, part_ocr = [], []
         for kind, r in ms:
@@ -875,10 +981,33 @@ def process_page(doc, pno, cfg, info, ocr):
         if r["bg"] and r["xref"]:
             s = save_raster(doc, r["xref"], img_dir)
             if s:
-                scan = n_chars < 15
+                scan = is_scan_page
                 o = do_ocr(s[0], scan=scan)
-                bg_els.append(El("image", r["bbox"], file=s[0], px=[s[1], s[2]],
-                                 role="scan" if scan else "background", ocr=o, scan=scan))
+                ocr_usable = Ocr._usable_scan_text(o) if scan else False
+                bg_els.append(El(
+                    "image", r["bbox"], file=s[0], px=[s[1], s[2]],
+                    role="scan" if scan else "background", ocr=o, scan=scan,
+                    ocr_usable=ocr_usable, ocr_incomplete=scan and not ocr_usable,
+                ))
+
+    scan_elements = [e for e in visual + bg_els if e.d.get("scan")]
+    if any(e.d.get("ocr_usable") for e in scan_elements):
+        # A good OCR pass replaces the hidden/overlapping PDF text layer for
+        # the scanned region, avoiding duplicate paragraphs in the Markdown.
+        scan_boxes = [e.bbox for e in scan_elements if e.d.get("ocr_usable")]
+        text_els = [
+            text_el for text_el in text_els
+            if not any(frac_inside(text_el.bbox, box) >= 0.8 for box in scan_boxes)
+        ]
+    for element in scan_elements:
+        logger.info(
+            "PDF page OCR quality: page=%d status=%s chars=%d confidence=%s image_retained=%s",
+            pno + 1,
+            "usable" if element.d.get("ocr_usable") else "incomplete",
+            sum(char.isalnum() for char in (element.d.get("ocr") or {}).get("text", "")),
+            (element.d.get("ocr") or {}).get("conf", "unavailable"),
+            not element.d.get("ocr_usable"),
+        )
 
     # 7. atomic groups: boxes / sticky notes / text on pictures
     els = text_els + [v for v in visual]
@@ -931,10 +1060,14 @@ def process_page(doc, pno, cfg, info, ocr):
             d.update(text=e.d["text"], md=e.d["md"], level=e.d["level"], font=e.d["font"], size=e.d["size"])
         else:
             d.update(file=e.d["file"], px=e.d["px"], ocr=e.d.get("ocr"))
+            if e.d.get("scan"):
+                d.update(
+                    scan=True,
+                    ocr_usable=bool(e.d.get("ocr_usable")),
+                    ocr_incomplete=bool(e.d.get("ocr_incomplete")),
+                )
             if e.kind == "figure":
                 d.update(parts=e.d["parts"], ocr_parts=e.d["ocr_parts"], inner_text=e.d["inner_text"])
-            if e.d.get("scan"):
-                d["scan"] = True
         elements.append(d)
     head_d = [{"text": h.d["text"], "bbox": [round(v, 1) for v in h.bbox]} for h in heads]
 
@@ -1072,7 +1205,7 @@ def to_markdown(pages, cfg):
                 else:
                     chunk = e["md"]
             else:
-                if e.get("scan") and e.get("ocr"):
+                if e.get("scan") and e.get("ocr") and e.get("ocr_usable"):
                     if cfg.get("no_scan_images"):
                         chunk = e["ocr"]["text"]
                     else:
@@ -1081,6 +1214,11 @@ def to_markdown(pages, cfg):
                     chunk = f"![{e['role']} p{pg['page']}]({e['file']})"
                     if e.get("ocr"):
                         chunk += "\n\n> *OCR (conf {conf}):* {t}".format(conf=e["ocr"]["conf"], t=inline_ocr(e["ocr"]))
+                    if e.get("scan") and e.get("ocr_incomplete"):
+                        chunk = (
+                            f"<!-- OCR incomplete on PDF page {pg['page']}; source scan retained for review -->\n"
+                            + chunk
+                        )
                     for o in e.get("ocr_parts") or []:
                         chunk += "\n\n> *OCR (conf {conf}):* {t}".format(conf=o["conf"], t=inline_ocr(o))
                     if e.get("inner_text"):

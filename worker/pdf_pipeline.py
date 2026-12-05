@@ -389,6 +389,7 @@ class PdfJobProcessor:
                     "language": primary_lang,
                     "title": ch.title[:200],
                     "body_markdown": body_md,
+                    "review_note": ch.review_note,
                 }
             )
             cid += 1

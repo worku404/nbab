@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from pathlib import Path
 import tempfile
 from typing import Any
@@ -15,8 +16,7 @@ from worker.chapter_accumulator import (
     ChapterAssemblyError,
     ChapterContinuationAccumulator,
     ChunkValidationError,
-    InvalidNullChapterSegmentError,
-    UnmatchedTocTitleError,
+    EmptyCleanedChunkError,
 )
 from worker.chapter_builder import ChapterBuilder
 from worker.gemini_client import DEFAULT_LOOKAHEAD, GeminiMalformedResponseError
@@ -32,6 +32,32 @@ from worker.toc_detector import (
 logger = logging.getLogger(__name__)
 
 
+def _emit_event(
+    processor: Any,
+    job_id: str,
+    event_type: str,
+    stage: str,
+    message: str,
+    details: dict[str, Any] | None = None,
+) -> None:
+    """Persist safe, user-facing pipeline events without making telemetry fatal to a job."""
+    try:
+        processor._job_repo.add_event(job_id, event_type, stage, message, details or {})
+    except Exception:
+        logger.exception(
+            "Could not persist PDF job event: job_id=%s event_type=%s stage=%s",
+            job_id,
+            event_type,
+            stage,
+        )
+
+
+def _validation_kind(exc: Exception) -> str:
+    if isinstance(exc, GeminiMalformedResponseError):
+        return "malformed_response"
+    return "validation"
+
+
 def process_resumable_job(processor: Any, job_id: str) -> str:
     """Run or resume a PDF job using durable extraction and chunk checkpoints."""
     job = processor._job_repo.get_job(job_id)
@@ -39,6 +65,33 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
         raise PdfJobError(f"PDF job '{job_id}' not found.", code="JOB_NOT_FOUND")
     if job["status"] == JobStatus.FAILED:
         raise PdfJobError(job.get("error_message") or "Job was cancelled.", code="JOB_CANCELLED")
+
+    def observe_gemini_retry(retry: dict[str, object]) -> None:
+        request_label = str(retry.get("request_label") or "")
+        if request_label == "metadata":
+            stage = "prepare"
+        elif request_label == "toc_extraction":
+            stage = "toc"
+        else:
+            stage = "structure"
+        _emit_event(
+            processor,
+            job_id,
+            str(retry.get("event_type") or "gemini_api_retry"),
+            stage,
+            "Gemini request had a temporary issue; retrying" if retry.get("event_type") == "gemini_api_retry" else "Gemini request attempts were exhausted",
+            {
+                "request": request_label,
+                "semantic_attempt": retry.get("semantic_attempt"),
+                "api_attempt": retry.get("api_attempt"),
+                "max_api_attempts": retry.get("max_api_attempts"),
+                "failure_kind": retry.get("failure_kind"),
+            },
+        )
+
+    if hasattr(processor._formatter, "set_retry_observer"):
+        processor._formatter.set_retry_observer(observe_gemini_retry)
+    _emit_event(processor, job_id, "worker_started", "startup", "Processing worker started")
 
     artifact_key, checkpoint_key = processor._artifact_keys(job_id)
     try:
@@ -61,12 +114,15 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                             f"PDF job {job_id} completed its chunks but its draft book is missing."
                         )
                     processor._storage.delete_object(job["pdf_b2_key"])
+                    _emit_event(processor, job_id, "stage_started", "finalize", "Checking the finished draft")
                     processor._job_repo.update_job(
                         job_id,
                         status=JobStatus.COMPLETED,
                         progress_percent=100,
                         stage_message="Ready for draft review",
                     )
+                    _emit_event(processor, job_id, "stage_completed", "finalize", "Draft is ready")
+                    _emit_event(processor, job_id, "job_completed", "finalize", "Your book draft is ready to review")
                     processor._storage.delete_object(artifact_key)
                     processor._storage.delete_object(checkpoint_key)
                     return slug
@@ -111,7 +167,34 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     progress_percent=10,
                     stage_message=f"Checking for a table of contents in the first {TOC_SCAN_MAX_PAGES} pages...",
                 )
+                _emit_event(
+                    processor,
+                    job_id,
+                    "stage_started",
+                    "toc",
+                    "Checking the opening pages for the printed contents list",
+                    {"pages_to_check": TOC_SCAN_MAX_PAGES},
+                )
+                processor._ensure_not_cancelled(job_id)
                 toc_result = processor._extractor.detect_toc(local_pdf, work_dir, processor._formatter)
+                # Do not launch the full-document OCR stage if cancellation
+                # arrived while the bounded TOC scan or Gemini request ran.
+                processor._ensure_not_cancelled(job_id)
+                _emit_event(
+                    processor,
+                    job_id,
+                    "stage_completed",
+                    "toc",
+                    "Contents list detected",
+                    {
+                        "source": toc_result.source,
+                        "chapter_count": len(toc_result.entries),
+                        "entries": [
+                            {"index": entry.index, "title": entry.title, "page_hint": entry.page_hint}
+                            for entry in toc_result.entries
+                        ],
+                    },
+                )
                 logger.info(
                     "PDF TOC preflight accepted: job_id=%s source=%s active_entries=%d skipped_entries=%d page_offset=%s",
                     job_id,
@@ -127,6 +210,14 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     progress_percent=15,
                     stage_message="TOC found; preparing full-document text and OCR extraction...",
                 )
+                _emit_event(
+                    processor,
+                    job_id,
+                    "stage_started",
+                    "extract",
+                    "Reading the full PDF and running OCR on scanned pages",
+                    {"chapter_count": len(toc_result.entries)},
+                )
                 last_reported_page = 0
 
                 def report_extraction_progress(completed_pages: int, total_pages: int) -> None:
@@ -141,9 +232,6 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         completed_pages,
                         total_pages,
                     )
-                    if completed_pages % 5 != 0 and completed_pages != total_pages:
-                        return
-
                     progress_percent = 15 + int((completed_pages / total_pages) * 28)
                     processor._ensure_not_cancelled(job_id)
                     processor._job_repo.update_job(
@@ -154,6 +242,14 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         stage_message=(
                             f"Extracting PDF text and OCR: page {completed_pages} of {total_pages}..."
                         ),
+                    )
+                    _emit_event(
+                        processor,
+                        job_id,
+                        "page_progress",
+                        "extract",
+                        "PDF pages processed",
+                        {"pages_completed": completed_pages, "total_pages": total_pages},
                     )
                     last_reported_page = completed_pages
                     logger.info(
@@ -182,6 +278,19 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     len(extracted.images),
                     len(extracted.pdf_toc),
                 )
+                _emit_event(
+                    processor,
+                    job_id,
+                    "stage_completed",
+                    "extract",
+                    "Full-document extraction finished",
+                    {
+                        "pages_completed": extracted.page_count,
+                        "total_pages": extracted.page_count,
+                        "is_scanned": extracted.is_scanned,
+                        "image_count": len(extracted.images),
+                    },
+                )
                 if toc_result.source != "bookmarks":
                     calibrated_entries, page_offset = calibrate_page_hints(
                         toc_result.entries, extracted.raw_markdown
@@ -196,6 +305,13 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         page_offset=page_offset,
                     )
 
+                _emit_event(
+                    processor,
+                    job_id,
+                    "stage_started",
+                    "prepare",
+                    "Cleaning extracted text and preparing chapter-sized chunks",
+                )
                 cleaned_raw = ChapterBuilder.strip_recurring_margin_lines(extracted.raw_markdown)
                 logger.info(
                     "PDF Stage 4 margin cleanup: job_id=%s markdown_chars_before=%d after=%d",
@@ -206,6 +322,14 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 chunks = ChapterBuilder.chunk_markdown(cleaned_raw)
                 if not chunks:
                     raise PdfExtractionError("No readable text could be extracted from this PDF.")
+                _emit_event(
+                    processor,
+                    job_id,
+                    "chunking_complete",
+                    "prepare",
+                    "Extracted text divided into processing chunks",
+                    {"chunk_count": len(chunks), "max_chunk_chars": ChapterBuilder.MAX_CHUNK_CHARS},
+                )
                 processor._job_repo.update_job(
                     job_id,
                     status=JobStatus.FORMATTING,
@@ -214,7 +338,21 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     is_scanned=extracted.is_scanned,
                     stage_message=f"Detected {len(toc_result.entries)} chapters; analyzing book metadata...",
                 )
+                _emit_event(
+                    processor,
+                    job_id,
+                    "metadata_started",
+                    "prepare",
+                    "Preparing the book title and display details",
+                )
                 meta = processor._formatter.extract_metadata(cleaned_raw, extracted.pdf_meta)
+                _emit_event(
+                    processor,
+                    job_id,
+                    "metadata_completed",
+                    "prepare",
+                    "Book details prepared",
+                )
                 logger.info(
                     "PDF chunking complete: job_id=%s max_chunk_chars=%d chunks=%d chunk_sizes=%s",
                     job_id,
@@ -256,6 +394,14 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     accumulator,
                 )
                 processor._save_checkpoint(checkpoint_key, checkpoint)
+                _emit_event(
+                    processor,
+                    job_id,
+                    "stage_completed",
+                    "prepare",
+                    "Text preparation and book details finished",
+                    {"chunk_count": total_chunks},
+                )
 
             slug = job.get("book_slug")
             existing_book = processor._book_repo.get_book(slug) if slug else None
@@ -294,6 +440,14 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     chapter_label_am=str(meta.get("chapter_label_am") or "áˆá‹•áˆ«á").strip(),
                     status=BookStatus.DRAFT,
                 )
+                _emit_event(
+                    processor,
+                    job_id,
+                    "draft_created",
+                    "prepare",
+                    "Draft book created for review as chapters are processed",
+                    {"book_slug": slug},
+                )
 
             if extracted.cover_webp:
                 processor._storage.upload_bytes(
@@ -317,6 +471,18 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 is_scanned=extracted.is_scanned,
                 stage_message=f"Structuring {len(toc_result.entries)} chapters ({next_chunk_index}/{total_chunks} chunks)...",
             )
+            _emit_event(
+                processor,
+                job_id,
+                "stage_started",
+                "structure",
+                "Gemini is cleaning the text and organizing it against the contents list",
+                {
+                    "chunk_count": total_chunks,
+                    "chapter_count": len(toc_result.entries),
+                    "starting_chunk": next_chunk_index + 1 if next_chunk_index < total_chunks else total_chunks,
+                },
+            )
 
             for idx in range(next_chunk_index, total_chunks):
                 chunk_md = chunks[idx]
@@ -324,6 +490,20 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 window_entries = accumulator.get_prompt_window(lookahead=DEFAULT_LOOKAHEAD)
                 prev_open_index = accumulator.open_index
                 is_final_chunk = idx + 1 >= total_chunks
+                chunk_pages = [int(page) for page in re.findall(r"<!--\s*page\s+(\d+)\s*-->", chunk_md)]
+                _emit_event(
+                    processor,
+                    job_id,
+                    "chunk_started",
+                    "structure",
+                    "Structuring PDF text chunk",
+                    {
+                        "chunk_index": idx + 1,
+                        "chunk_count": total_chunks,
+                        "start_page": min(chunk_pages) if chunk_pages else None,
+                        "end_page": max(chunk_pages) if chunk_pages else None,
+                    },
+                )
                 try:
                     structured = processor._formatter.process_structured_chunk(
                         chunk_md=chunk_md,
@@ -331,6 +511,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         window_entries=window_entries,
                         chunk_index=idx,
                         total_chunks=total_chunks,
+                        request_attempt=1,
                     )
                     newly_closed = accumulator.apply_chunk_result(
                         structured,
@@ -339,8 +520,20 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         is_final_chunk=is_final_chunk,
                     )
                 except (GeminiMalformedResponseError, ChunkValidationError) as first_exc:
+                    _emit_event(
+                        processor, job_id, "chunk_attempt_failed", "structure",
+                        "The first chapter-structuring pass needs another look",
+                        {"chunk_index": idx + 1, "chunk_count": total_chunks, "attempt": 1,
+                         "max_attempts": 2, "failure_kind": _validation_kind(first_exc)},
+                    )
+                    _emit_event(
+                        processor, job_id, "chunk_retry_started", "structure",
+                        "Retrying this section with the validation issue as guidance",
+                        {"chunk_index": idx + 1, "chunk_count": total_chunks, "attempt": 2,
+                         "max_attempts": 2, "failure_kind": _validation_kind(first_exc)},
+                    )
                     logger.warning(
-                        "PDF chunk %d/%d failed validation (%s); retrying once at lower temperature.",
+                        "PDF chunk %d/%d failed structural validation (%s); retrying once.",
                         idx + 1,
                         total_chunks,
                         type(first_exc).__name__,
@@ -354,6 +547,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                             total_chunks=total_chunks,
                             retry_reason=str(first_exc),
                             temperature=VALIDATION_RETRY_TEMPERATURE,
+                            request_attempt=2,
                         )
                         newly_closed = accumulator.apply_chunk_result(
                             retry_structured,
@@ -361,97 +555,41 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                             is_scanned=extracted.is_scanned,
                             is_final_chunk=is_final_chunk,
                         )
+                        _emit_event(
+                            processor, job_id, "chunk_retry_passed", "structure",
+                            "The retry passed structural checks; processing continues",
+                            {"chunk_index": idx + 1, "chunk_count": total_chunks,
+                             "attempt": 2, "max_attempts": 2},
+                        )
                     except (GeminiMalformedResponseError, ChunkValidationError) as retry_exc:
-                        boundary_error = (
-                            first_exc
-                            if isinstance(first_exc, UnmatchedTocTitleError)
-                            else retry_exc
-                            if isinstance(retry_exc, UnmatchedTocTitleError)
-                            else None
+                        _emit_event(
+                            processor, job_id, "chunk_attempt_failed", "structure",
+                            "The retry response could not be accepted",
+                            {"chunk_index": idx + 1, "chunk_count": total_chunks,
+                             "attempt": 2, "max_attempts": 2,
+                             "failure_kind": _validation_kind(retry_exc)},
                         )
-                        null_segment_error = (
-                            first_exc
-                            if isinstance(first_exc, InvalidNullChapterSegmentError)
-                            else retry_exc
-                            if isinstance(retry_exc, InvalidNullChapterSegmentError)
-                            else None
-                        )
-                        if boundary_error is None and null_segment_error is None:
-                            raise ChapterAssemblyError(
-                                f"Chunk {idx + 1}/{total_chunks} failed validation after retry: {retry_exc}"
-                            ) from retry_exc
-
-                        if boundary_error is not None:
-                            targeted_retry_reason = (
-                                f"{boundary_error}\n"
-                                "This retry is specifically for an ungrounded chapter boundary. Re-check the raw chunk, "
-                                "the allowed TOC titles, and the open chapter. Start a new chapter only when its "
-                                "listed title is present as a standalone heading in this raw chunk and is followed by "
-                                "that chapter's body text. Do not infer a boundary from page hints or chapter order. "
-                                "If the listed title is not present, keep the chunk text with the currently open "
-                                "chapter (or use null for front matter when no chapter is open); do not invent a title, "
-                                "chapter index, or replacement text. Preserve all source text and image tags."
-                            )
+                        if isinstance(retry_exc, EmptyCleanedChunkError):
                             logger.warning(
-                                "PDF chunk %d/%d still has an ungrounded TOC boundary; making one targeted Gemini recovery attempt for chapter %d.",
-                                idx + 1,
-                                total_chunks,
-                                boundary_error.chapter_index,
-                            )
-                        else:
-                            targeted_retry_reason = (
-                                f"{null_segment_error}\n"
-                                "This retry is specifically for an unassigned segment between chapters. Re-read the raw "
-                                "chunk, the allowed chapter titles, and the open chapter. A null chapter_index is "
-                                "allowed only before any listed chapter has begun or after the final listed chapter "
-                                "has appeared. Once a chapter is open, assign ordinary text to that open chapter; "
-                                "start another chapter only when its listed title is present as a standalone heading "
-                                "followed by its body text. Do not invent or omit text, titles, or chapter indices. "
-                                "Preserve all source text and image tags in their original order."
-                            )
-                            logger.warning(
-                                "PDF chunk %d/%d still has an unassigned segment between chapters; making one targeted Gemini recovery attempt.",
+                                "PDF chunk %d/%d still has no readable Gemini output; retaining raw OCR in a review-marked chapter.",
                                 idx + 1,
                                 total_chunks,
                             )
-                        try:
-                            targeted_structured = processor._formatter.process_structured_chunk(
-                                chunk_md=chunk_md,
-                                open_index=prev_open_index,
-                                window_entries=window_entries,
-                                chunk_index=idx,
-                                total_chunks=total_chunks,
-                                retry_reason=targeted_retry_reason,
-                                temperature=VALIDATION_RETRY_TEMPERATURE,
-                            )
-                            newly_closed = accumulator.apply_chunk_result(
-                                targeted_structured,
+                            newly_closed = accumulator.apply_raw_chunk_fallback(
                                 chunk_md=chunk_md,
                                 is_scanned=extracted.is_scanned,
                                 is_final_chunk=is_final_chunk,
                             )
-                            if boundary_error is not None:
-                                logger.info(
-                                    "PDF chunk targeted boundary recovery accepted: chunk=%d/%d recovered_chapter=%d next_open_index=%s pending_chars=%d",
-                                    idx + 1,
-                                    total_chunks,
-                                    boundary_error.chapter_index,
-                                    accumulator.open_index,
-                                    accumulator.pending_chars,
-                                )
-                            else:
-                                logger.info(
-                                    "PDF chunk unassigned-segment recovery accepted: chunk=%d/%d next_open_index=%s pending_chars=%d",
-                                    idx + 1,
-                                    total_chunks,
-                                    accumulator.open_index,
-                                    accumulator.pending_chars,
-                                )
-                        except (GeminiMalformedResponseError, ChunkValidationError) as recovery_exc:
+                            _emit_event(
+                                processor, job_id, "chunk_fallback_retained", "structure",
+                                "Gemini could not clean this section; its source OCR was kept for review",
+                                {"chunk_index": idx + 1, "chunk_count": total_chunks,
+                                 "fallback": "raw_ocr_retained"},
+                            )
+                        else:
                             raise ChapterAssemblyError(
-                                f"Chunk {idx + 1}/{total_chunks} failed validation after targeted Gemini recovery: {recovery_exc}"
-                            ) from recovery_exc
-
+                                f"Chunk {idx + 1}/{total_chunks} failed structural validation after retry: {retry_exc}"
+                            ) from retry_exc
                 logger.info(
                     "PDF chunk assembled: job_id=%s chunk=%d/%d prev_open_index=%s newly_closed_count=%d next_open_index=%s pending_chars=%d",
                     job_id,
@@ -472,9 +610,15 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 if is_final_chunk:
                     missing = accumulator.missing_entries()
                     if missing:
-                        missing_titles = ", ".join(entry.title for entry in missing)
-                        raise ChapterAssemblyError(
-                            f"Missing TOC chapters after final chunk: {missing_titles}"
+                        logger.warning(
+                            "PDF draft has TOC chapters needing review: count=%d",
+                            len(missing),
+                        )
+                        _emit_event(
+                            processor, job_id, "toc_chapters_need_review", "structure",
+                            "Some contents-list chapters were not confidently placed; review the draft",
+                            {"missing_count": len(missing),
+                             "titles": [entry.title for entry in missing]},
                         )
                     if next_chapter_id <= 1:
                         raise PdfExtractionError("Failed to organize extracted text into chapters.")
@@ -488,6 +632,19 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     accumulator,
                 )
                 processor._save_checkpoint(checkpoint_key, checkpoint)
+                _emit_event(
+                    processor, job_id, "chunk_completed", "structure",
+                    "Section saved; the next section can continue from this checkpoint",
+                    {"chunk_index": idx + 1, "chunk_count": total_chunks,
+                     "ready_chapters": next_chapter_id - 1,
+                     "new_chapters": len(newly_closed),
+                     "closed_chapters": [
+                         {"title": chapter.title, "start_page": chapter.start_page, "end_page": chapter.end_page}
+                         for chapter in newly_closed
+                     ],
+                     "start_page": min(chunk_pages) if chunk_pages else None,
+                     "end_page": max(chunk_pages) if chunk_pages else None},
+                )
                 pct = 50 + int(((idx + 1) / total_chunks) * 42)
                 processor._job_repo.update_job(
                     job_id,
@@ -505,6 +662,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 )
 
             processor._ensure_not_cancelled(job_id)
+            _emit_event(processor, job_id, "stage_started", "finalize", "Checking the finished draft")
             missing = accumulator.missing_entries()
             if missing:
                 missing_titles = ", ".join(entry.title for entry in missing)
@@ -519,13 +677,34 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 book_slug=slug,
                 stage_message="Ready for draft review",
             )
+            _emit_event(
+                processor, job_id, "stage_completed", "finalize", "Draft is ready",
+                {"ready_chapters": next_chapter_id - 1, "book_slug": slug},
+            )
+            _emit_event(processor, job_id, "job_completed", "finalize", "Your book draft is ready to review")
             processor._storage.delete_object(artifact_key)
             processor._storage.delete_object(checkpoint_key)
             processor._storage.delete_object(job["pdf_b2_key"])
             return slug
     except Exception as exc:
         latest_job = processor._job_repo.get_job(job_id)
-        if latest_job and latest_job["status"] != JobStatus.COMPLETED:
+        was_cancelled = bool(
+            latest_job
+            and latest_job.get("status") == JobStatus.FAILED
+            and latest_job.get("error_message") == "Cancelled by user"
+        )
+        if latest_job and latest_job["status"] != JobStatus.COMPLETED and not was_cancelled:
+            current_events = processor._job_repo.list_events(job_id, limit=500)
+            current_stage = next(
+                (event.get("stage") for event in reversed(current_events)
+                 if event.get("event_type") == "stage_started"),
+                "startup",
+            )
+            _emit_event(
+                processor, job_id, "job_failed", current_stage,
+                "Processing stopped before the draft was complete",
+                {"failure_kind": type(exc).__name__},
+            )
             processor._job_repo.update_job(
                 job_id,
                 status=JobStatus.FAILED,
