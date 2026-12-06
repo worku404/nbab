@@ -27,6 +27,7 @@ class PersistedPdfArtifacts:
     images: tuple[tuple[str, bytes, str], ...]
     filename_map: dict[str, str]
     pdf_toc: tuple[tuple[int, str, int], ...]
+    text_only_scanned_pdf: bool = False
 
 
 def build_archive(artifacts: PersistedPdfArtifacts) -> bytes:
@@ -39,6 +40,7 @@ def build_archive(artifacts: PersistedPdfArtifacts) -> bytes:
         "metadata": artifacts.metadata,
         "page_count": artifacts.page_count,
         "is_scanned": artifacts.is_scanned,
+        "text_only_scanned_pdf": artifacts.text_only_scanned_pdf,
         "pdf_meta": artifacts.pdf_meta,
         "cover_present": artifacts.cover_webp is not None,
         "images": [
@@ -78,6 +80,8 @@ def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifa
         pdf_toc = manifest.get("pdf_toc")
         page_count = manifest.get("page_count")
         is_scanned = manifest.get("is_scanned")
+        text_only_scanned_pdf = manifest.get("text_only_scanned_pdf", False)
+
         if not isinstance(chunks, list) or not chunks or any(not isinstance(item, str) for item in chunks):
             raise ValueError("Stored PDF artifact has invalid chunks.")
         if not isinstance(toc_result, dict) or not isinstance(metadata, dict):
@@ -90,6 +94,9 @@ def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifa
             raise ValueError("Stored PDF artifact has an invalid page count.")
         if not isinstance(is_scanned, bool):
             raise ValueError("Stored PDF artifact has an invalid scan flag.")
+        if not isinstance(text_only_scanned_pdf, bool):
+            raise ValueError("Stored PDF artifact has an invalid scanned-PDF content mode.")
+
         cover_webp = archive.read("cover.webp") if manifest.get("cover_present") else None
         images: list[tuple[str, bytes, str]] = []
         for item in image_records:
@@ -107,6 +114,7 @@ def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifa
             ):
                 raise ValueError("Stored PDF artifact contains an invalid image filename or type.")
             images.append((filename, archive.read(f"images/{filename}"), content_type))
+
         pdf_toc_rows: list[tuple[int, str, int]] = []
         for entry in pdf_toc:
             if (
@@ -120,6 +128,7 @@ def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifa
             ):
                 raise ValueError("Stored PDF artifact contains an invalid PDF TOC entry.")
             pdf_toc_rows.append((entry[0], entry[1], entry[2]))
+
         return PersistedPdfArtifacts(
             source_sha256=source_sha256,
             cleaned_markdown=cleaned_markdown,
@@ -133,4 +142,5 @@ def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifa
             images=tuple(images),
             filename_map={str(key): str(value) for key, value in filename_map.items()},
             pdf_toc=tuple(pdf_toc_rows),
+            text_only_scanned_pdf=text_only_scanned_pdf,
         )

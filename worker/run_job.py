@@ -12,12 +12,17 @@ from worker.gemini_client import GeminiFormatter
 from worker.pdf_pipeline import PdfJobProcessor, PyMuPdfExtractor
 
 
+def _env_flag(name: str) -> bool:
+    return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def main(argv: list[str] | None = None) -> int:
     if os.environ.get("PDF_RUNTIME", "").strip().lower() == "local":
         for stream in (sys.stdout, sys.stderr):
             reconfigure = getattr(stream, "reconfigure", None)
             if reconfigure is not None:
                 reconfigure(encoding="utf-8", errors="backslashreplace")
+
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -33,8 +38,16 @@ def main(argv: list[str] | None = None) -> int:
             if not database_url:
                 raise RuntimeError("Missing required environment variable: NEON_DB (or DATABASE_URL)")
             app.storage_service.config  # Fail fast if S3_* environment variables are missing
+
         formatter = GeminiFormatter()
-        extractor = PyMuPdfExtractor()
+        extractor = PyMuPdfExtractor(
+            ocr_lang=os.getenv("PDF_OCR_LANG", "amh+eng").strip() or "amh+eng",
+            scanned_document_mode=os.getenv("PDF_SCANNED_DOCUMENT_MODE", "text_only").strip().lower(),
+            scanned_page_ratio_threshold=float(
+                os.getenv("PDF_SCANNED_PAGE_RATIO_THRESHOLD", "0.60")
+            ),
+            force_ocr=_env_flag("PDF_FORCE_OCR"),
+        )
         processor = PdfJobProcessor(
             job_repo=app.pdf_job_repository,
             book_repo=app.book_repository,
