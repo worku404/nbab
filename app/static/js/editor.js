@@ -1,4 +1,4 @@
-/* Inline Draft Editor & Admin Moderation (Phase 4) */
+/* Inline Draft Editor & Admin Moderation (v3.0.0) */
 (function () {
     'use strict';
 
@@ -21,14 +21,9 @@
         return document.documentElement.getAttribute('lang') === 'en' ? 'en' : 'am';
     }
 
-    /* Convert editable DOM inside .law-content back to clean Markdown */
     function serializeInline(node) {
-        if (node.nodeType === Node.TEXT_NODE) {
-            return node.nodeValue || '';
-        }
-        if (node.nodeType !== Node.ELEMENT_NODE) {
-            return '';
-        }
+        if (node.nodeType === Node.TEXT_NODE) return node.nodeValue || '';
+        if (node.nodeType !== Node.ELEMENT_NODE) return '';
         const tag = node.tagName.toLowerCase();
         if (tag === 'br') return '\n';
         if (tag === 'img') {
@@ -168,6 +163,8 @@
         const chapterBodyEl = document.getElementById('edit-chapter-body');
         const eyebrowEl = document.getElementById('chapter-eyebrow-label');
         const floatingSaveBtn = document.getElementById('floating-save-btn');
+        const dirtyPill = document.getElementById('editor-dirty-pill');
+        const wordCountEl = document.getElementById('editor-word-count');
         const saveButtons = Array.from(document.querySelectorAll('.js-save-all'));
         const sidebarTitleInputs = Array.from(document.querySelectorAll('.draft-sidebar-title-input'));
 
@@ -180,6 +177,15 @@
             description_am: shell.dataset.descAm || '',
         };
         let activeLang = getUiLang();
+        let isDirty = false;
+
+        function updateWordCount() {
+            if (!wordCountEl || !chapterBodyEl) return;
+            const text = (chapterBodyEl.innerText || '').trim();
+            const count = text ? text.split(/\s+/).filter(Boolean).length : 0;
+            wordCountEl.textContent = `${count.toLocaleString()} words`;
+        }
+        updateWordCount();
 
         function captureCurrentLangMetadata() {
             const suf = activeLang === 'en' ? 'en' : 'am';
@@ -207,12 +213,54 @@
         }
 
         function markDirty() {
+            isDirty = true;
             if (floatingSaveBtn) floatingSaveBtn.classList.remove('hidden');
+            if (dirtyPill) dirtyPill.classList.remove('hidden');
+            updateWordCount();
+        }
+
+        function clearDirty() {
+            isDirty = false;
+            if (floatingSaveBtn) floatingSaveBtn.classList.add('hidden');
+            if (dirtyPill) dirtyPill.classList.add('hidden');
         }
 
         [titleEl, authorEl, descEl, chapterTitleEl, chapterBodyEl].forEach((el) => {
             if (!el) return;
             el.addEventListener('input', markDirty);
+        });
+
+        // Rich formatting toolbar actions
+        document.querySelectorAll('.fmt-btn[data-fmt]').forEach((btn) => {
+            btn.addEventListener('mousedown', (e) => e.preventDefault()); // keep editor focus
+            btn.addEventListener('click', () => {
+                if (!chapterBodyEl) return;
+                chapterBodyEl.focus();
+                const cmd = btn.dataset.fmt;
+                if (cmd === 'bold') document.execCommand('bold');
+                else if (cmd === 'italic') document.execCommand('italic');
+                else if (cmd === 'ul') document.execCommand('insertUnorderedList');
+                else if (cmd === 'ol') document.execCommand('insertOrderedList');
+                else if (cmd === 'h3') document.execCommand('formatBlock', false, 'H3');
+                else if (cmd === 'quote') document.execCommand('formatBlock', false, 'BLOCKQUOTE');
+                else if (cmd === 'p') document.execCommand('formatBlock', false, 'P');
+                markDirty();
+            });
+        });
+
+        // Ctrl/Cmd + S shortcut to save
+        document.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                e.preventDefault();
+                saveAll();
+            }
+        });
+
+        window.addEventListener('beforeunload', (e) => {
+            if (isDirty) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
         });
 
         if (chapterTitleEl && eyebrowEl) {
@@ -251,21 +299,16 @@
         const appContainer = document.querySelector('.app-container');
         if (sidebarToggle && appContainer) {
             sidebarToggle.addEventListener('click', () => {
-                if (window.innerWidth <= 900) {
-                    appContainer.classList.toggle('sidebar-open');
-                } else {
-                    document.body.classList.toggle('sidebar-collapsed');
-                }
+                if (window.innerWidth <= 767) appContainer.classList.toggle('sidebar-open');
+                else appContainer.classList.toggle('sidebar-collapsed');
             });
         }
         if (sidebarClose && appContainer) {
-            sidebarClose.addEventListener('click', () => {
-                appContainer.classList.remove('sidebar-open');
-            });
+            sidebarClose.addEventListener('click', () => appContainer.classList.remove('sidebar-open'));
         }
         if (appContainer) {
             appContainer.addEventListener('click', (e) => {
-                if (window.innerWidth <= 900 && appContainer.classList.contains('sidebar-open') && e.target === appContainer) {
+                if (window.innerWidth <= 767 && appContainer.classList.contains('sidebar-open') && e.target === appContainer) {
                     appContainer.classList.remove('sidebar-open');
                 }
             });
@@ -309,6 +352,12 @@
                     );
                     const chData = await chResp.json();
                     if (!chResp.ok) throw new Error(chData.error || 'Could not save chapter.');
+
+                    // Remove review warning UI once cleanly saved
+                    const reviewBanner = chapterArticle.querySelector('.boundary-review-note');
+                    if (reviewBanner) reviewBanner.remove();
+                    const activeDot = document.querySelector(`.sidebar-link[data-chapter-id="${chapterId}"] .boundary-review-dot`);
+                    if (activeDot) activeDot.remove();
                 }
 
                 for (const input of sidebarTitleInputs) {
@@ -337,7 +386,7 @@
                     if (!input.hidden) input.closest('.draft-sidebar-item')?.querySelector('.draft-sidebar-title-toggle')?.click();
                 });
 
-                if (floatingSaveBtn) floatingSaveBtn.classList.add('hidden');
+                clearDirty();
                 notify('Saved book details, chapter content, and headings', 'success');
             } catch (err) {
                 notify(err.message || 'Save failed.', 'error');
@@ -346,9 +395,7 @@
             }
         }
 
-        saveButtons.forEach((btn) => {
-            btn.addEventListener('click', saveAll);
-        });
+        saveButtons.forEach((btn) => btn.addEventListener('click', saveAll));
 
         const coverInput = document.getElementById('draft-cover-file');
         const coverButton = document.getElementById('draft-cover-change');
@@ -397,6 +444,7 @@
                     );
                     const data = await resp.json();
                     if (!resp.ok) throw new Error(data.error || 'Could not delete chapter.');
+                    clearDirty();
                     window.location.href = '/books/' + encodeURIComponent(slug) + '/edit';
                 } catch (err) {
                     notify(err.message, 'error');
@@ -416,10 +464,15 @@
                     const data = await resp.json();
                     if (!resp.ok) throw new Error(data.error || 'Could not submit for review.');
                     const pill = document.getElementById('book-status-pill');
+                    const sidebarPill = document.getElementById('sidebar-status-pill');
                     const stat = document.getElementById('detail-status-stat');
                     if (pill) {
                         pill.textContent = data.book.status;
                         pill.className = 'job-status-pill status-' + data.book.status;
+                    }
+                    if (sidebarPill) {
+                        sidebarPill.textContent = data.book.status;
+                        sidebarPill.className = 'job-status-pill status-' + data.book.status;
                     }
                     if (stat) stat.textContent = data.book.status;
                     setBusy(submitBtn, false);
@@ -442,6 +495,7 @@
                     const resp = await fetch('/api/books/' + encodeURIComponent(slug), { method: 'DELETE' });
                     const data = await resp.json();
                     if (!resp.ok) throw new Error(data.error || 'Could not delete book.');
+                    clearDirty();
                     window.location.href = '/books';
                 } catch (err) {
                     notify(err.message, 'error');
@@ -461,6 +515,24 @@
             notify(msg, 'error');
         }
 
+        function removeCardSmoothly(card) {
+            if (!card) return;
+            card.classList.add('is-removing');
+            setTimeout(() => card.remove(), 240);
+        }
+
+        // Quick rejection reason chips
+        document.querySelectorAll('.js-mod-preset').forEach(function (chip) {
+            chip.addEventListener('click', function () {
+                const slug = chip.dataset.slug;
+                const reasonInput = document.querySelector('.js-mod-reason[data-slug="' + slug + '"]');
+                if (reasonInput) {
+                    reasonInput.value = chip.dataset.reason || '';
+                    reasonInput.focus();
+                }
+            });
+        });
+
         document.querySelectorAll('.js-mod-approve').forEach(function (btn) {
             btn.addEventListener('click', async function () {
                 if (modError) modError.classList.add('hidden');
@@ -474,8 +546,7 @@
                     });
                     const data = await resp.json();
                     if (!resp.ok) throw new Error(data.error || 'Approval failed.');
-                    const card = btn.closest('.mod-card');
-                    if (card) card.remove();
+                    removeCardSmoothly(btn.closest('.mod-card'));
                     notify('Book approved and published', 'success');
                 } catch (err) {
                     showModError(err.message);
@@ -503,8 +574,7 @@
                     });
                     const data = await resp.json();
                     if (!resp.ok) throw new Error(data.error || 'Rejection failed.');
-                    const card = btn.closest('.mod-card');
-                    if (card) card.remove();
+                    removeCardSmoothly(btn.closest('.mod-card'));
                     notify('Book rejected with feedback.', 'info');
                 } catch (err) {
                     showModError(err.message);

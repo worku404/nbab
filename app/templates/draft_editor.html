@@ -5,8 +5,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Edit — {{ book.title_am }} | {{ book.title_en }}</title>
-    <meta name="theme-color" content="#F4F6F4" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#101A20" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#F7F3EB" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#14110F" media="(prefers-color-scheme: dark)">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/favicon.svg') }}">
     <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32x32.png') }}">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
@@ -16,7 +16,9 @@
         (function () {
             try {
                 var t = localStorage.getItem('theme');
-                if (!t) t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                if (t !== 'light' && t !== 'dark' && t !== 'sepia') {
+                    t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                }
                 document.documentElement.setAttribute('data-theme', t);
                 var l = localStorage.getItem('lang');
                 if (l === 'am' || l === 'en') document.documentElement.setAttribute('lang', l);
@@ -26,12 +28,10 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Noto+Sans+Ethiopic:wght@400;500;600&family=Noto+Serif+Ethiopic:wght@400;500;600&display=swap"
-        rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Menbere:wght@400;500;600;700&family=Noto+Serif+Ethiopic:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.0.14') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/reading-room.css', v='1.0.1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='3.0.0') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reading-room.css', v='3.0.0') }}">
 </head>
 
 <body class="draft-shell-page" data-logged-in="{{ 'true' if nav_logged_in else 'false' }}">
@@ -152,11 +152,11 @@
                     </button>
 
                     <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle Reading Mode" title="Toggle Light/Dark Theme">
-                        <svg class="moon-icon" viewBox="0 0 24 24" width="20" height="20" fill="none"
+                        <svg class="moon-icon" viewBox="0 0 24 24" width="19" height="19" fill="none"
                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
                         </svg>
-                        <svg class="sun-icon" viewBox="0 0 24 24" width="20" height="20" fill="none"
+                        <svg class="sun-icon" viewBox="0 0 24 24" width="19" height="19" fill="none"
                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
                             <circle cx="12" cy="12" r="5"></circle>
                             <line x1="12" y1="1" x2="12" y2="3"></line>
@@ -282,6 +282,22 @@
                                 aria-label="Chapter title">{{ selected_chapter.title }}</h2>
                         </header>
 
+                        <div class="editor-format-bar" role="toolbar" aria-label="Formatting tools">
+                            <div class="editor-format-tools">
+                                <button type="button" class="fmt-btn" data-fmt="bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
+                                <button type="button" class="fmt-btn" data-fmt="italic" title="Italic (Ctrl+I)"><em>I</em></button>
+                                <button type="button" class="fmt-btn" data-fmt="h3" title="Subheading">H3</button>
+                                <button type="button" class="fmt-btn" data-fmt="ul" title="Bullet list">• List</button>
+                                <button type="button" class="fmt-btn" data-fmt="ol" title="Numbered list">1. List</button>
+                                <button type="button" class="fmt-btn" data-fmt="quote" title="Blockquote">“Quote”</button>
+                                <button type="button" class="fmt-btn" data-fmt="p" title="Normal paragraph">¶</button>
+                            </div>
+                            <div class="editor-word-stats">
+                                <span id="editor-word-count">0 words</span>
+                                <span class="editor-dirty-pill hidden" id="editor-dirty-pill">Unsaved</span>
+                            </div>
+                        </div>
+
                         <div class="law-body inline-editable-body"
                              id="edit-chapter-body"
                              contenteditable="true"
@@ -308,14 +324,14 @@
     </div>
 
     <button type="button" class="btn-lapis floating-save-btn js-save-all hidden" id="floating-save-btn"
-            data-am="ለውጦችን አስቀምጥ" data-en="Save Changes">
+            data-am="ለውጦችን አስቀምጥ (Ctrl+S)" data-en="Save Changes (Ctrl+S)">
         {{ 'Save Changes' if ui_lang == 'en' else 'ለውጦችን አስቀምጥ' }}
     </button>
 
     <div id="toast-notification" class="toast" role="alert" aria-live="polite"></div>
 
-    <script src="{{ url_for('static', filename='js/platform.js', v='2.0.5') }}"></script>
-    <script src="{{ url_for('static', filename='js/editor.js', v='2.0.6') }}"></script>
+    <script src="{{ url_for('static', filename='js/platform.js', v='3.0.0') }}"></script>
+    <script src="{{ url_for('static', filename='js/editor.js', v='3.0.0') }}"></script>
 </body>
 
 </html>

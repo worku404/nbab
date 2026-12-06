@@ -5,8 +5,8 @@
 {% block content %}
 <section class="editor-page">
     <header class="upload-header">
-        <p class="upload-eyebrow" data-am="የአስተዳዳሪ ግምገማ" data-en="Admin Moderation">
-            {{ 'Admin Moderation' if ui_lang == 'en' else 'የአስተዳዳሪ ግምገማ' }}
+        <p class="upload-eyebrow" data-am="የአስተዳዳሪ ግምገማ" data-en="ADMIN MODERATION">
+            {{ 'ADMIN MODERATION' if ui_lang == 'en' else 'የአስተዳዳሪ ግምገማ' }}
         </p>
         <h1 class="upload-title" data-am="ለሕዝብ ይሁንታ የቀረቡ መጻሕፍት" data-en="Pending Public Reviews">
             {{ 'Pending Public Reviews' if ui_lang == 'en' else 'ለሕዝብ ይሁንታ የቀረቡ መጻሕፍት' }}
@@ -28,7 +28,7 @@
             <div class="mod-card-head">
                 <div class="mod-card-identity">
                     {% if book.cover_static %}
-                    <img src="{{ book.cover_static }}" alt="{{ book.title_en }}" class="mod-card-cover" width="56" height="74">
+                    <img src="{{ book.cover_static }}" alt="{{ book.title_en }}" class="mod-card-cover" width="60" height="80">
                     {% endif %}
                     <div>
                         <h2 class="upload-card-title">{{ book.title_en }}</h2>
@@ -53,6 +53,12 @@
                         data-am="አጽድቅ እና አትም" data-en="Approve & Publish">
                     Approve & Publish
                 </button>
+                <div class="mod-quick-reasons" aria-label="Quick rejection reasons">
+                    <button type="button" class="mod-reason-chip js-mod-preset" data-slug="{{ book.slug }}" data-reason="OCR formatting needs cleanup">OCR formatting</button>
+                    <button type="button" class="mod-reason-chip js-mod-preset" data-slug="{{ book.slug }}" data-reason="Missing or misordered chapters">Chapter order</button>
+                    <button type="button" class="mod-reason-chip js-mod-preset" data-slug="{{ book.slug }}" data-reason="Incomplete metadata or cover">Metadata / cover</button>
+                    <button type="button" class="mod-reason-chip js-mod-preset" data-slug="{{ book.slug }}" data-reason="Duplicate upload">Duplicate</button>
+                </div>
                 <div class="mod-reject-group">
                     <input type="text" class="editor-input js-mod-reason" data-slug="{{ book.slug }}"
                            placeholder="Rejection reason (required to reject)">
@@ -69,5 +75,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/editor.js') }}?v=2.0.5"></script>
+<script src="{{ url_for('static', filename='js/editor.js') }}?v=3.0.0"></script>
 {% endblock %}
