@@ -1,4 +1,4 @@
-"""Gemini API client with multi-key rotation for PDF cleaning and structuring."""
+"""Gemini API client with resilient multi-key rotation, truncation detection, and structured schemas."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import os
 import re
 import threading
 import time
-from typing import TYPE_CHECKING, Callable, Mapping, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -18,9 +18,38 @@ if TYPE_CHECKING:
 
 
 DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
-DEFAULT_LOOKAHEAD = 2
-PAGE_HINT_SLACK_PAGES = 2
+DEFAULT_LOOKAHEAD = 5
+PAGE_HINT_SLACK_PAGES = 3
+DEFAULT_TIMEOUT_SECONDS = 120
+DEFAULT_MAX_OUTPUT_TOKENS = 8192
+
 logger = logging.getLogger(__name__)
+
+_METADATA_SCHEMA: dict = {
+    "type": "OBJECT",
+    "properties": {
+        "title_en": {"type": "STRING"},
+        "title_am": {"type": "STRING"},
+        "author_en": {"type": "STRING"},
+        "author_am": {"type": "STRING"},
+        "description_en": {"type": "STRING"},
+        "description_am": {"type": "STRING"},
+        "languages": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "chapter_label_en": {"type": "STRING"},
+        "chapter_label_am": {"type": "STRING"},
+    },
+    "required": [
+        "title_en",
+        "title_am",
+        "author_en",
+        "author_am",
+        "description_en",
+        "description_am",
+        "languages",
+        "chapter_label_en",
+        "chapter_label_am",
+    ],
+}
 
 _TOC_EXTRACTION_SCHEMA: dict = {
     "type": "ARRAY",
@@ -54,6 +83,7 @@ _STRUCTURED_CHUNK_SCHEMA: dict = {
     },
     "required": ["segments"],
 }
+
 _KEY_ENV_NAMES = (
     "GEMINI_API_KEY",
     "API1_KEY",
@@ -75,15 +105,27 @@ class GeminiConfigError(GeminiError):
 
 
 class GeminiRateLimitError(GeminiError):
-    """Raised when a Gemini API key hits HTTP 429 or transient quota limits."""
+    """Raised when a Gemini API key hits HTTP 429, 5xx, timeout, or transient network limits."""
+
+
+class GeminiKeyRejectedError(GeminiError):
+    """Raised when one API key is rejected (400/401/403) so the pool can drop that key."""
 
 
 class GeminiMalformedResponseError(GeminiError):
     """Raised when Gemini returns invalid JSON or fails structured schema shape."""
 
 
+class GeminiTruncatedResponseError(GeminiMalformedResponseError):
+    """Raised when Gemini hits MAX_TOKENS and truncates structured output."""
+
+
 def _safe_failure_kind(exc: Exception) -> str:
-    """Return a low-risk category for diagnostics without logging error payloads."""
+    """Return a low-risk category for diagnostics without logging sensitive payloads."""
+    if isinstance(exc, GeminiTruncatedResponseError):
+        return "max_tokens"
+    if isinstance(exc, GeminiKeyRejectedError):
+        return "key_rejected"
     message = str(exc).lower()
     if "timed out" in message or "timeout" in message:
         return "timeout"
@@ -102,7 +144,8 @@ class GeminiConfig:
     api_keys: tuple[str, ...]
     model: str = DEFAULT_GEMINI_MODEL
     api_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
-    timeout_seconds: int = 45
+    timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS
+    max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
     diagnostics_enabled: bool = False
 
     @classmethod
@@ -116,49 +159,65 @@ class GeminiConfig:
 
         if not keys:
             raise GeminiConfigError(
-                "Missing Gemini API key. Set GEMINI_API_KEY (and optional API2_KEY..API7_KEY)."
+                "Missing Gemini API key. Set GEMINI_API_KEY (and optional API1_KEY..API7_KEY)."
             )
 
         model = (source.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL).strip()
         if not model:
             raise GeminiConfigError("GEMINI_MODEL cannot be empty.")
 
+        timeout_raw = (source.get("GEMINI_TIMEOUT_SECONDS") or "").strip()
+        timeout_seconds = int(timeout_raw) if timeout_raw.isdigit() else DEFAULT_TIMEOUT_SECONDS
+
+        max_tok_raw = (source.get("GEMINI_MAX_OUTPUT_TOKENS") or "").strip()
+        max_output_tokens = int(max_tok_raw) if max_tok_raw.isdigit() else DEFAULT_MAX_OUTPUT_TOKENS
+
         diagnostics_enabled = (
             (source.get("PDF_RUNTIME") or "").strip().lower() == "local"
-            or (source.get("GEMINI_DIAGNOSTICS") or "").strip().lower() in {
-                "1", "true", "yes", "on"
-            }
+            or (source.get("GEMINI_DIAGNOSTICS") or "").strip().lower()
+            in {"1", "true", "yes", "on"}
         )
         return cls(
             api_keys=tuple(keys),
             model=model,
+            timeout_seconds=max(15, timeout_seconds),
+            max_output_tokens=max(1024, max_output_tokens),
             diagnostics_enabled=diagnostics_enabled,
         )
 
 
 class GeminiKeyPool:
-    """Thread-safe round-robin API key pool."""
+    """Thread-safe round-robin API key pool with dead-key quarantine."""
 
     def __init__(self, keys: tuple[str, ...]) -> None:
         if not keys:
             raise GeminiConfigError("GeminiKeyPool requires at least one API key.")
-        self._keys = keys
+        self._keys = list(keys)
+        self._dead: set[str] = set()
         self._lock = threading.Lock()
         self._idx = 0
 
     def next_key(self) -> str:
         with self._lock:
-            key = self._keys[self._idx % len(self._keys)]
+            alive = [k for k in self._keys if k not in self._dead]
+            if not alive:
+                raise GeminiConfigError("All configured Gemini API keys were rejected (401/403).")
+            key = alive[self._idx % len(alive)]
             self._idx += 1
             return key
 
+    def mark_dead(self, key: str) -> None:
+        with self._lock:
+            self._dead.add(key)
+
     @property
     def size(self) -> int:
-        return len(self._keys)
+        with self._lock:
+            return sum(1 for k in self._keys if k not in self._dead)
 
 
 class GeminiFormatter:
-    """Calls Gemini 3.1 Flash Lite to extract metadata and structure OCR markdown."""
+    """Calls Gemini to extract metadata, detect/select chapters, and structure OCR markdown."""
 
     DEFAULT_BACKOFF_SECONDS = (2.0, 4.0, 8.0, 16.0)
 
@@ -194,17 +253,21 @@ class GeminiFormatter:
         request_label: str = "unlabeled",
         semantic_attempt: int = 1,
     ) -> str:
-        """Send a prompt to Gemini, rotating keys and backing off on 429/5xx."""
+        """Send a prompt to Gemini, quarantining bad keys and backing off on 429/5xx."""
         if not prompt or not prompt.strip():
             raise ValueError("Prompt must not be empty.")
 
         max_rounds = len(self._backoff_seconds) + 1
-        max_api_attempts = self._pool.size * max_rounds
         last_error: Optional[Exception] = None
         api_attempt = 0
 
         for round_idx in range(max_rounds):
-            for _ in range(self._pool.size):
+            keys_to_try = self._pool.size
+            if keys_to_try <= 0:
+                raise GeminiConfigError("All configured Gemini API keys were rejected.")
+            max_api_attempts = keys_to_try * max_rounds
+
+            for _ in range(keys_to_try):
                 api_key = self._pool.next_key()
                 api_attempt += 1
                 started_at = time.monotonic()
@@ -219,12 +282,27 @@ class GeminiFormatter:
                         api_attempt=api_attempt,
                         started_at=started_at,
                     )
+                except GeminiKeyRejectedError as exc:
+                    last_error = exc
+                    self._pool.mark_dead(api_key)
+                    logger.warning(
+                        "Gemini API key rejected (%s); quarantined key, %d healthy key(s) remaining.",
+                        _safe_failure_kind(exc),
+                        self._pool.size,
+                    )
+                    if self._pool.size == 0:
+                        raise GeminiError(f"All Gemini API keys were rejected: {exc}") from exc
+                    continue
                 except GeminiRateLimitError as exc:
                     last_error = exc
                     if self._retry_observer is not None:
                         try:
                             self._retry_observer({
-                                "event_type": "gemini_api_retry" if api_attempt < max_api_attempts else "gemini_api_failed",
+                                "event_type": (
+                                    "gemini_api_retry"
+                                    if api_attempt < max_api_attempts
+                                    else "gemini_api_failed"
+                                ),
                                 "request_label": request_label,
                                 "semantic_attempt": semantic_attempt,
                                 "api_attempt": api_attempt,
@@ -279,7 +357,10 @@ class GeminiFormatter:
             f"{self._config.api_base_url.rstrip('/')}/models/{self._config.model}"
             f":generateContent?key={api_key}"
         )
-        gen_cfg: dict = {"temperature": temperature}
+        gen_cfg: dict[str, Any] = {
+            "temperature": temperature,
+            "maxOutputTokens": self._config.max_output_tokens,
+        }
         if response_schema is not None:
             gen_cfg["responseMimeType"] = "application/json"
             gen_cfg["responseSchema"] = response_schema
@@ -303,9 +384,17 @@ class GeminiFormatter:
                 raw = resp.read().decode("utf-8")
         except HTTPError as exc:
             if exc.code in (429, 500, 502, 503, 504):
-                raise GeminiRateLimitError(
-                    f"Gemini API temporary HTTP {exc.code}"
-                ) from exc
+                raise GeminiRateLimitError(f"Gemini API temporary HTTP {exc.code}") from exc
+            if exc.code in (401, 403):
+                raise GeminiKeyRejectedError(f"Gemini API key rejected with HTTP {exc.code}") from exc
+            if exc.code == 400:
+                err_body = ""
+                try:
+                    err_body = exc.read().decode("utf-8", errors="ignore").lower()
+                except Exception:
+                    pass
+                if "api key" in err_body or "api_key" in err_body:
+                    raise GeminiKeyRejectedError("Gemini API key invalid (HTTP 400)") from exc
             raise GeminiError(f"Gemini API failed with HTTP {exc.code}") from exc
         except URLError as exc:
             raise GeminiRateLimitError(f"Gemini network error: {exc.reason}") from exc
@@ -315,11 +404,13 @@ class GeminiFormatter:
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as exc:
-            raise GeminiError("Unexpected Gemini API response structure.") from exc
+            raise GeminiMalformedResponseError("Unexpected non-JSON Gemini API response.") from exc
 
         candidates = data.get("candidates", []) if isinstance(data, dict) else []
         text = ""
-        if isinstance(candidates, list) and candidates:
+        finish_reason = "unknown"
+        if isinstance(candidates, list) and candidates and isinstance(candidates[0], dict):
+            finish_reason = str(candidates[0].get("finishReason") or "unknown")
             candidate_content = candidates[0].get("content", {})
             parts = candidate_content.get("parts", []) if isinstance(candidate_content, dict) else []
             if isinstance(parts, list):
@@ -331,11 +422,6 @@ class GeminiFormatter:
 
         if self._config.diagnostics_enabled:
             usage = data.get("usageMetadata") or {}
-            finish_reasons = [
-                str(candidate.get("finishReason") or "unknown")
-                for candidate in candidates
-                if isinstance(candidate, dict)
-            ]
             elapsed_ms = (
                 round((time.monotonic() - started_at) * 1000)
                 if started_at is not None
@@ -348,7 +434,7 @@ class GeminiFormatter:
                 semantic_attempt,
                 api_attempt,
                 elapsed_ms,
-                ",".join(finish_reasons) or "none",
+                finish_reason,
                 len(candidates) if isinstance(candidates, list) else 0,
                 usage.get("promptTokenCount", "unavailable"),
                 usage.get("candidatesTokenCount", "unavailable"),
@@ -356,72 +442,96 @@ class GeminiFormatter:
                 usage.get("totalTokenCount", "unavailable"),
                 len(text),
             )
+
+        if finish_reason == "MAX_TOKENS":
+            raise GeminiTruncatedResponseError(
+                f"Gemini response hit MAX_TOKENS on {request_label} (response_chars={len(text)})."
+            )
         if not text:
-            raise GeminiError("Gemini API returned an empty or unexpected response.")
+            raise GeminiMalformedResponseError(
+                f"Gemini returned an empty response (finishReason={finish_reason})."
+            )
         return text
 
     def extract_metadata(self, front_matter_md: str, pdf_meta: dict) -> dict:
-        """Infer bilingual book metadata from the front matter."""
+        """Infer bilingual book metadata using strict JSON schema output."""
         prompt = (
             "You are preparing an uploaded PDF book for a bilingual Amharic/English reading app.\n"
-            "Analyze the PDF metadata and the front-matter markdown below.\n"
-            "Return ONLY valid JSON (no markdown fences) with these exact keys:\n"
-            "{\n"
-            '  "title_en": "English title (translate or transliterate if Amharic-only)",\n'
-            '  "title_am": "Amharic title (translate or keep original if Amharic)",\n'
-            '  "author_en": "Author name in English or empty string",\n'
-            '  "author_am": "Author name in Amharic or same as author_en",\n'
-            '  "description_en": "2-sentence summary in English",\n'
-            '  "description_am": "2-sentence summary in Amharic",\n'
-            '  "languages": ["am"] or ["en"] or ["am", "en"],\n'
-            '  "chapter_label_en": "Chapter" or "Topic",\n'
-            '  "chapter_label_am": "ምዕራፍ" or "ርዕስ",\n'
-            "}\n\n"
+            "Analyze the PDF metadata and opening text below.\n"
+            "Return ONLY valid JSON matching the schema:\n"
+            "- title_en: English title (translate or transliterate if Amharic-only)\n"
+            "- title_am: Amharic title (translate or keep original if Amharic)\n"
+            "- author_en: Author name in English or empty string\n"
+            "- author_am: Author name in Amharic or same as author_en\n"
+            "- description_en: 2-sentence summary in English\n"
+            "- description_am: 2-sentence summary in Amharic\n"
+            '- languages: ["am"], ["en"], or ["am", "en"]\n'
+            '- chapter_label_en: "Chapter" or "Topic"\n'
+            '- chapter_label_am: "ምዕራፍ" or "ርዕስ"\n\n'
             f"PDF Metadata: {json.dumps(pdf_meta, ensure_ascii=False)}\n\n"
-            f"Front Matter:\n{front_matter_md[:14000]}"
+            f"Opening Text:\n{front_matter_md[:12000]}"
         )
         raw = self.generate_text(
             prompt,
             temperature=0.1,
+            response_schema=_METADATA_SCHEMA,
             request_label="metadata",
         )
         cleaned = _strip_json_fences(raw)
         try:
             parsed = json.loads(cleaned)
         except json.JSONDecodeError as exc:
-            raise GeminiError(f"Gemini returned invalid metadata JSON: {exc}") from exc
+            raise GeminiMalformedResponseError(f"Gemini returned invalid metadata JSON: {exc}") from exc
 
         if not isinstance(parsed, dict):
-            raise GeminiError("Gemini metadata response must be a JSON object.")
-        if not parsed.get("title_en") or not parsed.get("title_am"):
-            raise GeminiError("Gemini metadata response missing required titles.")
-        if not isinstance(parsed.get("languages"), list) or not parsed["languages"]:
-            raise GeminiError("Gemini metadata response missing languages list.")
+            raise GeminiMalformedResponseError("Gemini metadata response must be a JSON object.")
+
+        fallback_title = str(pdf_meta.get("title") or "Untitled Book").strip() or "Untitled Book"
+        parsed["title_en"] = str(parsed.get("title_en") or fallback_title).strip() or fallback_title
+        parsed["title_am"] = str(parsed.get("title_am") or parsed["title_en"]).strip() or parsed["title_en"]
+        langs = parsed.get("languages")
+        if not isinstance(langs, list) or not [x for x in langs if str(x).strip()]:
+            parsed["languages"] = ["en"]
+        parsed["chapter_label_en"] = str(parsed.get("chapter_label_en") or "Chapter").strip() or "Chapter"
+        parsed["chapter_label_am"] = str(parsed.get("chapter_label_am") or "ምዕራፍ").strip() or "ምዕራፍ"
         return parsed
 
-    def extract_toc_from_pages(self, toc_pages_md: str) -> list[dict]:
-        """Extract printed TOC entries from selected contents-page OCR."""
+    def extract_toc_from_pages(
+        self,
+        toc_pages_md: str,
+        retry_reason: Optional[str] = None,
+    ) -> list[dict]:
+        """Extract printed TOC entries from opening/closing preview pages."""
+        retry_note = (
+            f"\nPREVIOUS ATTEMPT ISSUE:\n{retry_reason}\n"
+            "Return strictly valid JSON array matching the schema.\n"
+            if retry_reason
+            else ""
+        )
         prompt = (
-            "You are reading OCR text from the PDF's opening pages (at most the first 10 physical PDF pages).\n"
-            "Find the printed table of contents anywhere in these pages, then extract only its top-level chapter entries. "
-            "Do not assume the contents heading or entries are on a particular page. Inspect all supplied page text and use it as the source of truth.\n"
+            "You are reading extracted text from a PDF's opening pages (and possibly closing pages for back-of-book TOCs).\n"
+            "Find the printed table of contents anywhere in these pages, then extract ONLY its top-level chapter entries.\n"
             "Rules:\n"
-            "1. Return ONLY a JSON array of objects with label, title, and page.\n"
-            "2. Inspect all supplied pages. Read only contents rows; stop at ordinary chapter body text even if more pages were supplied.\n"
-            "3. Preserve the original language and script. Correct distorted OCR in a chapter title when the intended printed wording is recoverable from the TOC context, using its nearby printed page number as a clue when available; never copy garbled OCR as a title or invent unsupported wording. Return every recoverable top-level chapter title, and never return an empty title. If fewer than two usable chapter titles can be recovered, return an empty JSON array.\n"
-            "4. Return the main chapter or group headings, not every topic listed beneath them. Numbered or indented items grouped under a parent heading are subsections, not separate chapters, unless the contents page clearly presents them as top-level chapters.\n"
-            "5. Use hierarchy clues together: explicit chapter labels (such as 'Chapter' or 'ምዕራፍ') are strong evidence, but are not required. Also consider grouping, indentation, numbering patterns, spacing, and page sequence. OCR may distort or omit a label, so do not rely on an exact keyword alone.\n"
-            "6. When the hierarchy is ambiguous, prefer clearly supported parent chapter headings and omit doubtful subordinate topics rather than inflating the chapter count. Do not invent parent headings or titles.\n"
-            "7. Put a chapter's structural label in 'label' and its descriptive heading in 'title'. If there is no separate label or descriptive title, use the printed heading for the available field(s).\n"
-            "8. 'page' is the printed starting page of the top-level chapter, not the physical PDF page number. Use null if no printed page is legible.\n"
-            "9. Return chapter entries in printed reading order. Exclude subsection rows, the contents heading, front matter, and non-chapter text. If no chapter rows are present in the supplied pages, return an empty array [].\n\n"
-            f"Selected TOC page OCR:\n{toc_pages_md}"
+            "1. Return ONLY a JSON array of objects with 'label', 'title', and 'page'.\n"
+            "2. Inspect all supplied pages. Read only contents rows; stop at ordinary chapter body text.\n"
+            "3. Preserve the original language and script (Amharic, English, etc.). Repair minor OCR character distortions "
+            "when the printed wording is clear from context, but never invent titles or return empty titles. "
+            "If fewer than two genuine chapter rows exist, return [].\n"
+            "4. Return top-level chapters, NOT subsections listed underneath them. Indented or decimal-numbered items (e.g. 1.1, 1.2) are subsections.\n"
+            "5. Use explicit labels ('Chapter', 'ምዕራፍ', 'Part', 'ክፍል') together with numbering, grouping, and page progression.\n"
+            "6. Put structural labels in 'label' and the descriptive heading in 'title'.\n"
+            "7. 'page' is the printed starting page number (integer) or null if illegible.\n"
+            "8. Exclude front-matter rows like Cover, Copyright, Dedication, Preface, Foreword, Table of Contents.\n"
+            "9. Return entries in printed reading order. If no printed TOC exists in the supplied pages, return [].\n"
+            f"{retry_note}\n"
+            f"Preview Pages:\n{toc_pages_md[:24000]}"
         )
         raw = self.generate_text(
             prompt,
             temperature=0.0,
             response_schema=_TOC_EXTRACTION_SCHEMA,
             request_label="toc_extraction",
+            semantic_attempt=2 if retry_reason else 1,
         )
         cleaned = _strip_json_fences(raw)
         try:
@@ -430,6 +540,43 @@ class GeminiFormatter:
             raise GeminiMalformedResponseError(f"Gemini returned invalid TOC JSON: {exc}") from exc
         if not isinstance(parsed, list):
             raise GeminiMalformedResponseError("Gemini TOC response must be a JSON array.")
+        return parsed
+
+    def select_chapters_from_headings(
+        self,
+        candidates: Sequence[dict[str, Any]],
+        total_pages: int,
+    ) -> list[dict]:
+        """Select true top-level chapter headings from candidate headings extracted across a TOC-less book."""
+        lines = [
+            f"page {c['page']} ({c.get('kind', 'heading')}): {c['text']}"
+            for c in candidates[:140]
+        ]
+        prompt = (
+            f"This {total_pages}-page book has no printed Table of Contents.\n"
+            "Below are candidate headings extracted in reading order with their physical PDF page numbers.\n"
+            "Select ONLY the true top-level chapters or major sections to split the book cleanly.\n"
+            "Rules:\n"
+            "1. Return ONLY a JSON array of objects with 'label', 'title', and 'page' (exact PDF page integer from the list).\n"
+            "2. Preserve original language/script and exact wording.\n"
+            "3. Exclude running headers, book title repetitions, minor subsections, exercises, figure captions, and front matter (Cover, Copyright, Preface, Foreword, Dedication).\n"
+            "4. Keep entries in strictly ascending page order.\n"
+            "5. If no clear top-level chapter headings appear in the list, return [].\n\n"
+            "Candidate Headings:\n" + "\n".join(lines)
+        )
+        raw = self.generate_text(
+            prompt,
+            temperature=0.0,
+            response_schema=_TOC_EXTRACTION_SCHEMA,
+            request_label="toc_heading_inference",
+        )
+        cleaned = _strip_json_fences(raw)
+        try:
+            parsed = json.loads(cleaned)
+        except json.JSONDecodeError as exc:
+            raise GeminiMalformedResponseError(f"Gemini returned invalid heading-TOC JSON: {exc}") from exc
+        if not isinstance(parsed, list):
+            raise GeminiMalformedResponseError("Gemini heading-TOC response must be a JSON array.")
         return parsed
 
     def process_structured_chunk(
@@ -442,6 +589,8 @@ class GeminiFormatter:
         retry_reason: Optional[str] = None,
         temperature: float = 0.1,
         request_attempt: int = 1,
+        text_only_scanned_pdf: bool = False,
+        previous_tail: str = "",
     ) -> dict:
         """Clean one chunk and emit ordered TOC-anchored segments JSON."""
         window_lines: list[str] = []
@@ -450,9 +599,7 @@ class GeminiFormatter:
                 lo = max(1, entry.page_hint - PAGE_HINT_SLACK_PAGES)
                 hi = entry.page_hint + PAGE_HINT_SLACK_PAGES
                 window_lines.append(
-                    f"{entry.index}: {entry.title} "
-                    f"(expected near PDF pages {lo}-{hi}; may be wrong; "
-                    f"if the title is not there, look elsewhere in this chunk; never invent)"
+                    f"{entry.index}: {entry.title} (expected near PDF pages {lo}-{hi}; soft hint only)"
                 )
             else:
                 window_lines.append(f"{entry.index}: {entry.title}")
@@ -460,33 +607,48 @@ class GeminiFormatter:
         open_desc = (
             f"{open_index}"
             if open_index is not None
-            else "None (no chapter opened yet; before the first listed chapter)"
+            else "None (before Chapter 1 starts; pre-Chapter-1 front matter must use chapter_index = null)"
         )
         retry_block = (
             f"\nPREVIOUS RESPONSE FAILED VALIDATION:\n{retry_reason}\n"
-            "Fix this exact problem in your output while following all rules strictly.\n"
+            "Fix this exact problem while obeying all rules.\n"
             if retry_reason
             else ""
         )
+        tail_block = (
+            f"\nREAD-ONLY CONTEXT FROM END OF PREVIOUS CHUNK (DO NOT REPEAT THIS TEXT):\n"
+            f"\"\"\"\n{previous_tail}\n\"\"\"\n"
+            if previous_tail
+            else ""
+        )
+        source_mode_instructions = (
+            "SOURCE MODE: Text-only OCR from a scanned PDF. Images were not preserved as assets. "
+            "Treat figure OCR text as source text in reading order. Do not invent image tags or missing visual content.\n"
+            if text_only_scanned_pdf
+            else "SOURCE MODE: Mixed/native PDF extraction. Preserve every valid image tag ![...](...) verbatim in source order; never invent new ones.\n"
+        )
+
         prompt = (
-            "You are cleaning one sequential PDF chunk and mapping its text onto the book's exact Table of Contents window.\n"
-            "Prompt Rules:\n"
-            "1. Use the listed TOC chapters as the chapter map. Use the surrounding text and reading order to identify a chapter transition; OCR may distort, split, or omit the printed heading. Keep ordinary headings inside the current chapter. Use ### for subsection headings inside markdown.\n"
-            "2. The text at the start of the chunk may continue the open chapter: return it as a segment with chapter_index = the open chapter's index, title = \"\", and source_start = \"\".\n"
-            "3. A heading may be OCR-distorted or wrapped across lines. Use its wording plus nearby content and TOC order to decide whether it starts a listed chapter; do not require an exact title match. A repeated running header or cross-reference is not by itself a new chapter. If uncertain, continue the open chapter rather than inventing a transition.\n"
-            "4. When a new chapter starts, start a segment with its listed index and title. Include a short source_start quote when it is easy to identify; the quote is only a location hint. Do not repeat the title or a \"CHAPTER N\" label inside markdown (the app displays the stored title).\n"
-            "5. Keep chapter indices in ascending order. If OCR hides a chapter transition, do not invent a split or title; keep the text with the best-fitting open chapter and let later review resolve any missing TOC entry.\n"
-            "6. Use chapter_index = null for front matter before the first chapter or true back matter after the final chapter. If text between chapters cannot be assigned confidently, keep it with the open chapter instead of returning null. Preserve all text in source order.\n"
-            "7. Preserve every source word and its original reading order. Fix only clear OCR errors and broken Ethiopic/Latin encoding; remove running headers, footers, and standalone page numbers. Do not paraphrase, reorder, summarize, translate, or add content.\n"
-            "8. Format the faithful text as readable Markdown when the source supports it: use headings for actual headings; ordered or unordered lists for visibly enumerated or grouped items; blockquotes for clearly quoted passages; fenced code blocks for source code or commands; tables for content with a clear row-and-column structure; callouts only when the source explicitly marks NOTE, TIP, IMPORTANT, WARNING, or CAUTION; details blocks only for clearly supplementary material that should be collapsible; and strikethrough only when the source visibly has struck-through text. Keep all wording and items in source order. Do not infer these meanings or add labels that are absent from the source.\n"
-            "9. Use formatting sparingly where OCR has lost layout or the source does not clearly support a Markdown structure; keep the text as paragraphs rather than guessing. Do not put essential chapter prose inside a collapsible details block. Preserve every image tag ![...](...) verbatim; never create new ones. Text may be Amharic; do not alter language or script.\n"
-            "10. Return ONLY JSON matching the schema: {\"segments\": [{\"chapter_index\": integer|null, \"title\": string, \"source_start\": string, \"markdown\": string}]}.\n\n"
+            "You are cleaning one sequential PDF chunk and mapping its text onto the book's Table of Contents window.\n"
+            + source_mode_instructions
+            + "Rules:\n"
+            "1. Use the listed TOC window as the chapter map. OCR may distort, split, or omit headings; use surrounding context and order to detect chapter starts. Use ### for subsection headings.\n"
+            "2. Text continuing the currently open chapter uses chapter_index = open_index, title = \"\", source_start = \"\".\n"
+            "3. A repeated running header or cross-reference is NOT a new chapter. When uncertain mid-book, continue the open chapter rather than inventing a split.\n"
+            "4. When a listed chapter starts, emit a new segment with its listed chapter_index, its listed title, and a short verbatim source_start quote from the chunk. Do NOT repeat the chapter title or 'CHAPTER N' heading inside markdown.\n"
+            "5. Keep chapter_index values strictly non-decreasing and inside the allowed TOC window.\n"
+            "6. Front matter BEFORE Chapter 1 (cover, title page, copyright, dedication, preface, foreword, table of contents) and back matter AFTER the final chapter (index, ads, colophon) MUST use chapter_index = null (the app will drop them cleanly). Mid-book text between chapters belongs to the open chapter, not null.\n"
+            "7. Preserve every source word and original reading order inside chapters. Fix clear OCR errors and broken Ethiopic/Latin encoding; strip running headers, footers, and standalone page numbers. Never paraphrase, summarize, translate, or add commentary.\n"
+            "8. Format faithful chapter prose as clean Markdown when the source supports it: headings (##/###), bullet/numbered lists, blockquotes (>), fenced code blocks (```), Markdown tables, and callouts when explicitly marked. Do not guess structure where OCR lost layout.\n"
+            "9. Preserve the original language and script (Amharic/English/etc.). If the chunk contains ONLY droppable front/back matter or blank/unreadable pages, return a single segment with chapter_index = null and markdown = \"\".\n"
+            "10. Return ONLY JSON matching: {\"segments\": [{\"chapter_index\": integer|null, \"title\": string, \"source_start\": string, \"markdown\": string}]}.\n\n"
             f"Chunk {chunk_index + 1} of {total_chunks}\n"
             f"Open chapter index: {open_desc}\n"
-            "Allowed TOC Chapter Window (in reading order):\n"
+            "Allowed TOC Chapter Window:\n"
             + "\n".join(window_lines)
-            + f"\n{retry_block}\n"
-            f"Source Chunk:\n{chunk_md}"
+            + tail_block
+            + retry_block
+            + f"\nSource Chunk:\n{chunk_md}"
         )
 
         pages = [int(page) for page in re.findall(r"<!--\s*page\s+(\d+)\s*-->", chunk_md)]

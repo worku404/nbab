@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import uuid
-import json
 from datetime import datetime, timedelta, timezone
+import json
 from typing import Any, Optional
+import uuid
 
 
 class JobStatus:
@@ -45,6 +45,8 @@ class PdfJobRepository:
     MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB
     MAX_PAGES = 250
     DAILY_USER_LIMIT = 2
+    STALE_UPLOAD_MINUTES = 20
+    STALE_ACTIVE_MINUTES = 90
 
     def __init__(self, db_service: Any):
         if db_service is None:
@@ -97,13 +99,21 @@ class PdfJobRepository:
             )
 
     def has_active_job(self, owner_username: str) -> bool:
+        """Return True if the user has a non-stale active PDF job."""
+        now = datetime.now(timezone.utc)
+        upload_cutoff = (now - timedelta(minutes=self.STALE_UPLOAD_MINUTES)).strftime("%Y-%m-%d %H:%M:%S")
+        active_cutoff = (now - timedelta(minutes=self.STALE_ACTIVE_MINUTES)).strftime("%Y-%m-%d %H:%M:%S")
         cur = self.db_service.execute(
             """
             SELECT 1 FROM pdf_jobs
-            WHERE owner_username = ? AND status IN ('uploading', 'queued', 'extracting', 'formatting')
+            WHERE owner_username = ?
+              AND (
+                  (status = 'uploading' AND updated_at >= ?)
+                  OR (status IN ('queued', 'extracting', 'formatting') AND updated_at >= ?)
+              )
             LIMIT 1
             """,
-            (owner_username.strip(),),
+            (owner_username.strip(), upload_cutoff, active_cutoff),
         )
         row = cur.fetchone()
         cur.close()
@@ -251,6 +261,23 @@ class PdfJobRepository:
             })
         return events
 
+    def get_latest_stage(self, job_id: str, default: str = "startup") -> str:
+        """Return the most recent `stage_started` stage without hitting list_events() caps."""
+        if not job_id or not job_id.strip():
+            return default
+        cur = self.db_service.execute(
+            """
+            SELECT stage FROM pdf_job_events
+            WHERE job_id = ? AND event_type = 'stage_started'
+            ORDER BY event_id DESC
+            LIMIT 1
+            """,
+            (job_id.strip(),),
+        )
+        row = cur.fetchone()
+        cur.close()
+        return str(row["stage"]) if row and row["stage"] else default
+
     def get_job_by_storage_key(self, storage_key: str) -> Optional[dict[str, Any]]:
         if not storage_key or not storage_key.strip():
             raise PdfJobValidationError("storage_key is required.")
@@ -283,12 +310,15 @@ class PdfJobRepository:
         page_count: Optional[int] = None,
         is_scanned: Optional[bool] = None,
         error_message: Optional[str] = None,
+        clear_error: bool = False,
+        allow_from_failed: bool = False,
     ) -> dict[str, Any]:
         if status not in JobStatus.ALL:
             raise PdfJobValidationError(f"Invalid job status '{status}'.")
         if progress_percent is not None and (progress_percent < 0 or progress_percent > 100):
             raise PdfJobValidationError("progress_percent must be between 0 and 100.")
 
+        clean_job_id = job_id.strip()
         fields: dict[str, Any] = {"status": status}
         if stage_message is not None:
             fields["stage_message"] = stage_message
@@ -302,27 +332,39 @@ class PdfJobRepository:
             fields["is_scanned"] = 1 if is_scanned else 0
         if error_message is not None:
             fields["error_message"] = error_message
+        elif clear_error or status == JobStatus.COMPLETED:
+            fields["error_message"] = None
 
         assignments = ", ".join(f"{col} = ?" for col in fields.keys())
-        params = list(fields.values()) + [job_id.strip()]
+        params = list(fields.values()) + [clean_job_id]
+        guard = "" if (allow_from_failed or status == JobStatus.FAILED) else " AND status != 'failed'"
 
         try:
             cur = self.db_service.execute(
-                f"UPDATE pdf_jobs SET {assignments}, updated_at = CURRENT_TIMESTAMP WHERE job_id = ?",
+                f"UPDATE pdf_jobs SET {assignments}, updated_at = CURRENT_TIMESTAMP WHERE job_id = ?{guard}",
                 tuple(params),
             )
-            if cur.rowcount == 0:
-                cur.close()
-                raise PdfJobError(f"PDF job '{job_id}' not found.", code="JOB_NOT_FOUND")
+            affected = cur.rowcount
             cur.close()
+            if affected == 0:
+                self.db_service.rollback()
+                existing = self.get_job(clean_job_id)
+                if not existing:
+                    raise PdfJobError(f"PDF job '{clean_job_id}' not found.", code="JOB_NOT_FOUND")
+                if existing["status"] == JobStatus.FAILED:
+                    raise PdfJobError(
+                        existing.get("error_message") or "Job was cancelled.",
+                        code="JOB_CANCELLED",
+                    )
+                raise PdfJobError(f"PDF job '{clean_job_id}' could not be updated.")
             self.db_service.commit()
         except PdfJobError:
             self.db_service.rollback()
             raise
         except Exception as exc:
             self.db_service.rollback()
-            raise PdfJobError(f"Failed updating PDF job '{job_id}': {exc}") from exc
+            raise PdfJobError(f"Failed updating PDF job '{clean_job_id}': {exc}") from exc
 
-        updated = self.get_job(job_id)
+        updated = self.get_job(clean_job_id)
         assert updated is not None
         return updated
