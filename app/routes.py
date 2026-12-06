@@ -4,6 +4,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 from flask import Blueprint, render_template, current_app, request, jsonify, send_file, session, redirect, url_for, abort, make_response
+from html import escape as html_escape
 from app.services.books import DEFAULT_BOOK_SLUG, format_reading_time
 from app.services.book_repository import (
     BookAccessError,
@@ -286,13 +287,15 @@ def book_cover(slug):
     if book.get('source') == 'database':
         cover_key = book.get('cover_key')
         if not cover_key:
-            abort(404)
+            return _generated_cover_response(book)
         if current_app.config['PDF_RUNTIME'] == 'local':
             cover_path = current_app.storage_service.path_for_key(cover_key)
             if not cover_path.is_file():
-                abort(404)
+                return _generated_cover_response(book)
             return _apply_asset_cache_headers(send_file(cover_path), book)
         try:
+            if not current_app.storage_service.object_exists(cover_key):
+                return _generated_cover_response(book)
             signed_url = current_app.storage_service.create_presigned_download_url(
                 cover_key,
                 expires_in=3600,
@@ -304,7 +307,7 @@ def book_cover(slug):
 
     cover_path = current_app.book_service.get_book_cover_file(slug)
     if not cover_path or not os.path.exists(cover_path):
-        abort(404)
+        return _generated_cover_response(book)
 
     ext = os.path.splitext(cover_path)[1].lower()
     mimetype = {
@@ -316,6 +319,25 @@ def book_cover(slug):
 
     response = send_file(cover_path, mimetype=mimetype, max_age=31536000, conditional=True)
     response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+    return response
+
+
+def _generated_cover_response(book: dict):
+    """Serve a lightweight designed cover when an older draft has no stored cover asset."""
+    title = str(book.get('title_en') or book.get('title_am') or book.get('title') or 'Untitled book').strip()
+    author = str(book.get('author_en') or book.get('author_am') or '').strip()
+    title = html_escape(title[:54] + ('…' if len(title) > 54 else ''), quote=True)
+    author = html_escape(author[:48], quote=True)
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 640" role="img" aria-label="Cover for {title}">
+<defs><linearGradient id="paper" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#172831"/><stop offset="1" stop-color="#263d49"/></linearGradient></defs>
+<rect width="480" height="640" fill="url(#paper)"/><rect x="24" y="24" width="432" height="592" fill="none" stroke="#d9b46b" stroke-opacity=".72"/>
+<path d="M64 104h352" stroke="#d9b46b" stroke-opacity=".6"/><text x="64" y="84" fill="#d9b46b" font-family="sans-serif" font-size="15" letter-spacing="4">NEBAB</text>
+<text x="64" y="270" fill="#f5f1e8" font-family="serif" font-size="34" font-weight="600">{title}</text>
+<text x="64" y="320" fill="#becbd0" font-family="sans-serif" font-size="18">{author}</text>
+<path d="M64 548h352" stroke="#d9b46b" stroke-opacity=".6"/></svg>'''
+    response = make_response(svg)
+    response.mimetype = 'image/svg+xml'
+    response.headers['Cache-Control'] = 'private, max-age=60'
     return response
 
 

@@ -143,6 +143,12 @@
             prepare: ['Text preparation', 'የጽሑፍ ዝግጅት'], structure: ['Chapter structuring', 'ምዕራፍ ማደራጀት'],
             finalize: ['Final review', 'የመጨረሻ ግምገማ']
         };
+        const tocDescription = document.querySelector('#job-step-list [data-stage="toc"] > div > p');
+        if (tocDescription) {
+            tocDescription.dataset.en = 'The opening 15 pages are checked for chapter structure.';
+            tocDescription.dataset.am = 'የመጀመሪያዎቹ 15 ገጾች የምዕራፍ መዋቅር እንዲገኝ ይመረመራሉ።';
+            tocDescription.textContent = tocDescription.dataset[language()];
+        }
         const copyMobileSteps = () => {
             const source = document.getElementById('job-step-list');
             if (!source || !nodes['job-mobile-step-mirror']) return;
@@ -296,6 +302,14 @@
             if (['chunk_retry_passed', 'chunk_completed', 'stage_completed', 'job_completed'].includes(event.event_type)) return 'success';
             return 'info';
         }
+        function readyChapterCopy(count) {
+            const value = Number(count) || 0;
+            if (language() === 'am') {
+                return value > 0 ? `${value} ምዕራፍ ለግምገማ ዝግጁ` : 'ሙሉ ምዕራፍ ሲዘጋጅ እዚህ ይታያል';
+            }
+            if (value === 0) return 'No complete chapters are ready yet; the open chapter is still being assembled.';
+            return `${value} ${value === 1 ? 'chapter is' : 'chapters are'} ready for review.`;
+        }
         function eventMeta(event) {
             const d = event.details || {};
             const parts = [];
@@ -349,7 +363,7 @@
 
             let detail = '';
             if (event.event_type === 'stage_started' && event.stage === 'toc') {
-                detail = `Checking the first ${d.pages_to_check || 10} PDF pages for the contents list.`;
+                detail = `Checking the first ${d.pages_to_check || 15} PDF pages for the contents list.`;
             } else if (event.event_type === 'stage_started' && event.stage === 'extract') {
                 detail = d.chapter_count ? `The contents list has ${d.chapter_count} chapters. Extracting the full document now.` : 'Extracting the full document now.';
             } else if (event.event_type === 'stage_started' && event.stage === 'structure') {
@@ -363,10 +377,10 @@
                 detail = `${d.chunk_count || chunkTotal} text sections prepared for Gemini.`;
             } else if (event.event_type === 'chunk_started') {
                 const pages = d.start_page ? (d.end_page && d.end_page !== d.start_page ? ` · PDF pages ${d.start_page}–${d.end_page}` : ` · PDF page ${d.start_page}`) : '';
-                detail = `Gemini is processing section ${d.chunk_index} of ${d.chunk_count}${pages}. ${readyChapters} chapters are ready for review.`;
+                detail = `Gemini is processing section ${d.chunk_index} of ${d.chunk_count}${pages}. ${readyChapterCopy(readyChapters)}`;
             } else if (event.event_type === 'chunk_completed') {
                 const chapters = Array.isArray(d.closed_chapters) ? d.closed_chapters : [];
-                detail = `Section saved. ${d.ready_chapters ?? readyChapters} chapters are ready for review.`;
+                detail = `Section saved. ${readyChapterCopy(d.ready_chapters ?? readyChapters)}`;
                 if (chapters.length) {
                     const chapterList = document.createElement('ul');
                     chapterList.className = 'job-subprocess-chapters';
@@ -447,13 +461,17 @@
             const slug = job.book_slug || tracker.dataset.bookSlug;
             readyChapters = Number(job.ready_chapters ?? chapters.length ?? readyChapters);
             nodes['job-chapter-count'].textContent = String(readyChapters);
-            nodes['job-ready-heading'].textContent = `${readyChapters} ${readyChapters === 1 ? 'chapter' : 'chapters'} ready to review`;
+            nodes['job-ready-heading'].textContent = readyChapters === 0
+                ? (language() === 'am' ? 'ምዕራፎች ገና አልተዘጋጁም' : 'No chapters ready yet')
+                : language() === 'am'
+                    ? `${readyChapters} ምዕራፍ ለግምገማ ዝግጁ`
+                    : `${readyChapters} ${readyChapters === 1 ? 'chapter' : 'chapters'} ready for review`;
             const fragment = document.createDocumentFragment();
             chapters.forEach((chapter) => {
                 if (!slug || chapter.id == null) return;
                 const item = document.createElement('li');
                 const link = document.createElement('a');
-                link.href = `/books/${encodeURIComponent(slug)}/read?chapter=${encodeURIComponent(chapter.id)}`;
+                link.href = `/books/${encodeURIComponent(slug)}/edit?chapter=${encodeURIComponent(chapter.id)}`;
                 link.textContent = chapter.title || `Chapter ${chapter.id}`;
                 item.append(link);
                 if (chapter.needs_review) {
@@ -466,6 +484,10 @@
             });
             nodes['job-ready-list'].replaceChildren(fragment);
             nodes['job-ready-empty'].classList.toggle('hidden', nodes['job-ready-list'].children.length > 0);
+            if (nodes['job-ready-list'].children.length && slug) {
+                const firstChapterId = chapters.find((chapter) => chapter.id != null)?.id || 1;
+                nodes['job-preview-button'].href = `/books/${encodeURIComponent(slug)}/edit?chapter=${encodeURIComponent(firstChapterId)}`;
+            }
         }
         function handleEvent(event) {
             const d = event.details || {};
@@ -483,7 +505,14 @@
                 if (event.stage === 'extract' && d.total_pages) { pageTotal = Number(d.total_pages); pagesDone = pageTotal; updatePageCounter(); }
             }
             if (event.event_type === 'page_progress') {
-                pageTotal = Number(d.total_pages || pageTotal); pagesDone = Number(d.pages_completed || pagesDone); updatePageCounter();
+                pageTotal = Number(d.total_pages || pageTotal);
+                pagesDone = Number(d.pages_completed || pagesDone);
+                updatePageCounter();
+                const pageProgress = pageTotal ? (pagesDone / pageTotal) * 100 : null;
+                const pageSummary = language() === 'am'
+                    ? `${pagesDone} / ${pageTotal} ገጾች ተሰርተዋል`
+                    : `${pagesDone} of ${pageTotal} pages processed`;
+                setSubprogress(pageSummary, pageProgress);
             }
             if (event.event_type === 'chunking_complete') {
                 chunkTotal = Number(d.chunk_count || chunkTotal);
@@ -557,7 +586,8 @@
             nodes['job-live-message'].textContent = job.stage_message || job.status;
             const slug = job.book_slug || tracker.dataset.bookSlug;
             if (slug && readyChapters > 0) {
-                const url = '/books/' + encodeURIComponent(slug);
+                const firstChapterId = job.ready_chapter_list?.find((chapter) => chapter.id != null)?.id || 1;
+                const url = '/books/' + encodeURIComponent(slug) + '/edit?chapter=' + encodeURIComponent(firstChapterId);
                 nodes['job-preview-button'].href = url;
             }
             if (job.status === 'completed') {
