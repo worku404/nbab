@@ -9,9 +9,11 @@
     <section class="home-feature" aria-labelledby="home-feature-title">
         <div class="home-feature-copy">
             {% if recent_books %}
+            <span class="home-feature-eyebrow" data-am="ንባብዎን ይቀጥሉ" data-en="CONTINUE READING">CONTINUE READING</span>
             <h1 id="home-feature-title" data-am="በተዉት ቦታ ይቀጥሉ" data-en="Pick up where you left off">Pick up where you left off</h1>
             <p data-am="በቅርቡ ያነበቡት መጽሐፍ እዚህ አለ" data-en="Your recent reading is ready when you are">Your recent reading is ready when you are</p>
             {% else %}
+            <span class="home-feature-eyebrow" data-am="ንባብ ቤተ-መጻሕፍት" data-en="BILINGUAL READING ROOM">BILINGUAL READING ROOM</span>
             <h1 id="home-feature-title" data-am="መጽሐፍትን በራስዎ ቋንቋ ያንብቡ" data-en="Read books in your language">Read books in your language</h1>
             <p data-am="የአማርኛና የእንግሊዝኛ መጽሐፍት በአንድ ቦታ" data-en="A growing library of Amharic and English books">A growing library of Amharic and English books</p>
             {% endif %}
@@ -39,6 +41,7 @@
     </section>
     {% else %}
     <section class="home-empty-feature">
+        <span class="home-feature-eyebrow" data-am="ንባብ ቤተ-መጻሕፍት" data-en="BILINGUAL READING ROOM">BILINGUAL READING ROOM</span>
         <h1 data-am="መጽሐፍትን በራስዎ ቋንቋ ያንብቡ" data-en="Read books in your language">Read books in your language</h1>
         <p data-am="የአማርኛና የእንግሊዝኛ መጽሐፍት በአንድ ቦታ" data-en="A growing library of Amharic and English books">A growing library of Amharic and English books</p>
         <a class="btn-lapis" href="/upload" data-am="PDF ይጫኑ" data-en="Upload a PDF">Upload a PDF</a>
@@ -65,7 +68,7 @@
                         <span class="progress-bar-tube" aria-hidden="true"><span class="progress-bar-fill" style="width: {{ book.progress_percent }}%"></span></span>
                         <span class="card-progress-label">{{ book.completed_count }}/{{ book.total_chapters }} · {{ book.progress_percent }}%</span>
                     </span>
-                    <span class="recent-cta" data-am="ማንበብ ይቀጥሉ" data-en="Continue reading">Continue reading</span>
+                    <span class="recent-cta" data-am="ማንበብ ይቀጥሉ →" data-en="Continue reading →">Continue reading →</span>
                 </span>
             </a>
             {% endfor %}

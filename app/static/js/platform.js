@@ -38,11 +38,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function setTheme(theme) {
-        document.documentElement.setAttribute('data-theme', theme);
-        localStorage.setItem('theme', theme);
+        const safeTheme = (theme === 'dark' || theme === 'sepia') ? theme : 'light';
+        document.documentElement.setAttribute('data-theme', safeTheme);
+        localStorage.setItem('theme', safeTheme);
         if (moonIcon && sunIcon) {
-            moonIcon.style.display = theme === 'dark' ? 'none' : 'block';
-            sunIcon.style.display = theme === 'dark' ? 'block' : 'none';
+            moonIcon.style.display = safeTheme === 'dark' ? 'none' : 'block';
+            sunIcon.style.display = safeTheme === 'dark' ? 'block' : 'none';
         }
     }
 
@@ -69,6 +70,78 @@ document.addEventListener('DOMContentLoaded', () => {
         toast.classList.add('show');
         toastTimeout = setTimeout(() => toast.classList.remove('show'), 3800);
     }
+
+    // Interactive Library Search & Filter (/books)
+    function initLibraryFilter() {
+        const searchInput = document.getElementById('library-search-input');
+        const clearBtn = document.getElementById('library-search-clear');
+        const grid = document.getElementById('library-book-grid');
+        const noMatches = document.getElementById('library-no-matches');
+        const resetBtn = document.getElementById('library-reset-filter');
+        const chips = Array.from(document.querySelectorAll('[data-lib-filter]'));
+        if (!grid || !searchInput) return;
+
+        const cards = Array.from(grid.querySelectorAll('.book-card'));
+        let activeFilter = 'all';
+
+        function applyFilter() {
+            const query = (searchInput.value || '').trim().toLowerCase();
+            if (clearBtn) clearBtn.classList.toggle('hidden', !query);
+            let visible = 0;
+            cards.forEach((card) => {
+                const hay = card.dataset.searchText || '';
+                const enrolled = card.dataset.enrolled === 'true';
+                const matchesText = !query || hay.includes(query);
+                const matchesChip = activeFilter === 'all' || (activeFilter === 'enrolled' && enrolled);
+                const show = matchesText && matchesChip;
+                card.classList.toggle('hidden', !show);
+                if (show) visible += 1;
+            });
+            if (noMatches) noMatches.classList.toggle('hidden', visible > 0 || cards.length === 0);
+        }
+
+        searchInput.addEventListener('input', applyFilter);
+        if (clearBtn) {
+            clearBtn.addEventListener('click', () => {
+                searchInput.value = '';
+                applyFilter();
+                searchInput.focus();
+            });
+        }
+        chips.forEach((chip) => {
+            chip.addEventListener('click', () => {
+                activeFilter = chip.dataset.libFilter || 'all';
+                chips.forEach((c) => c.classList.toggle('active', c === chip));
+                applyFilter();
+            });
+        });
+        if (resetBtn) {
+            resetBtn.addEventListener('click', () => {
+                searchInput.value = '';
+                activeFilter = 'all';
+                chips.forEach((c) => c.classList.toggle('active', c.dataset.libFilter === 'all'));
+                applyFilter();
+            });
+        }
+    }
+
+    // Interactive Book Detail TOC Filter (/books/<slug>)
+    function initTocFilter() {
+        const input = document.getElementById('toc-filter-input');
+        const list = document.getElementById('book-toc-list');
+        if (!input || !list) return;
+        const items = Array.from(list.querySelectorAll('li[data-toc-text]'));
+        input.addEventListener('input', () => {
+            const q = (input.value || '').trim().toLowerCase();
+            items.forEach((li) => {
+                const hay = li.dataset.tocText || '';
+                li.classList.toggle('hidden', Boolean(q && !hay.includes(q)));
+            });
+        });
+    }
+
+    initLibraryFilter();
+    initTocFilter();
 
     // Auth Modal
     const authModal = document.getElementById('auth-modal');
@@ -242,7 +315,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.location.reload();
             } catch (e) {
                 setButtonBusy(logoutBtn, false);
-                showToast(currentLang === 'en' ? 'Logout failed' : 'መውጣት አልተቻለም');
+                showToast(currentLang === 'en' ? 'Logout failed' : 'መውጣት አልተቻለም', 'error');
             }
         });
     }
@@ -278,14 +351,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 bookLikeBtn.classList.toggle('liked', Boolean(data.liked));
                 showToast(data.liked
                     ? (currentLang === 'en' ? 'Book liked' : 'መጽሐፉን ወድደውታል')
-                    : (currentLang === 'en' ? 'Like removed' : 'ምርጫዎን ሰርዘዋል'));
+                    : (currentLang === 'en' ? 'Like removed' : 'ምርጫዎን ሰርዘዋል'), 'success');
             } catch (e) {
-                showToast(currentLang === 'en' ? 'Could not update like' : 'ምርጫ ማዘመን አልተቻለም');
+                showToast(currentLang === 'en' ? 'Could not update like' : 'ምርጫ ማዘመን አልተቻለም', 'error');
             }
         });
     }
 
-    // Site-wide background PDF job completion/failure notifications (one-time, page-aware)
+    // Site-wide background PDF job notifications
     function initGlobalJobNotifications() {
         if (document.body.dataset.loggedIn !== 'true') return;
         const banner = document.getElementById('job-global-banner');
@@ -307,7 +380,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const dismissed = readDismissed();
                 dismissed[jobId] = true;
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(dismissed));
-            } catch (_) { /* ignore storage errors */ }
+            } catch (_) { }
         }
 
         function isUserAlreadyViewingJob(job) {
@@ -315,9 +388,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (path === '/jobs/' + job.job_id) return true;
             if (job.book_slug) {
                 const slugPrefix = '/books/' + job.book_slug;
-                if (path === slugPrefix || path.startsWith(slugPrefix + '/')) {
-                    return true;
-                }
+                if (path === slugPrefix || path.startsWith(slugPrefix + '/')) return true;
             }
             return false;
         }
@@ -398,7 +469,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     clearInterval(pollTimer);
                     pollTimer = null;
                 }
-            } catch (_) { /* ignore transient offline errors */ }
+            } catch (_) { }
         }
 
         checkJobs();

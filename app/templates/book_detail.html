@@ -82,13 +82,6 @@
             <a href="/books/{{ book.slug }}/read?chapter=1" class="btn-lapis detail-primary-cta"
                 data-am="በነፃ ያንብቡ" data-en="Start Reading">በነፃ ያንብቡ</a>
             {% if db_available %}
-            {% if book.can_edit %}
-            <a href="/books/{{ book.slug }}/edit" class="btn-outline"
-                data-am="ረቂቅ አርትዕ ({{ book.status }})" data-en="Edit Draft ({{ book.status }})">
-                {{ ('Edit Draft (' ~ book.status ~ ')') if ui_lang == 'en' else ('ረቂቅ አርትዕ (' ~ book.status ~ ')') }}
-            </a>
-            {% endif %}
-
             <button type="button" class="btn-outline js-open-auth"
                 data-am="እድገትዎን ለማስቀመጥ ይግቡ" data-en="Login to track progress">እድገትዎን ለማስቀመጥ ይግቡ</button>
             {% endif %}
@@ -120,11 +113,17 @@
 </section>
 
 <section class="platform-section toc-section">
-    <h2 class="section-heading" data-am="የመጽሐፉ ይዘት" data-en="Table of contents">የመጽሐፉ ይዘት</h2>
-    <ol class="toc-list">
+    <div class="toc-header-row">
+        <h2 class="section-heading" data-am="የመጽሐፉ ይዘት" data-en="Table of contents">የመጽሐፉ ይዘት</h2>
+        {% if chapters|length > 6 %}
+        <input type="search" id="toc-filter-input" class="toc-filter-input"
+               placeholder="Jump to chapter..." aria-label="Filter table of contents">
+        {% endif %}
+    </div>
+    <ol class="toc-list" id="book-toc-list">
         {% for ch in chapters %}
         {% set is_done = ch.id in completed_chapters %}
-        <li>
+        <li data-toc-text="{{ (ch.id ~ ' ' ~ (ch.title or '') ~ ' ' ~ (ch.title_en or ''))|lower }}">
             <a href="/books/{{ book.slug }}/read?chapter={{ ch.id }}"
                 class="toc-item {% if is_done %}completed{% endif %} {% if not ch.title and not ch.title_en %}is-soon{% endif %}">
                 <span class="toc-num">{{ ch.id }}</span>

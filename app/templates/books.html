@@ -11,11 +11,33 @@
                data-am="{{ total_books }} መጽሐፍት"
                data-en="{{ total_books }} books">{{ total_books }} books</p>
         </div>
+        <a href="/upload" class="btn-outline" data-am="+ PDF ይጫኑ" data-en="+ Upload PDF">+ Upload PDF</a>
     </header>
 
-    <div class="book-grid">
+    {% if books %}
+    <div class="library-toolbar" role="search">
+        <div class="library-search-wrap">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="search" id="library-search-input" class="library-search-input"
+                   placeholder="Filter books by title or author..."
+                   aria-label="Filter books by title or author">
+            <button type="button" id="library-search-clear" class="library-search-clear hidden" aria-label="Clear filter">×</button>
+        </div>
+        <div class="library-filter-pills" role="group" aria-label="Filter library">
+            <button type="button" class="filter-chip active" data-lib-filter="all" data-am="ሁሉም" data-en="All">All</button>
+            <button type="button" class="filter-chip" data-lib-filter="enrolled" data-am="በንባብ ላይ" data-en="In Progress">In Progress</button>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="book-grid" id="library-book-grid">
         {% for book in books %}
-        <a href="/books/{{ book.slug }}" class="book-card">
+        <a href="/books/{{ book.slug }}" class="book-card"
+           data-search-text="{{ (book.title_am ~ ' ' ~ book.title_en ~ ' ' ~ book.author_am ~ ' ' ~ book.author_en)|lower }}"
+           data-enrolled="{{ 'true' if book.enrolled else 'false' }}">
             <div class="book-cover-frame">
                 <img src="{{ book.cover_url }}" alt="{{ book.title_en }}" class="book-cover-img" width="240" height="310" loading="lazy">
                 {% if book.enrolled %}
@@ -27,20 +49,20 @@
                 <p class="book-card-author" data-am="{{ book.author_am }}" data-en="{{ book.author_en }}">{{ book.author_am }}</p>
                 <div class="book-card-meta">
                     <span class="meta-item" title="Reading time">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <circle cx="12" cy="12" r="10"></circle>
                             <polyline points="12 6 12 12 16 14"></polyline>
                         </svg>
                         <span data-am="{{ book.read_time_am }}" data-en="{{ book.read_time_en or book.read_time_am }}">{{ book.read_time_am }}</span>
                     </span>
                     <span class="meta-item" title="Likes">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
                         </svg>
                         <span>{{ book.likes_count }}</span>
                     </span>
                     <span class="meta-item" title="Readers">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
                             <circle cx="10" cy="7" r="4"></circle>
                             <path d="M20 21v-2a4 4 0 0 0-3-3.87"></path>
@@ -57,6 +79,10 @@
             <a href="/upload" class="section-link" data-am="PDF ይጫኑ" data-en="Upload a PDF">Upload a PDF</a>
         </div>
         {% endfor %}
+        <div class="library-no-matches hidden" id="library-no-matches">
+            <p data-am="ተዛማጅ መጽሐፍ አልተገኘም።" data-en="No books match your filter on this page.">No books match your filter on this page.</p>
+            <button type="button" class="btn-outline" id="library-reset-filter" data-am="ማጣሪያ አጽዳ" data-en="Reset filter">Reset filter</button>
+        </div>
     </div>
 
     {% if total_pages > 1 %}
