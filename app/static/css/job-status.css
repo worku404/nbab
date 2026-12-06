@@ -4,11 +4,12 @@
    ========================================================================== */
 
 .job-page {
-    --job-gap: 22px;
+    --job-gap: 20px;
     --job-success: var(--sage);
-    width: min(1140px, calc(100% - 40px));
+    width: 100%;
+    max-width: 1140px;
     margin: 0 auto;
-    padding: clamp(28px, 5vw, 56px) 0 72px;
+    padding: 4px 0 48px;
     color: var(--ink);
     font-family: var(--font-ui);
 }
@@ -776,8 +777,16 @@ html[lang="am"] .job-overline {
 
 @media (max-width: 760px) {
     .job-page {
-        width: min(100% - 20px, 600px);
-        padding: 20px 0 40px;
+        width: 100%;
+        max-width: none;
+        padding: 4px 0 32px;
+        --job-gap: 14px;
+    }
+    .job-next-card,
+    .job-process-panel,
+    .job-subprocess-panel {
+        padding: 14px 12px;
+        border-radius: 16px;
     }
     .job-heading {
         flex-direction: column;

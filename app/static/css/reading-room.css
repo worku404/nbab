@@ -155,22 +155,25 @@ html[lang="am"] .home-empty-feature h1 {
 }
 
 /* Tactile 3D Book Feature */
+
 .home-feature-book {
     position: relative;
     z-index: 1;
     justify-self: center;
     display: grid;
-    grid-template-columns: 164px minmax(0, 1fr);
+    grid-template-columns: 196px minmax(0, 1fr);
     align-items: end;
-    gap: 1.25rem;
-    width: min(100%, 340px);
+    gap: 1.35rem;
+    width: min(100%, 390px);
     color: inherit;
     text-decoration: none;
 }
 
 .home-feature-book img {
-    width: 164px;
-    aspect-ratio: 3 / 4;
+    display: block;
+    width: 196px;
+    height: auto;
+    aspect-ratio: 260 / 336;
     object-fit: cover;
     border-radius: 3px 9px 9px 3px;
     border: 1px solid var(--rule);
@@ -560,17 +563,23 @@ html[lang="am"] .home-empty-feature h1 {
 
 .book-hero-cover {
     width: 100%;
-    padding: 18px;
+    min-width: 0;
+    overflow: hidden;
+    padding: 10px;
     border: 1px solid var(--rule);
     border-radius: 14px;
-    background: radial-gradient(circle at 50% 35%, var(--paper-raised), var(--paper-sunk));
-    display: grid;
-    place-items: center;
+    background: var(--paper-sunk);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.6rem;
 }
 
 .book-hero-cover img {
+    display: block;
     width: 100%;
-    max-height: 360px;
+    height: auto;
+    max-height: 340px;
     object-fit: contain;
     border-radius: 3px 8px 8px 3px;
     box-shadow: var(--shadow-book);
@@ -1352,41 +1361,48 @@ html[lang="am"] .upload-eyebrow {
 /* ==========================================================================
    Inline Draft Editor
    ========================================================================== */
+.draft-shell-page .reader-viewport {
+    padding: 1rem 1rem 0;
+}
+
 .draft-sidebar-item {
-    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px;
+    padding-inline-end: 4px;
 }
 
 .draft-sidebar-item .sidebar-link {
-    padding-inline-end: 50px;
+    min-width: 0;
+    padding-inline-end: 0.5rem;
 }
 
 .draft-sidebar-title-toggle {
-    position: absolute;
-    inset-inline-end: 7px;
-    top: 50%;
-    z-index: 2;
-    transform: translateY(-50%);
-    min-height: 26px;
-    padding: 2px 7px;
+    min-height: 28px;
+    padding: 0 9px;
     border: 1px solid var(--rule);
-    border-radius: 6px;
-    color: var(--ink-faint);
+    border-radius: 7px;
+    color: var(--ink-soft);
     background: var(--paper-raised);
-    font-size: 0.68rem;
+    font-size: 0.72rem;
     font-weight: 600;
-    transition: color var(--t), border-color var(--t);
+    white-space: nowrap;
+    transition: color var(--t), border-color var(--t), background-color var(--t);
 }
 
 .draft-sidebar-title-toggle:hover {
     color: var(--lapis);
     border-color: var(--lapis);
+    background: var(--lapis-wash);
 }
 
 .draft-sidebar-title-input {
-    width: calc(100% - 12px);
+    grid-column: 1 / -1;
+    width: calc(100% - 6px);
     min-height: 36px;
-    margin: 3px 6px;
-    padding: 5px 8px;
+    margin: 2px 2px 6px 4px;
+    padding: 5px 9px;
     border: 1.5px solid var(--lapis);
     border-radius: 8px;
     color: var(--ink);
@@ -1400,29 +1416,31 @@ html[lang="am"] .upload-eyebrow {
 }
 
 .draft-editor-wrap {
-    width: min(100% - 40px, 920px);
-    max-width: 920px;
+    width: 100%;
+    max-width: 820px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    gap: 2rem;
-    padding: 1.75rem 0 6rem;
+    gap: 1.25rem;
+    padding: 0.25rem 0 5.5rem;
 }
 
 .draft-editor-wrap .book-hero {
-    grid-template-columns: 184px minmax(0, 1fr);
-    gap: 1.75rem;
-    padding: 1.6rem;
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: 1.5rem;
+    padding: 1.25rem;
     margin-bottom: 0;
 }
 
 .draft-editor-wrap .book-hero-cover {
-    padding: 12px;
-    gap: 0.7rem;
+    padding: 8px;
+    gap: 0.55rem;
 }
 
 .draft-editor-wrap .book-hero-cover img {
-    max-height: 230px;
+    width: 100%;
+    height: auto;
+    max-height: 220px;
 }
 
 .draft-editor-wrap .book-hero-cover img[hidden],
@@ -1435,30 +1453,33 @@ html[lang="am"] .upload-eyebrow {
     aspect-ratio: 260 / 336;
     display: grid;
     place-items: center;
-    background: var(--paper-sunk);
+    background: var(--paper);
     border: 1px dashed var(--rule-strong);
     border-radius: 8px;
     color: var(--ink-faint);
-    font-size: 0.82rem;
+    font-size: 0.8rem;
 }
 
 .draft-cover-change {
     width: 100%;
-    min-height: 36px;
-    font-size: 0.78rem;
+    min-height: 34px;
+    padding: 0 0.65rem;
+    border-radius: 8px;
+    font-size: 0.76rem;
+    white-space: nowrap;
 }
 
 .draft-editor-wrap .detail-title {
-    font-size: clamp(1.6rem, 2.8vw, 2.3rem);
+    font-size: clamp(1.55rem, 2.6vw, 2.25rem);
 }
 
 .draft-editor-wrap .law-article {
     width: 100%;
-    max-width: 780px;
+    max-width: none;
     margin: 0 auto;
-    padding: clamp(20px, 3.5vw, 36px);
+    padding: clamp(18px, 2.5vw, 32px);
     border: 1px solid var(--rule);
-    border-radius: 20px;
+    border-radius: 18px;
     background: var(--paper-raised);
     box-shadow: var(--shadow-card);
 }
@@ -1641,6 +1662,7 @@ html[lang="am"] .upload-eyebrow {
     .platform-nav { display: none; }
     .platform-brand-name { font-size: 1.05rem; }
     .platform-main { width: calc(100% - 28px); padding: 24px 0 68px; }
+    .page-main-job_status_page .platform-main { width: calc(100% - 14px); padding: 14px 0 64px; }
     .platform-footer { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
     .platform-footer-inner { width: calc(100% - 28px); }
 
@@ -1653,11 +1675,16 @@ html[lang="am"] .upload-eyebrow {
     .home-feature::before { display: none; }
     .home-feature-book {
         width: 100%;
-        grid-template-columns: 104px minmax(0, 1fr);
+        grid-template-columns: 124px minmax(0, 1fr);
+        align-items: end;
+        gap: 1rem;
         justify-self: start;
     }
-    .home-feature-book img { width: 104px; }
-
+    .home-feature-book img {
+        width: 124px;
+        height: auto;
+        aspect-ratio: 260 / 336;
+    }
     .recent-grid { grid-template-columns: 1fr; }
     .book-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; }
     .book-cover-frame { padding: 12px; }
@@ -1665,12 +1692,23 @@ html[lang="am"] .upload-eyebrow {
     .book-card-title { font-size: 0.92rem; }
 
     .book-hero {
-        grid-template-columns: 112px minmax(0, 1fr);
-        gap: 1rem;
-        padding: 1.15rem;
+        grid-template-columns: 118px minmax(0, 1fr);
+        grid-template-rows: auto auto 1fr;
+        align-items: start;
+        gap: 0.55rem 0.9rem;
+        padding: 0.9rem;
     }
-    .book-hero-cover { padding: 8px; }
-    .book-hero-cover img { max-height: 165px; }
+    .book-hero-cover {
+        grid-column: 1;
+        grid-row: 1 / span 3;
+        padding: 6px;
+        border-radius: 10px;
+    }
+    .book-hero-cover img {
+        width: 100%;
+        height: auto;
+        max-height: 168px;
+    }
     .book-hero-info { display: contents; }
     .book-hero-info > .book-lang-row,
     .book-hero-info > .detail-title,
@@ -1721,7 +1759,17 @@ html[lang="am"] .upload-eyebrow {
     .sidebar-open .sidebar-chevron-close { display: block; }
     .sidebar-open .sidebar-chevron-open { display: none; }
 
-    .top-bar { height: 56px; padding-inline: 0.65rem; }
+    .top-bar { position: relative; z-index: 60; height: 56px; padding-inline: 0.65rem; }
+    .appearance-wrap { position: static; }
+    .appearance-popover {
+        top: calc(100% + 8px);
+        left: 12px;
+        right: 12px;
+        width: auto;
+        max-width: 340px;
+        margin-inline: auto;
+    }
+    .appearance-popover .kbd-hint { display: none; }
     .logo-text { display: inline-block; max-width: 34vw; font-size: 0.88rem; }
     .reader-viewport { padding: 1.75rem 1rem 0; }
     .reader-container { padding-bottom: calc(7rem + env(safe-area-inset-bottom)); }
@@ -1742,10 +1790,39 @@ html[lang="am"] .upload-eyebrow {
     .control-btn { flex: 1; height: 46px; }
     .control-btn--share .btn-text { display: none; }
 
-    .draft-editor-wrap { width: calc(100% - 20px); padding-top: 1rem; }
-    .draft-editor-wrap .book-hero { grid-template-columns: 88px minmax(0, 1fr); padding: 1rem; }
-    .floating-save-btn { right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); }
+    .draft-editor-wrap {
+        width: 100%;
+        max-width: none;
+        gap: 0.85rem;
+        padding: 0.25rem 0 5rem;
+    }
+    .draft-shell-page .reader-viewport {
+        padding: 0.5rem 0.45rem 0;
+    }
+    .draft-editor-wrap .book-hero {
+        grid-template-columns: 116px minmax(0, 1fr);
+        padding: 0.85rem;
+        border-radius: 16px;
+    }
+    .floating-save-btn { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
 
+    .draft-editor-wrap .book-hero-cover {
+        padding: 6px;
+        gap: 0.45rem;
+    }
+    .draft-editor-wrap .book-hero-cover img {
+        max-height: 152px;
+    }
+    .draft-cover-change {
+        min-height: 30px;
+        padding: 0 0.4rem;
+        font-size: 0.72rem;
+    }
+
+    .draft-editor-wrap .law-article {
+        padding: 0.9rem 0.85rem;
+        border-radius: 16px;
+    }
     .modal-overlay { align-items: flex-end; padding: 0; }
     .modal-card {
         max-width: none;
@@ -1755,4 +1832,5 @@ html[lang="am"] .upload-eyebrow {
         transform: translateY(100%);
     }
     .toast.show { bottom: calc(74px + env(safe-area-inset-bottom)); }
+    
 }
