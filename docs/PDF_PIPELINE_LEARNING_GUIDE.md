@@ -87,7 +87,7 @@ The current pipeline checks the PDF’s embedded outline/bookmarks first. If tha
 
 Important distinction: the preview is not the same thing as sending a scan to Gemini. A Markdown image tag such as `![scan p5](images/...)` is only text naming a file. It does not include the image pixels. The current TOC and chapter-structuring calls use extracted text. Gemini can accept actual image data in a multimodal request, but the current flow does not attach these page-image bytes.
 
-The preview OCR and full-document extraction are separate passes. Therefore, the first 10 pages can be OCRed once for TOC preflight and again during full extraction. The preview is limited so a bad TOC does not require processing all pages first.
+The preview OCR and full-document extraction are separate passes. Therefore, the first 10 pages can be OCRed once for TOC preflight and again during full extraction. The preview is limited so a bad TOC does not require processing all pages first. Before preview OCR, the extractor samples up to 60 pages across the whole PDF to choose the scanned-document policy; that lightweight classification skips the full recurring-image analysis.
 
 Relevant code: [`toc_detector.py`](../worker/toc_detector.py), `PyMuPdfExtractor.detect_toc()` and `extract()` in [`pdf_pipeline.py`](../worker/pdf_pipeline.py).
 
@@ -100,7 +100,11 @@ The extractor scans the document layout, then processes page batches. Current re
 - Extractor render/OCR settings include 180 DPI, maximum long side 3200 pixels, confidence cutoff 60, and minimum image-region size 24 points.
 - `PDF_EXTRACTION_MAX_WORKERS = 3` in the pipeline.
 - For 101 pages, current scheduling creates five batches of up to 25 pages and runs up to three batches at once.
-- Full-page scans are represented as images, but their OCR text is inserted into the Markdown output; source image tags are preserved for real assets.
+- PDFs with at least 60% sampled pages that look scanned use text-only extraction by default: Tesseract OCR is applied to page scans and text-bearing figures, overlapping hidden PDF text is removed where OCR supplied replacement text, and Gemini receives no image tags/assets. OCR-empty visual regions are marked for review.
+- Native or mixed PDFs retain the existing image-preserving extraction path. Set `PDF_SCANNED_DOCUMENT_MODE=preserve_visuals` to override the default for scanned PDFs. `PDF_SCANNED_PAGE_RATIO_THRESHOLD` changes the detection threshold (default `0.60`).
+- After extraction, the worker logs the detected document type, selected extraction mode, scan ratio, and Markdown character count. It does not print uploaded book text into worker logs.
+
+This policy is document-level to avoid changing behavior page by page in a mixed book. It favors consistent text for scanned books, but text-only OCR cannot preserve visual meaning from diagrams, photographs, or charts that contain no readable words. Tesseract may recover labels and captions, not a full semantic description. Native and mixed PDFs keep their images and are unaffected by the default text-only policy.
 
 Each worker processes its page batch sequentially. Results are sorted back into PDF page order before Markdown is built. This matters because parallel work finishes out of order.
 
@@ -118,7 +122,7 @@ After extraction, the pipeline strips recurring margin lines, creates page-aware
 - Page hints when available, explicitly treated as approximate.
 - A strict JSON schema requiring ordered segments, chapter indexes, source-start text, and Markdown.
 
-The model is asked to clean OCR noise and formatting, not to rewrite, summarize, translate, or invent book content. Image tags must be preserved. The application logs chunk page ranges, sizes, and response shape; it does not need to log the user’s full document text to monitor the job.
+The model is asked to clean OCR noise and format source text without paraphrasing, reordering, translating, or inventing book content. In text-only scanned-PDF mode it may add one separately labeled, short AI reading note grounded in the current chunk; it must not replace source text. In native/mixed-PDF mode image tags are preserved; in text-only scanned mode image tags are forbidden. The application logs chunk page ranges, sizes, and response shape; it does not need to log the user’s full document text to monitor the job.
 
 The output is validated before it changes the accumulator or is saved. This is essential because a valid JSON response can still contain omitted text, hallucinated boundaries, reordered chapters, dropped image tags, or text assigned to the wrong chapter.
 
@@ -399,6 +403,8 @@ Use this order so evidence stays tied to the correct subsystem:
 | Idempotency | Repeating a write has the same result as doing it once, rather than duplicating data |
 | CPU oversubscription | More runnable threads/processes than the job’s CPU quota can schedule efficiently |
 | `OMP_THREAD_LIMIT` | OpenMP environment limit applied to native programs such as Tesseract; currently set to `1` in the workflow |
+| `PDF_SCANNED_DOCUMENT_MODE` | Worker policy for scanned PDFs: `text_only` (default) OCRs visuals into text; `preserve_visuals` retains assets |
+| `PDF_SCANNED_PAGE_RATIO_THRESHOLD` | Fraction of sampled pages that must look scanned for the document-level scanned policy; defaults to `0.60` |
 | Fail-safe | Continue only while preserving errors and preventing incomplete output from looking complete |
 | Fail-fast | Stop when integrity cannot be maintained safely |
 

@@ -69,7 +69,7 @@ sequenceDiagram
     GHA->>B2: Download uploads/<user>/<uuid>.pdf
     GHA->>GHA: Validate %PDF- & <= 250 pages (PyMuPDF)
     GHA->>DB: Update job -> 'extracting' (15%)
-    GHA->>GHA: Extract layout text, figures & amh+eng OCR; render cover.webp & images/*.webp
+    GHA->>GHA: Classify PDF; extract scanned books as OCR text or retain native-PDF visuals
     GHA->>DB: Update job -> 'formatting' (50%, page_count, is_scanned)
     GHA->>AI: Extract bilingual metadata
     GHA->>AI: Structure sequential 9k-character chunks (key rotation + backoff)
@@ -115,11 +115,12 @@ GitHub Actions (`ubuntu-latest`, 45-minute timeout) installs `tesseract-ocr`, `t
 2. **Download & Boundary Check:** Downloads `uploads/<username>/<uuid>.pdf` from B2 into a temporary directory, verifies the `%PDF-` header, opens with PyMuPDF (`fitz`), and enforces `1 <= page_count <= 250` (`MAX_PAGES`).
 3. **Cover Rendering:** Renders page 1 at `150 DPI` and converts it to WebP (`max_side=900, quality=85`).
 4. **Layout, Figure & OCR Extraction (`examples/pdf_extractor.py`):**
-   - Detects body font, heading sizes, recurring decorative images, columns, and reading order (recursive XY-cut).
+   - Samples up to 60 pages to classify the whole PDF as predominantly scanned or native/mixed; detects body font, heading sizes, recurring decorative images, columns, and reading order (recursive XY-cut).
    - Separates margin asides cleanly outside paragraphs.
    - Merges touching raster images and vector drawings into composite diagrams and saves them in `images/`.
-   - Runs Tesseract OCR (`lang="amh+eng"`, `ocr="auto"`) on scanned pages and text-bearing diagrams (`no_scan_images=True` omits full-page scan image embeds when OCR text is extracted).
-   - Converts all extracted figures to `.webp` (`max_side=1400, quality=82`) and builds `filename_map` (`original_name -> final_name.webp`).
+   - For predominantly scanned PDFs, OCRs page scans and text-bearing figures, sends text only to Gemini, and does not persist extracted visual assets. Unreadable visual regions are marked in Markdown for review.
+   - For native or mixed PDFs, keeps the existing inline visual extraction and converts retained figures to `.webp` (`max_side=1400, quality=82`) with a `filename_map` (`original_name -> final_name.webp`).
+   - The worker defaults to `PDF_SCANNED_DOCUMENT_MODE=text_only`. Set it to `preserve_visuals` to retain visuals for scanned PDFs. `PDF_SCANNED_PAGE_RATIO_THRESHOLD` controls the sampled-page ratio used for classification and defaults to `0.60`.
 
 ### Stage 5: Gemini Structuring, Cleaning & Chapter Building (`worker/gemini_client.py`, `worker/chapter_builder.py`)
 1. **Metadata Inference (`45%`, `formatting`):**
