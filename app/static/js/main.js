@@ -1,9 +1,7 @@
 document.addEventListener('DOMContentLoaded', () => {
-    // --- DOM Elements & Book Context ---
     const readerViewport = document.getElementById('reader-viewport');
     const bookSlug = (readerViewport && readerViewport.dataset.bookSlug) || 'the-48-laws-of-power';
     const bookFormat = (readerViewport && readerViewport.dataset.bookFormat) || 'sections_json';
-    const hasAudio = readerViewport ? readerViewport.dataset.hasAudio === 'true' : true;
     const TOTAL_LAWS = parseInt((readerViewport && readerViewport.dataset.totalChapters) || '48', 10);
     const chapterLabelAm = (readerViewport && readerViewport.dataset.chapterLabelAm) || 'ሕግ';
     const chapterLabelEn = (readerViewport && readerViewport.dataset.chapterLabelEn) || 'Law';
@@ -11,11 +9,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const bookTitleEn = (readerViewport && readerViewport.dataset.bookTitleEn) || 'The 48 Laws of Power';
 
     const ETHIOPIC_RE = /[\u1200-\u137F]/;
-    // A paragraph that ends like a finished sentence (Latin + Ethiopic punctuation)
     const TERMINAL_RE = /[.!?።፧፨፡"”’»)\]:;…]\s*$/;
     const LAW_NUMBER_ONLY_RE = /^(ሕግ|ህግ|law)\s*\d+\s*[:.\-–—]?$/i;
 
-    // Short interface strings (toasts keep their original bilingual wording)
     const UI = {
         en: {
             label: (n) => `${chapterLabelEn} ${n}`,
@@ -54,14 +50,13 @@ document.addEventListener('DOMContentLoaded', () => {
         spinner: `<svg class="loading-spinner" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3"><circle cx="12" cy="12" r="9" stroke-dasharray="40 18" stroke-linecap="round"></circle></svg>`
     };
 
-    // --- DOM Elements ---
     const appContainer = document.querySelector('.app-container');
     const sidebarEl = document.getElementById('sidebar');
     const sidebarToggle = document.getElementById('sidebar-toggle');
     const sidebarClose = document.getElementById('sidebar-close');
     const themeToggle = document.getElementById('theme-toggle');
-    const moonIcon = themeToggle.querySelector('.moon-icon');
-    const sunIcon = themeToggle.querySelector('.sun-icon');
+    const moonIcon = themeToggle ? themeToggle.querySelector('.moon-icon') : null;
+    const sunIcon = themeToggle ? themeToggle.querySelector('.sun-icon') : null;
 
     const pageTitle = document.getElementById('page-title');
     const viewLawLabel = document.getElementById('view-law-label');
@@ -91,7 +86,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const prevLawTarget = document.getElementById('prev-law-target');
     const nextLawTarget = document.getElementById('next-law-target');
 
-    // --- State Variables ---
     let currentLawId = getLawIdFromUrl()
         || parseInt(readerViewport ? readerViewport.dataset.lawId : '', 10)
         || 1;
@@ -99,7 +93,6 @@ document.addEventListener('DOMContentLoaded', () => {
     let audioIsPaused = false;
     let isLoadingAudio = false;
 
-    // Progress tracking state variables
     let completedLaws = new Set();
     let isLoggedIn = false;
     let username = "";
@@ -108,9 +101,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const strings = () => UI[currentLang] || UI.am;
 
-    // --- Read the server-rendered login/progress state FIRST ---
-    // (Previously this ran after the first re-render, which overwrote the
-    //  server's "logged in" markup and made signed-in users look signed out.)
     const initialProgressContainer = document.getElementById('user-progress-container');
     if (initialProgressContainer) {
         isDbAvailable = initialProgressContainer.getAttribute('data-db-available') !== 'false';
@@ -126,21 +116,18 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // --- Text helpers (presentation only) ---
     function escapeHtml(value) {
         return String(value).replace(/[&<>"']/g, (c) => ({
             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
         }[c]));
     }
 
-    // "ሕግ 1 በፍፁም ..." -> "በፍፁም ..." (the number is already shown above the title)
     function cleanTitle(title) {
         const raw = (title || '').replace(/\s+/g, ' ').trim();
         const stripped = raw.replace(/^(ሕግ|ህግ|law)\s*\d+\s*[:.\-–—]?\s*/i, '').trim();
         return stripped || raw;
     }
 
-    // "NEVER OUTSHINE THE MASTER" -> "Never Outshine the Master"
     function prettyTitle(title) {
         const t = cleanTitle(title);
         const letters = t.replace(/[^A-Za-z]/g, '');
@@ -170,10 +157,6 @@ document.addEventListener('DOMContentLoaded', () => {
         return hasLetters && text.length <= 60 && words <= 8 && text === text.toUpperCase();
     }
 
-    // Turns the plain body text into readable structure:
-    // drops repeated "Law N" / title lines, turns short headings (Judgment,
-    // Keys to Power, ...) into section headings, highlights the judgment,
-    // and re-joins Amharic paragraphs that were split mid-sentence.
     function renderLawBody(bodyText, title) {
         const paragraphs = String(bodyText || '')
             .split(/\n\s*\n/)
@@ -191,9 +174,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
-        const duplicates = new Set(
-            [title, cleanTitle(title)].filter(Boolean).map(normalizeText)
-        );
+        const duplicates = new Set([title, cleanTitle(title)].filter(Boolean).map(normalizeText));
         while (merged.length && (
             LAW_NUMBER_ONLY_RE.test(merged[0].trim()) ||
             duplicates.has(normalizeText(merged[0])) ||
@@ -225,6 +206,111 @@ document.addEventListener('DOMContentLoaded', () => {
         viewLawBody.replaceChildren(fragment);
     }
 
+    // --- Interactive Reading Appearance Popover (Linen / Branna Sepia / Ink + Font Size) ---
+    const FONT_SIZES = [0.98, 1.06, 1.14, 1.24, 1.36];
+    let fontIdx = 2;
+    const savedFs = parseFloat(localStorage.getItem('nebab_reader_font_size') || '');
+    if (Number.isFinite(savedFs)) {
+        const closest = FONT_SIZES.reduce((best, val, idx) =>
+            Math.abs(val - savedFs) < Math.abs(FONT_SIZES[best] - savedFs) ? idx : best, 2);
+        fontIdx = closest;
+    }
+
+    const appearanceToggle = document.getElementById('appearance-toggle');
+    const appearancePopover = document.getElementById('appearance-popover');
+    const fontDecBtn = document.getElementById('font-dec-btn');
+    const fontIncBtn = document.getElementById('font-inc-btn');
+    const fontReadout = document.getElementById('font-size-readout');
+    const swatchButtons = Array.from(document.querySelectorAll('[data-set-theme]'));
+
+    function applyFontSize() {
+        const rem = FONT_SIZES[fontIdx] + 'rem';
+        document.documentElement.style.setProperty('--reader-font-size', rem);
+        localStorage.setItem('nebab_reader_font_size', rem);
+        if (fontReadout) fontReadout.textContent = Math.round((FONT_SIZES[fontIdx] / 1.14) * 100) + '%';
+    }
+
+    function syncThemeSwatches(theme) {
+        swatchButtons.forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.setTheme === theme);
+        });
+    }
+
+    function setTheme(theme) {
+        const safe = (theme === 'dark' || theme === 'sepia') ? theme : 'light';
+        document.documentElement.setAttribute('data-theme', safe);
+        localStorage.setItem('theme', safe);
+        if (moonIcon && sunIcon) {
+            moonIcon.style.display = safe === 'dark' ? 'none' : 'block';
+            sunIcon.style.display = safe === 'dark' ? 'block' : 'none';
+        }
+        if (themeToggle) {
+            themeToggle.setAttribute('title', safe === 'dark' ? 'Light mode' : 'Dark mode');
+        }
+        syncThemeSwatches(safe);
+    }
+
+    function initializeTheme() {
+        const stored = localStorage.getItem('theme');
+        if (stored === 'light' || stored === 'dark' || stored === 'sepia') {
+            setTheme(stored);
+        } else {
+            setTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        }
+    }
+
+    if (appearanceToggle && appearancePopover) {
+        function closeAppearance() {
+            appearancePopover.classList.add('hidden');
+            appearanceToggle.setAttribute('aria-expanded', 'false');
+        }
+        appearanceToggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const hidden = appearancePopover.classList.toggle('hidden');
+            appearanceToggle.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+        });
+        document.addEventListener('click', (e) => {
+            if (!appearancePopover.classList.contains('hidden') && !e.target.closest('#appearance-wrap')) {
+                closeAppearance();
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !appearancePopover.classList.contains('hidden')) {
+                closeAppearance();
+            }
+        });
+    }
+
+    swatchButtons.forEach((btn) => {
+        btn.addEventListener('click', () => setTheme(btn.dataset.setTheme));
+    });
+    if (fontDecBtn) {
+        fontDecBtn.addEventListener('click', () => {
+            fontIdx = Math.max(0, fontIdx - 1);
+            applyFontSize();
+        });
+    }
+    if (fontIncBtn) {
+        fontIncBtn.addEventListener('click', () => {
+            fontIdx = Math.min(FONT_SIZES.length - 1, fontIdx + 1);
+            applyFontSize();
+        });
+    }
+    applyFontSize();
+
+    // --- Sidebar Chapter Quick-Filter ---
+    const sidebarFilter = document.getElementById('sidebar-chapter-filter');
+    if (sidebarFilter) {
+        const items = Array.from(document.querySelectorAll('#sidebar-law-list > li'));
+        sidebarFilter.addEventListener('input', () => {
+            const q = (sidebarFilter.value || '').trim().toLowerCase();
+            items.forEach((li) => {
+                const text = (li.textContent || '').toLowerCase();
+                li.classList.toggle('hidden', Boolean(q && !text.includes(q)));
+            });
+        });
+    }
+
     // --- Theme & Language Management ---
     initializeTheme();
     updateLanguageUI();
@@ -240,16 +326,22 @@ document.addEventListener('DOMContentLoaded', () => {
         loadLaw(currentLawId);
     }
 
-    langBtn.addEventListener('click', toggleLanguage);
+    if (langBtn) langBtn.addEventListener('click', toggleLanguage);
+    if (themeToggle) {
+        themeToggle.addEventListener('click', () => {
+            const cur = document.documentElement.getAttribute('data-theme');
+            setTheme(cur === 'dark' ? 'light' : 'dark');
+        });
+    }
 
     function updateLanguageUI() {
         if (currentLang === 'en') {
-            langBtnText.textContent = 'ወደ አማርኛ ቀይር (Switch to Amharic)';
-            langBtn.setAttribute('title', 'ወደ አማርኛ ቀይር (Switch to Amharic)');
+            if (langBtnText) langBtnText.textContent = 'ወደ አማርኛ ቀይር (Switch to Amharic)';
+            if (langBtn) langBtn.setAttribute('title', 'ወደ አማርኛ ቀይር (Switch to Amharic)');
             document.documentElement.setAttribute('lang', 'en');
         } else {
-            langBtnText.textContent = 'Switch to English / ወደ እንግሊዝኛ ቀይር';
-            langBtn.setAttribute('title', 'Switch to English / ወደ እንግሊዝኛ ቀይር');
+            if (langBtnText) langBtnText.textContent = 'Switch to English / ወደ እንግሊዝኛ ቀይር';
+            if (langBtn) langBtn.setAttribute('title', 'Switch to English / ወደ እንግሊዝኛ ቀይር');
             document.documentElement.setAttribute('lang', 'am');
         }
     }
@@ -278,7 +370,6 @@ document.addEventListener('DOMContentLoaded', () => {
             audioBtnText.textContent = s.listen;
         }
 
-        // Update sidebar items to matching language titles
         document.querySelectorAll('.sidebar-link').forEach((link) => {
             const titleEl = link.querySelector('.law-name');
             const dotEl = link.querySelector('.law-dot');
@@ -308,24 +399,18 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         viewLawLabel.textContent = s.label(currentLawId);
-
         renderUserProgressContainer();
         updatePager();
     }
 
-    // Applies the reading layout to the server-rendered law on first load
     function enhanceInitialContent() {
         document.querySelectorAll('.sidebar-link .law-name:not([data-soon])').forEach((el) => {
             el.textContent = prettyTitle(el.textContent);
         });
-
         if (viewLawBody.classList.contains('coming-soon')) return;
         const rawTitle = viewLawTitle.textContent.trim();
         viewLawTitle.textContent = prettyTitle(rawTitle);
-
-        if (bookFormat === 'markdown' || viewLawBody.classList.contains('markdown-body')) {
-            return;
-        }
+        if (bookFormat === 'markdown' || viewLawBody.classList.contains('markdown-body')) return;
 
         const bodyText = Array.from(viewLawBody.querySelectorAll('p'))
             .map((p) => p.textContent.trim())
@@ -333,39 +418,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderLawBody(bodyText, rawTitle);
     }
 
-    function toggleTheme() {
-        const currentTheme = document.documentElement.getAttribute('data-theme');
-        const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
-        setTheme(newTheme);
-    }
-
-    themeToggle.addEventListener('click', toggleTheme);
-
-    function initializeTheme() {
-        const storedTheme = localStorage.getItem('theme');
-        if (storedTheme) {
-            setTheme(storedTheme);
-        } else {
-            const systemPrefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-            setTheme(systemPrefersDark ? 'dark' : 'light');
-        }
-    }
-
-    function setTheme(theme) {
-        document.documentElement.setAttribute('data-theme', theme);
-        localStorage.setItem('theme', theme);
-        if (theme === 'dark') {
-            moonIcon.style.display = 'none';
-            sunIcon.style.display = 'block';
-            themeToggle.setAttribute('title', 'Light mode');
-        } else {
-            moonIcon.style.display = 'block';
-            sunIcon.style.display = 'none';
-            themeToggle.setAttribute('title', 'Dark mode');
-        }
-    }
-
-    // --- Sidebar Responsiveness & Collapsing ---
+    // --- Sidebar Responsiveness & Keyboard Shortcuts ---
     function openMobileSidebar() {
         appContainer.classList.add('sidebar-open');
         const active = sidebarEl ? sidebarEl.querySelector('.sidebar-link.active') : null;
@@ -379,11 +432,8 @@ document.addEventListener('DOMContentLoaded', () => {
     sidebarToggle.addEventListener('click', (e) => {
         e.stopPropagation();
         if (window.innerWidth < 768) {
-            if (appContainer.classList.contains('sidebar-open')) {
-                closeMobileSidebar();
-            } else {
-                openMobileSidebar();
-            }
+            if (appContainer.classList.contains('sidebar-open')) closeMobileSidebar();
+            else openMobileSidebar();
         } else {
             appContainer.classList.toggle('sidebar-collapsed');
         }
@@ -397,7 +447,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Close mobile sidebar when clicking outside or on layout content
     document.addEventListener('click', (e) => {
         if (window.innerWidth < 768 && appContainer.classList.contains('sidebar-open')) {
             if (sidebarEl && !sidebarEl.contains(e.target) && e.target !== sidebarToggle) {
@@ -407,32 +456,37 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     document.addEventListener('keydown', (e) => {
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+        const typing = tag === 'input' || tag === 'textarea' || (e.target && e.target.isContentEditable);
         if (e.key === 'Escape' && appContainer.classList.contains('sidebar-open')) {
             closeMobileSidebar();
+            return;
+        }
+        if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.key === 'ArrowLeft') goToLaw(currentLawId - 1);
+        else if (e.key === 'ArrowRight') goToLaw(currentLawId + 1);
+        else if (e.key === '[') sidebarToggle.click();
+        else if (e.key === '/' && sidebarFilter) {
+            e.preventDefault();
+            if (window.innerWidth < 768) openMobileSidebar();
+            else appContainer.classList.remove('sidebar-collapsed');
+            sidebarFilter.focus();
         }
     });
 
-    // --- AJAX Navigation & Content Loading ---
+    // --- AJAX Chapter Navigation ---
     const sidebarLinks = document.querySelectorAll('.sidebar-link');
-    sidebarLinks.forEach(link => {
+    sidebarLinks.forEach((link) => {
         link.addEventListener('click', (e) => {
             e.preventDefault();
-            const sectionId = parseInt(link.getAttribute('data-id'));
-
-            // Show spinner on this link's dot immediately
+            const sectionId = parseInt(link.getAttribute('data-id'), 10);
             const dot = link.querySelector('.law-dot');
             if (dot) dot.classList.add('loading');
-
             loadLaw(sectionId, true, dot);
-
-            // On mobile, automatically dismiss the sidebar drawer
-            if (window.innerWidth < 768) {
-                closeMobileSidebar();
-            }
+            if (window.innerWidth < 768) closeMobileSidebar();
         });
     });
 
-    // Previous / next law at the end of each law
     function goToLaw(lawId) {
         if (lawId < 1 || lawId > TOTAL_LAWS) return;
         const link = document.getElementById(`sidebar-law-${lawId}`);
@@ -463,7 +517,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // Handle browser back/forward buttons
     window.addEventListener('popstate', () => {
         const sectionId = getLawIdFromUrl() || 1;
         loadLaw(sectionId, false);
@@ -476,26 +529,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function loadLaw(lawId, pushState = true, loadingDot = null) {
-        if (isPlaying || isLoadingAudio || audioIsPaused) {
-            stopAudio();
-        }
+        if (isPlaying || isLoadingAudio || audioIsPaused) stopAudio();
         audioIsPaused = false;
 
         try {
             const response = await fetch(`/api/books/${bookSlug}/chapters/${lawId}?lang=${currentLang}`);
-            if (!response.ok) {
-                throw new Error('Section details failed to load.');
-            }
+            if (!response.ok) throw new Error('Section details failed to load.');
             const data = await response.json();
 
             currentLawId = data.id;
+            if (readerViewport) readerViewport.scrollTop = 0;
 
-            // Reset scroll position to top when loading new content
-            if (readerViewport) {
-                readerViewport.scrollTop = 0;
-            }
-
-            // Update page UI
             viewLawLabel.textContent = strings().label(data.id);
             const activeBookTitle = currentLang === 'en' ? bookTitleEn : bookTitleAm;
 
@@ -503,18 +547,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 viewLawTitle.textContent = prettyTitle(data.title);
                 pageTitle.textContent = `${data.label} - ${data.title} | ${activeBookTitle}`;
             } else {
-                if (currentLang === 'en') {
-                    viewLawTitle.textContent = 'Coming soon';
-                    pageTitle.textContent = `${data.label} - Coming soon | ${activeBookTitle}`;
-                } else {
-                    viewLawTitle.textContent = 'በቅርብ ቀን (Coming soon)';
-                    pageTitle.textContent = `${data.label} - በቅርብ ቀን (Coming soon) | ${activeBookTitle}`;
-                }
+                const soonLabel = currentLang === 'en' ? 'Coming soon' : 'በቅርብ ቀን (Coming soon)';
+                viewLawTitle.textContent = soonLabel;
+                pageTitle.textContent = `${data.label} - ${soonLabel} | ${activeBookTitle}`;
             }
 
-            if (langFallbackNotice) {
-                langFallbackNotice.hidden = data.exact_language !== false;
-            }
+            if (langFallbackNotice) langFallbackNotice.hidden = data.exact_language !== false;
 
             if (data.format === 'markdown' && data.body_html) {
                 viewLawBody.innerHTML = data.body_html;
@@ -526,17 +564,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 viewLawBody.classList.remove('coming-soon');
                 if (audioBtn) {
                     audioBtn.removeAttribute('disabled');
-                    audioBtn.setAttribute('title', currentLang === 'en'
-                        ? 'Listen aloud in English'
-                        : 'Listen aloud in Amharic');
+                    audioBtn.setAttribute('title', currentLang === 'en' ? 'Listen aloud in English' : 'Listen aloud in Amharic');
                 }
             } else {
                 viewLawBody.classList.remove('markdown-body');
-                if (currentLang === 'en') {
-                    viewLawBody.textContent = 'This chapter has not been translated yet. Coming soon!';
-                } else {
-                    viewLawBody.textContent = 'ይህ ክፍል ገና አልተተረጎመም። በቅርቡ ይደርሳል! (This chapter has not been translated yet. Coming soon!)';
-                }
+                viewLawBody.textContent = currentLang === 'en'
+                    ? 'This chapter has not been translated yet. Coming soon!'
+                    : 'ይህ ክፍል ገና አልተተረጎመም። በቅርቡ ይደርሳል! (This chapter has not been translated yet. Coming soon!)';
                 viewLawBody.classList.add('coming-soon');
                 if (audioBtn) {
                     audioBtn.setAttribute('disabled', 'true');
@@ -544,110 +578,69 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
 
-            // Update active sidebar link
-            sidebarLinks.forEach(link => {
-                const linkId = parseInt(link.getAttribute('data-id'));
-                if (linkId === currentLawId) {
-                    link.classList.add('active');
-                    link.setAttribute('aria-current', 'page');
-                } else {
-                    link.classList.remove('active');
-                    link.removeAttribute('aria-current');
-                }
+            sidebarLinks.forEach((link) => {
+                const linkId = parseInt(link.getAttribute('data-id'), 10);
+                const isActive = linkId === currentLawId;
+                link.classList.toggle('active', isActive);
+                if (isActive) link.setAttribute('aria-current', 'page');
+                else link.removeAttribute('aria-current');
             });
 
-            // Update likes display
             likesCountEl.textContent = data.likes;
-            if (data.liked) {
-                likeBtn.classList.add('liked');
-                likeBtn.setAttribute('title', 'You have liked this chapter');
-            } else {
-                likeBtn.classList.remove('liked');
-                likeBtn.setAttribute('title', 'Like this chapter');
-            }
+            likeBtn.classList.toggle('liked', Boolean(data.liked));
 
-            // Push state to browser history
             if (pushState) {
-                const newUrl = `/books/${bookSlug}/read?chapter=${data.id}`;
-                history.pushState({ lawId: data.id }, '', newUrl);
+                history.pushState({ lawId: data.id }, '', `/books/${bookSlug}/read?chapter=${data.id}`);
             }
 
             updatePager();
             updateReadProgress();
-
         } catch (error) {
             console.error('Error loading chapter:', error);
             showToast('ይዘት መጫን አልተቻለም (Failed to load content)');
         } finally {
-            // Remove spinner from the dot that triggered this load
             if (loadingDot) loadingDot.classList.remove('loading');
         }
     }
 
-    // --- Likes Action API (Toggle Like / Unlike) ---
+    // --- Likes API ---
     likeBtn.addEventListener('click', async () => {
         if (!isLoggedIn) {
-            showToast(currentLang === 'en'
-                ? 'Please log in to like this chapter'
-                : 'ይህንን ክፍል ለመውደድ እባክዎ ይግቡ (Please log in to like)');
+            showToast(currentLang === 'en' ? 'Please log in to like this chapter' : 'ይህንን ክፍል ለመውደድ እባክዎ ይግቡ');
             openAuthModal();
             return;
         }
-
         try {
             const response = await fetch(`/api/books/${bookSlug}/chapters/${currentLawId}/like`, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                }
+                headers: { 'Content-Type': 'application/json' }
             });
             if (response.status === 401) {
                 isLoggedIn = false;
                 renderUserProgressContainer();
-                showToast(currentLang === 'en'
-                    ? 'Please log in to like this chapter'
-                    : 'ይህንን ክፍል ለመውደድ እባክዎ ይግቡ (Please log in to like)');
                 openAuthModal();
                 return;
             }
-            if (!response.ok) {
-                throw new Error('Failed to toggle like');
-            }
+            if (!response.ok) throw new Error('Failed to toggle like');
             const data = await response.json();
-
-            // Update likes counter and heart status based on server response
             likesCountEl.textContent = data.likes;
-            if (data.liked) {
-                likeBtn.classList.add('liked');
-                likeBtn.setAttribute('title', currentLang === 'en' ? 'You have liked this chapter' : 'ይህንን ክፍል ወድደውታል');
-                showToast(currentLang === 'en' ? 'Liked!' : 'ወድደውታል!');
-            } else {
-                likeBtn.classList.remove('liked');
-                likeBtn.setAttribute('title', currentLang === 'en' ? 'Like this chapter' : 'ውደዱ');
-                showToast(currentLang === 'en' ? 'Like removed' : 'ምርጫዎን ሰርዘዋል (Like removed)');
-            }
+            likeBtn.classList.toggle('liked', Boolean(data.liked));
+            showToast(data.liked
+                ? (currentLang === 'en' ? 'Liked!' : 'ወድደውታል!')
+                : (currentLang === 'en' ? 'Like removed' : 'ምርጫዎን ሰርዘዋል'));
         } catch (error) {
-            console.error('Error toggling like for section:', error);
-            showToast(currentLang === 'en' ? 'Failed to update like' : 'ምርጫ ማዘመን አልተቻለም (Failed to update like)');
+            showToast(currentLang === 'en' ? 'Failed to update like' : 'ምርጫ ማዘመን አልተቻለም');
         }
     });
 
-    // --- TTS Audio Playback (with Resume continuation) ---
+    // --- Audio Playback ---
     if (audioBtn && audioPlayer) {
         audioBtn.addEventListener('click', () => {
-            if (isPlaying) {
-                pauseAudio();
-            } else if (audioIsPaused) {
-                resumeAudio();
-            } else if (!isLoadingAudio) {
-                playAudio();
-            }
+            if (isPlaying) pauseAudio();
+            else if (audioIsPaused) resumeAudio();
+            else if (!isLoadingAudio) playAudio();
         });
-
-        // Reset buttons when audio finishes playing
-        audioPlayer.addEventListener('ended', () => {
-            stopAudio();
-        });
+        audioPlayer.addEventListener('ended', stopAudio);
     }
 
     async function playAudio() {
@@ -657,27 +650,19 @@ document.addEventListener('DOMContentLoaded', () => {
         audioBtn.setAttribute('aria-busy', 'true');
         audioBtnText.textContent = strings().generating;
         audioIconContainer.innerHTML = ICONS.spinner;
-
         try {
             const audioSrc = `/api/sections/${currentLawId}/audio?lang=${currentLang}`;
-            if (!audioPlayer.src.endsWith(audioSrc)) {
-                audioPlayer.src = audioSrc;
-            }
-
-            // Immediately stream and play via native HTTP Range requests
+            if (!audioPlayer.src.endsWith(audioSrc)) audioPlayer.src = audioSrc;
             await audioPlayer.play();
-
             isLoadingAudio = false;
             isPlaying = true;
             audioIsPaused = false;
             audioBtn.removeAttribute('aria-busy');
             audioBtnText.textContent = strings().pause;
             audioIconContainer.innerHTML = ICONS.pause;
-
         } catch (error) {
-            console.error('Error starting audio playback:', error);
             stopAudio();
-            showToast(currentLang === 'en' ? 'Audio for this law is not available yet' : 'የዚህ ሕግ ድምጽ ገና አልተዘጋጀም (Audio not available yet)');
+            showToast(currentLang === 'en' ? 'Audio is not available yet' : 'ድምጽ ገና አልተዘጋጀም');
         }
     }
 
@@ -686,7 +671,6 @@ document.addEventListener('DOMContentLoaded', () => {
         audioPlayer.pause();
         isPlaying = false;
         audioIsPaused = true;
-
         audioBtn.classList.remove('playing');
         audioBtn.classList.add('paused');
         audioBtnText.textContent = strings().resume;
@@ -697,18 +681,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!audioBtn || !audioPlayer) return;
         isPlaying = true;
         audioIsPaused = false;
-
         audioBtn.classList.add('playing');
         audioBtn.classList.remove('paused');
         audioBtnText.textContent = strings().pause;
         audioIconContainer.innerHTML = ICONS.pause;
-
-        try {
-            await audioPlayer.play();
-        } catch (error) {
-            console.error('Error resuming audio:', error);
-            stopAudio();
-        }
+        try { await audioPlayer.play(); } catch (_) { stopAudio(); }
     }
 
     function stopAudio() {
@@ -718,42 +695,34 @@ document.addEventListener('DOMContentLoaded', () => {
         isPlaying = false;
         audioIsPaused = false;
         isLoadingAudio = false;
-
-        audioBtn.classList.remove('playing');
-        audioBtn.classList.remove('paused');
+        audioBtn.classList.remove('playing', 'paused');
         audioBtn.removeAttribute('aria-busy');
         audioBtnText.textContent = strings().listen;
         audioIconContainer.innerHTML = ICONS.speaker;
     }
 
-    // --- Sharing Link Feature ---
+    // --- Share ---
     shareBtn.addEventListener('click', () => {
         const shareUrl = `${window.location.origin}/books/${bookSlug}/read?chapter=${currentLawId}`;
         const activeBookTitle = currentLang === 'en' ? bookTitleEn : bookTitleAm;
-
         if (navigator.share) {
             navigator.share({
                 title: pageTitle.textContent,
                 text: `${activeBookTitle} - ${strings().label(currentLawId)}`,
                 url: shareUrl
-            }).catch(() => {
-                copyUrlToClipboard(shareUrl);
-            });
+            }).catch(() => copyUrlToClipboard(shareUrl));
         } else {
             copyUrlToClipboard(shareUrl);
         }
     });
 
     function copyUrlToClipboard(url) {
-        navigator.clipboard.writeText(url).then(() => {
-            showToast('የማጋሪያ ሊንክ ተገልብጧል! (Link copied to clipboard!)');
-        }).catch(err => {
-            console.error('Failed to copy share link:', err);
-            showToast('ሊንኩን መቅዳት አልተቻለም (Failed to copy link)');
-        });
+        navigator.clipboard.writeText(url)
+            .then(() => showToast('የማጋሪያ ሊንክ ተገልብጧል! (Link copied!)'))
+            .catch(() => showToast('ሊንኩን መቅዳት አልተቻለም (Failed to copy)'));
     }
 
-    // --- Reading position bar ---
+    // --- Reading Position & Scroll Completion ---
     function updateReadProgress() {
         if (!readerViewport || !readProgressFill) return;
         const max = readerViewport.scrollHeight - readerViewport.clientHeight;
@@ -761,20 +730,12 @@ document.addEventListener('DOMContentLoaded', () => {
         readProgressFill.style.transform = `scaleX(${ratio})`;
     }
 
-    // --- Progress Viewer Bar & Scroll-to-Bottom completion logic ---
-
     if (readerViewport) {
         readerViewport.addEventListener('scroll', () => {
             updateReadProgress();
-
             if (completedLaws.has(currentLawId)) return;
-
-            // Detect if scrolled to the absolute bottom (with 50px buffer)
-            const threshold = 50;
             const scrollPosition = readerViewport.scrollTop + readerViewport.clientHeight;
-            const totalHeight = readerViewport.scrollHeight;
-
-            if (totalHeight - scrollPosition <= threshold) {
+            if (readerViewport.scrollHeight - scrollPosition <= 50) {
                 completeCurrentLaw();
             }
         }, { passive: true });
@@ -782,73 +743,47 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function completeCurrentLaw() {
         if (completedLaws.has(currentLawId)) return;
-
         completedLaws.add(currentLawId);
-
-        // Highlight completion in sidebar list link
         const sidebarLink = document.getElementById(`sidebar-law-${currentLawId}`);
-        if (sidebarLink) {
-            sidebarLink.classList.add('completed');
-        }
-
-        // Update progress visualizer
+        if (sidebarLink) sidebarLink.classList.add('completed');
         updateProgressUI();
         updatePager();
-
-        // Save progress to database if logged in
         if (isLoggedIn) {
             try {
-                const response = await fetch(`/api/books/${bookSlug}/progress/complete`, {
+                await fetch(`/api/books/${bookSlug}/progress/complete`, {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
+                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ chapter_id: currentLawId, book_slug: bookSlug })
                 });
-                if (!response.ok) {
-                    throw new Error('Failed to sync progress.');
-                }
             } catch (error) {
                 console.error('Error syncing completed progress:', error);
             }
         }
-
-        // Alert user
         const itemLabel = strings().label(currentLawId);
-        showToast(currentLang === 'en'
-            ? `${itemLabel} completed!`
-            : `${itemLabel} ተጠናቋል!`);
+        showToast(currentLang === 'en' ? `${itemLabel} completed!` : `${itemLabel} ተጠናቋል!`);
     }
 
     function updateProgressUI() {
         const fillEl = document.getElementById('progress-bar-fill');
         const textEl = document.getElementById('progress-percentage-text');
         if (!fillEl || !textEl) return;
-
-        const totalLaws = TOTAL_LAWS;
         const completedCount = completedLaws.size;
-        const percent = totalLaws > 0 ? Math.min(100, Math.round((completedCount / totalLaws) * 100)) : 0;
-
+        const percent = TOTAL_LAWS > 0 ? Math.min(100, Math.round((completedCount / TOTAL_LAWS) * 100)) : 0;
         fillEl.style.width = `${percent}%`;
         textEl.textContent = currentLang === 'en'
-            ? `${completedCount} of ${totalLaws} read (${percent}%)`
-            : `${percent}% ተጠናቋል (${completedCount}/${totalLaws})`;
+            ? `${completedCount} of ${TOTAL_LAWS} read (${percent}%)`
+            : `${percent}% ተጠናቋል (${completedCount}/${TOTAL_LAWS})`;
     }
 
     function syncSidebarCompletion() {
-        const links = document.querySelectorAll('.sidebar-link');
-        links.forEach(link => {
-            const linkId = parseInt(link.getAttribute('data-id'));
-            if (completedLaws.has(linkId)) {
-                link.classList.add('completed');
-            } else {
-                link.classList.remove('completed');
-            }
+        document.querySelectorAll('.sidebar-link').forEach((link) => {
+            const linkId = parseInt(link.getAttribute('data-id'), 10);
+            link.classList.toggle('completed', completedLaws.has(linkId));
         });
         updatePager();
     }
 
-    // --- Authentication UI and Modal Controller ---
+    // --- Auth Modal ---
     const authModal = document.getElementById('auth-modal');
     const loginForm = document.getElementById('login-form');
     const registerForm = document.getElementById('register-form');
@@ -861,7 +796,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!authModal) return;
         lastFocusedBeforeModal = document.activeElement;
         authModal.style.display = 'flex';
-        // next frame so the opening transition runs
         requestAnimationFrame(() => authModal.classList.add('show'));
         switchAuthTab('login');
         setTimeout(() => {
@@ -873,9 +807,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function closeAuthModal() {
         if (!authModal) return;
         authModal.classList.remove('show');
-        setTimeout(() => {
-            authModal.style.display = 'none';
-        }, 300);
+        setTimeout(() => { authModal.style.display = 'none'; }, 300);
         if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
             lastFocusedBeforeModal.focus();
         }
@@ -883,24 +815,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function switchAuthTab(tab) {
         if (!tabLoginBtn || !tabRegisterBtn || !loginForm || !registerForm) return;
-
-        if (tab === 'login') {
-            tabLoginBtn.classList.add('active');
-            tabRegisterBtn.classList.remove('active');
-            tabLoginBtn.setAttribute('aria-selected', 'true');
-            tabRegisterBtn.setAttribute('aria-selected', 'false');
-            loginForm.classList.add('active');
-            registerForm.classList.remove('active');
-            document.getElementById('login-error-msg').style.display = 'none';
-        } else {
-            tabRegisterBtn.classList.add('active');
-            tabLoginBtn.classList.remove('active');
-            tabRegisterBtn.setAttribute('aria-selected', 'true');
-            tabLoginBtn.setAttribute('aria-selected', 'false');
-            registerForm.classList.add('active');
-            loginForm.classList.remove('active');
-            document.getElementById('register-error-msg').style.display = 'none';
-        }
+        const isLogin = tab === 'login';
+        tabLoginBtn.classList.toggle('active', isLogin);
+        tabRegisterBtn.classList.toggle('active', !isLogin);
+        loginForm.classList.toggle('active', isLogin);
+        registerForm.classList.toggle('active', !isLogin);
+        const err = document.getElementById(isLogin ? 'login-error-msg' : 'register-error-msg');
+        if (err) err.style.display = 'none';
     }
 
     if (tabLoginBtn && tabRegisterBtn) {
@@ -911,21 +832,11 @@ document.addEventListener('DOMContentLoaded', () => {
             if (first) first.focus();
         });
     }
-
-    if (closeModalBtn) {
-        closeModalBtn.addEventListener('click', closeAuthModal);
-    }
-
+    if (closeModalBtn) closeModalBtn.addEventListener('click', closeAuthModal);
     if (authModal) {
-        authModal.addEventListener('click', (e) => {
-            if (e.target === authModal) {
-                closeAuthModal();
-            }
-        });
+        authModal.addEventListener('click', (e) => { if (e.target === authModal) closeAuthModal(); });
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && authModal.classList.contains('show')) {
-                closeAuthModal();
-            }
+            if (e.key === 'Escape' && authModal.classList.contains('show')) closeAuthModal();
         });
     }
 
@@ -934,47 +845,34 @@ document.addEventListener('DOMContentLoaded', () => {
         if (btn) btn.disabled = busy;
     }
 
-    // Login Form Submit handler
     if (loginForm) {
         loginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             const usernameInput = document.getElementById('login-username').value;
             const passwordInput = document.getElementById('login-password').value;
             const errorMsgEl = document.getElementById('login-error-msg');
-
             errorMsgEl.style.display = 'none';
             setFormBusy(loginForm, true);
-
             try {
                 const response = await fetch('/api/auth/login', {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
+                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ username: usernameInput, password: passwordInput })
                 });
                 const data = await response.json();
-
-                if (!response.ok) {
-                    throw new Error(data.error || 'Login failed.');
-                }
-
+                if (!response.ok) throw new Error(data.error || 'Login failed.');
                 isLoggedIn = true;
                 username = data.username;
-
-                // Load progress list
                 const progressResponse = await fetch(`/api/books/${bookSlug}/progress`);
                 if (progressResponse.ok) {
                     const progressData = await progressResponse.json();
                     completedLaws = new Set(progressData.completed_chapters || progressData.completed_laws || []);
                 }
-
                 renderUserProgressContainer();
                 refreshCurrentLawLikes();
                 closeAuthModal();
                 showToast('በስኬት ገብተዋል! (Logged in successfully!)');
                 loginForm.reset();
-
             } catch (error) {
                 errorMsgEl.textContent = error.message;
                 errorMsgEl.style.display = 'block';
@@ -984,41 +882,30 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Register Form Submit handler
     if (registerForm) {
         registerForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             const usernameInput = document.getElementById('register-username').value;
             const passwordInput = document.getElementById('register-password').value;
             const errorMsgEl = document.getElementById('register-error-msg');
-
             errorMsgEl.style.display = 'none';
             setFormBusy(registerForm, true);
-
             try {
                 const response = await fetch('/api/auth/register', {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
+                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ username: usernameInput, password: passwordInput })
                 });
                 const data = await response.json();
-
-                if (!response.ok) {
-                    throw new Error(data.error || 'Registration failed.');
-                }
-
+                if (!response.ok) throw new Error(data.error || 'Registration failed.');
                 isLoggedIn = true;
                 username = data.username;
-                completedLaws = new Set(); // Newly registered user has no progress
-
+                completedLaws = new Set();
                 renderUserProgressContainer();
                 refreshCurrentLawLikes();
                 closeAuthModal();
-                showToast('አካውንትዎ በስኬት ተፈጥሯል! (Account created successfully!)');
+                showToast('አካውንትዎ በስኬት ተፈጥሯል! (Account created!)');
                 registerForm.reset();
-
             } catch (error) {
                 errorMsgEl.textContent = error.message;
                 errorMsgEl.style.display = 'block';
@@ -1028,46 +915,31 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Refresh likes state for the currently loaded chapter
     async function refreshCurrentLawLikes() {
         try {
             const response = await fetch(`/api/books/${bookSlug}/chapters/${currentLawId}?lang=${currentLang}`);
             if (response.ok) {
                 const data = await response.json();
                 likesCountEl.textContent = data.likes;
-                if (data.liked) {
-                    likeBtn.classList.add('liked');
-                    likeBtn.setAttribute('title', currentLang === 'en' ? 'You have liked this chapter' : 'ይህንን ክፍል ወድደውታል');
-                } else {
-                    likeBtn.classList.remove('liked');
-                    likeBtn.setAttribute('title', currentLang === 'en' ? 'Like this chapter' : 'ውደዱ');
-                }
+                likeBtn.classList.toggle('liked', Boolean(data.liked));
             }
-        } catch (e) {
-            console.error('Error refreshing likes:', e);
-        }
+        } catch (_) { }
     }
 
-    // Logout request handler
     async function handleLogout() {
         try {
             await fetch('/api/auth/logout', { method: 'POST' });
             isLoggedIn = false;
             username = "";
             completedLaws = new Set();
-
             likeBtn.classList.remove('liked');
-            likeBtn.setAttribute('title', currentLang === 'en' ? 'Like this law' : 'ሕጉን ውደዱ (Like this law)');
-
             renderUserProgressContainer();
-            showToast('ወጥተዋል! (Logged out successfully!)');
-        } catch (error) {
-            console.error('Logout failed:', error);
+            showToast('ወጥተዋል! (Logged out)');
+        } catch (_) {
             showToast('መውጣት አልተቻለም (Failed to log out)');
         }
     }
 
-    // Dynamic re-render of user container
     function renderUserProgressContainer() {
         const container = document.getElementById('user-progress-container');
         if (!container) return;
@@ -1078,8 +950,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const welcomeText = currentLang === 'en'
                 ? `Welcome, <strong id="logged-username">${safeName}</strong>`
                 : `እንኳን ደህና መጡ፣ <strong id="logged-username">${safeName}</strong>`;
-            const logoutText = currentLang === 'en' ? 'Logout' : 'ውጣ (Logout)';
-            const progressText = currentLang === 'en' ? '0% completed' : '0% ተጠናቋል';
+            const logoutText = currentLang === 'en' ? 'Logout' : 'ውጣ';
             container.innerHTML = `
                 <div class="user-info">
                     <span class="user-welcome">${welcomeText}</span>
@@ -1089,7 +960,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="progress-bar-tube" role="progressbar" aria-valuemin="0" aria-valuemax="${TOTAL_LAWS}" aria-valuenow="${completedLaws.size}">
                         <div class="progress-bar-fill" id="progress-bar-fill" style="width: 0%;"></div>
                     </div>
-                    <span class="progress-percentage-text" id="progress-percentage-text">${progressText}</span>
+                    <span class="progress-percentage-text" id="progress-percentage-text">0%</span>
                 </div>
             `;
             document.getElementById('logout-btn').addEventListener('click', handleLogout);
@@ -1099,43 +970,28 @@ document.addEventListener('DOMContentLoaded', () => {
             if (isDbAvailable) {
                 const loginText = currentLang === 'en'
                     ? 'Login to save progress'
-                    : 'እድገትዎን ለማስቀመጥ ይግቡ (Login to save progress)';
-                container.innerHTML = `
-                    <div class="anon-progress-info">
-                        <button type="button" class="login-link-btn" id="open-login-btn">${loginText}</button>
-                    </div>
-                `;
+                    : 'እድገትዎን ለማስቀመጥ ይግቡ';
+                container.innerHTML = `<div class="anon-progress-info"><button type="button" class="login-link-btn" id="open-login-btn">${loginText}</button></div>`;
                 document.getElementById('open-login-btn').addEventListener('click', (e) => {
                     e.stopPropagation();
                     if (window.innerWidth < 768) closeMobileSidebar();
                     openAuthModal();
                 });
             } else {
-                const offlineText = currentLang === 'en'
-                    ? 'Progress offline'
-                    : 'የውሂብ ጎታ መስመር ውጪ ነው (Progress offline)';
-                container.innerHTML = `
-                    <div class="anon-progress-info db-offline-msg">
-                        <span class="db-offline-badge">${offlineText}</span>
-                    </div>
-                `;
+                const offlineText = currentLang === 'en' ? 'Progress offline' : 'የውሂብ ጎታ መስመር ውጪ ነው';
+                container.innerHTML = `<div class="anon-progress-info db-offline-msg"><span class="db-offline-badge">${offlineText}</span></div>`;
             }
         }
-
         syncSidebarCompletion();
     }
 
     updateReadProgress();
 
-    // --- Toast Controller ---
     let toastTimeout;
     function showToast(message) {
         clearTimeout(toastTimeout);
         toast.textContent = message;
         toast.classList.add('show');
-
-        toastTimeout = setTimeout(() => {
-            toast.classList.remove('show');
-        }, 3500);
+        toastTimeout = setTimeout(() => toast.classList.remove('show'), 3500);
     }
 });

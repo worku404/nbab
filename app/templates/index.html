@@ -7,43 +7,41 @@
     <title id="page-title">{{ active_section.label }}{% if active_section.title %} - {{ active_section.title }}{% else %} - በቅርብ ቀን (Coming soon){% endif %} | {{ book.title_am }}</title>
     <meta name="description"
         content="{{ book.title_en }} ({{ book.title_am }}) reader interface in Amharic and English.">
-    <meta name="theme-color" content="#F4F6F4" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#101A20" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#F7F3EB" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#14110F" media="(prefers-color-scheme: dark)">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/favicon.svg') }}">
     <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32x32.png') }}">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
     <link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}">
 
-    <!-- Apply saved theme before first paint (prevents a light/dark flash) -->
     <script>
         (function () {
             try {
                 var t = localStorage.getItem('theme');
-                if (!t) t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                if (t !== 'light' && t !== 'dark' && t !== 'sepia') {
+                    t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                }
                 document.documentElement.setAttribute('data-theme', t);
                 var l = localStorage.getItem('lang');
                 if (l === 'am' || l === 'en') document.documentElement.setAttribute('lang', l);
+                var fs = localStorage.getItem('nebab_reader_font_size');
+                if (fs) document.documentElement.style.setProperty('--reader-font-size', fs);
             } catch (e) { }
         })();
     </script>
 
-    <!-- Literata + Noto Serif Ethiopic (reading), Instrument Sans + Noto Sans Ethiopic (interface) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Noto+Sans+Ethiopic:wght@400;500;600&family=Noto+Serif+Ethiopic:wght@400;500;600&display=swap"
-        rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Menbere:wght@400;500;600;700&family=Noto+Serif+Ethiopic:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.0.10') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/reading-room.css', v='1.0.0') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='3.0.0') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/reading-room.css', v='3.0.0') }}">
 </head>
 
 <body class="reader-page">
     <a class="skip-link" href="#reader-viewport">Skip to reading</a>
 
-    <!-- App Shell Container -->
     <div class="app-container">
-        <!-- Sidebar Navigation Drawer -->
         <aside class="sidebar" id="sidebar" aria-label="Chapters navigation">
             <div class="sidebar-header">
                 <div class="sidebar-brand-row">
@@ -89,8 +87,13 @@
                 </div>
             </div>
 
+            <div class="sidebar-filter-wrap">
+                <input type="search" id="sidebar-chapter-filter" class="sidebar-filter-input"
+                       placeholder="Filter chapters (/)..." aria-label="Filter chapters">
+            </div>
+
             <nav class="sidebar-nav" aria-label="Chapters">
-                <ol class="law-list">
+                <ol class="law-list" id="sidebar-law-list">
                     {% for sec in sections %}
                     <li>
                         <a href="/books/{{ book.slug }}/read?chapter={{ sec.id }}"
@@ -120,9 +123,7 @@
                         aria-label="GitHub (@worku404)" title="GitHub">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
                             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path
-                                d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22">
-                            </path>
+                            <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path>
                         </svg>
                     </a>
                     <a href="https://t.me/worku404" target="_blank" rel="noopener noreferrer" class="icon-btn"
@@ -137,20 +138,15 @@
             </footer>
         </aside>
 
-        <!-- Main Workspace Area -->
         <div class="main-content">
-            <!-- Top bar -->
             <header class="top-bar">
                 <div class="left-bar-controls">
-                    <button type="button" class="icon-btn" id="sidebar-toggle" aria-label="Toggle Sidebar"
-                        title="Toggle Sidebar">
-                        <!-- Close chevron (<<): visible when sidebar is open -->
+                    <button type="button" class="icon-btn" id="sidebar-toggle" aria-label="Toggle Sidebar" title="Toggle Sidebar ([)">
                         <svg class="sidebar-chevron-close" viewBox="0 0 24 24" width="20" height="20" fill="none"
                             stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
                             <polyline points="11 17 6 12 11 7"></polyline>
                             <polyline points="18 17 13 12 18 7"></polyline>
                         </svg>
-                        <!-- Open icon: visible when sidebar is collapsed/hidden -->
                         <svg class="sidebar-chevron-open" viewBox="0 0 24 24" width="20" height="20" fill="none"
                             stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
                             <line x1="4" y1="7" x2="20" y2="7"></line>
@@ -169,7 +165,40 @@
                 </div>
 
                 <div class="right-bar-controls">
-                    <!-- Language switch: both languages visible, current one highlighted -->
+                    <div class="appearance-wrap" id="appearance-wrap">
+                        <button type="button" class="icon-btn appearance-btn" id="appearance-toggle"
+                            aria-haspopup="true" aria-expanded="false" aria-controls="appearance-popover"
+                            title="Reading appearance (Font & Paper)">Aa</button>
+                        <div class="appearance-popover hidden" id="appearance-popover" role="dialog" aria-label="Reading settings">
+                            <div class="appearance-group">
+                                <span class="appearance-label">Paper Surface</span>
+                                <div class="theme-swatches">
+                                    <button type="button" class="theme-swatch-btn" data-set-theme="light">
+                                        <span class="swatch-dot swatch-dot--light"></span>Linen
+                                    </button>
+                                    <button type="button" class="theme-swatch-btn" data-set-theme="sepia">
+                                        <span class="swatch-dot swatch-dot--sepia"></span>Branna
+                                    </button>
+                                    <button type="button" class="theme-swatch-btn" data-set-theme="dark">
+                                        <span class="swatch-dot swatch-dot--dark"></span>Ink
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="appearance-group">
+                                <span class="appearance-label">Text Size</span>
+                                <div class="size-stepper">
+                                    <button type="button" class="size-step-btn" id="font-dec-btn" aria-label="Decrease text size">A−</button>
+                                    <span class="size-step-value" id="font-size-readout">100%</span>
+                                    <button type="button" class="size-step-btn" id="font-inc-btn" aria-label="Increase text size">A+</button>
+                                </div>
+                            </div>
+                            <div class="kbd-hint">
+                                <span>Prev / Next</span>
+                                <span><kbd>←</kbd> <kbd>→</kbd></span>
+                            </div>
+                        </div>
+                    </div>
+
                     <button type="button" class="lang-header-btn" id="lang-btn" aria-label="Switch Language">
                         <span class="lang-opt" data-lang="am" aria-hidden="true">አማ</span>
                         <span class="lang-opt" data-lang="en" aria-hidden="true">EN</span>
@@ -178,11 +207,11 @@
 
                     <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle Reading Mode"
                         title="Toggle Light/Dark Theme">
-                        <svg class="moon-icon" viewBox="0 0 24 24" width="20" height="20" fill="none"
+                        <svg class="moon-icon" viewBox="0 0 24 24" width="19" height="19" fill="none"
                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
                         </svg>
-                        <svg class="sun-icon" viewBox="0 0 24 24" width="20" height="20" fill="none"
+                        <svg class="sun-icon" viewBox="0 0 24 24" width="19" height="19" fill="none"
                             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
                             style="display:none;">
                             <circle cx="12" cy="12" r="5"></circle>
@@ -199,10 +228,8 @@
                 </div>
             </header>
 
-            <!-- Reading position indicator -->
             <div class="read-progress" aria-hidden="true"><span class="read-progress-fill" id="read-progress-fill"></span></div>
 
-            <!-- Book Reader Viewport -->
             <article class="reader-viewport" id="reader-viewport" tabindex="-1"
                 data-law-id="{{ active_section.id }}"
                 data-book-slug="{{ book.slug }}"
@@ -225,13 +252,11 @@
                         </h1>
                     </header>
 
-                    <!-- Reading actions (becomes a bottom dock on phones) -->
                     <div class="reader-controls {% if not book.has_audio %}no-audio{% endif %}" role="toolbar" aria-label="Reading actions">
                         {% if book.has_audio %}
-                        <!-- Listen: primary action -->
                         <button type="button" class="control-btn control-btn--primary" id="audio-btn" {% if not active_section.body %}disabled{% endif %}
                             aria-label="Listen aloud"
-                            title="{% if active_section.body %}Listen to this law aloud{% else %}Audio reader unavailable for coming soon sections{% endif %}">
+                            title="{% if active_section.body %}Listen to this chapter aloud{% else %}Audio reader unavailable for coming soon sections{% endif %}">
                             <span class="btn-icon" id="audio-icon-container">
                                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
                                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -243,21 +268,17 @@
                         </button>
                         {% endif %}
 
-                        <!-- Like -->
                         <button type="button" class="control-btn control-btn--like {% if has_liked %}liked{% endif %}" id="like-btn"
                             aria-label="Like Chapter" title="Like this chapter">
                             <span class="btn-icon">
                                 <svg class="heart-svg" viewBox="0 0 24 24" width="18" height="18" fill="none"
                                     stroke="currentColor" stroke-width="2" stroke-linejoin="round">
-                                    <path
-                                        d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z">
-                                    </path>
+                                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
                                 </svg>
                             </span>
                             <span class="btn-text" id="likes-count">{{ likes_count }}</span>
                         </button>
 
-                        <!-- Share -->
                         <button type="button" class="control-btn control-btn--share" id="share-btn" aria-label="Share Chapter"
                             title="Copy shareable link">
                             <span class="btn-icon">
@@ -278,7 +299,6 @@
                         English translation is not available for this book yet — displaying the Amharic text.
                     </div>
 
-                    <!-- Content body -->
                     <div class="reader-body {% if active_section.format == 'markdown' %}markdown-body{% endif %} {% if not active_section.body %}coming-soon{% endif %}" id="view-law-body">
                         {% if active_section.format == 'markdown' and active_section.body_html %}
                         {{ active_section.body_html | safe }}
@@ -291,7 +311,6 @@
                         {% endif %}
                     </div>
 
-                    <!-- End of chapter: status + previous / next -->
                     <nav class="law-pager" id="law-pager" aria-label="Chapter navigation">
                         <p class="pager-status" id="pager-status" hidden></p>
                         <div class="pager-row">
@@ -311,14 +330,11 @@
     </div>
 
     {% if book.has_audio %}
-    <!-- Hidden audio element for TTS playback -->
     <audio id="tts-audio-player" style="display: none;" preload="metadata"></audio>
     {% endif %}
 
-    <!-- Toast notifications -->
     <div id="toast-notification" class="toast" role="alert" aria-live="polite"></div>
 
-    <!-- Login / Registration Modal -->
     <div class="modal-overlay" id="auth-modal" style="display: none;">
         <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
             <button type="button" class="modal-close-btn" id="close-modal-btn" aria-label="Close modal">
@@ -334,13 +350,11 @@
                 <p class="modal-lede">Sign in to keep your reading progress and likes on every device.</p>
             </div>
 
-            <!-- Tab headers -->
             <div class="modal-tabs" role="tablist">
                 <button type="button" class="tab-btn active" id="tab-login-btn" role="tab">ይግቡ (Login)</button>
                 <button type="button" class="tab-btn" id="tab-register-btn" role="tab">ይመዝገቡ (Register)</button>
             </div>
 
-            <!-- Login Form -->
             <form id="login-form" class="auth-form active">
                 <div class="form-group">
                     <label for="login-username">ተጠቃሚ ስም ወይም ኢሜይል (Username or Email)</label>
@@ -356,7 +370,6 @@
                 <button type="submit" class="submit-auth-btn">ይግቡ (Login)</button>
             </form>
 
-            <!-- Register Form -->
             <form id="register-form" class="auth-form">
                 <div class="form-group">
                     <label for="register-username">ተጠቃሚ ስም ወይም ኢሜይል (Username or Email)</label>
@@ -374,7 +387,7 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/main.js', v='2.0.1') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='3.0.0') }}"></script>
 </body>
 
 </html>
