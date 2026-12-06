@@ -1,4 +1,4 @@
-/* PDF Upload & Job Status Tracker (Phase 2) */
+/* PDF Upload & Direct Storage Transfer (v3.0.0) */
 (function () {
     'use strict';
 
@@ -35,11 +35,8 @@
                 }
             };
             xhr.onload = function () {
-                if (xhr.status >= 200 && xhr.status < 300) {
-                    resolve();
-                } else {
-                    reject(new Error('Direct storage upload failed (HTTP ' + xhr.status + ').'));
-                }
+                if (xhr.status >= 200 && xhr.status < 300) resolve();
+                else reject(new Error('Direct storage upload failed (HTTP ' + xhr.status + ').'));
             };
             xhr.onerror = function () {
                 reject(new Error('Network error while uploading PDF to storage.'));
@@ -57,12 +54,15 @@
         const fileNameEl = document.getElementById('pdf-file-name');
         const fileMetaEl = document.getElementById('pdf-file-meta');
         const submitBtn = document.getElementById('upload-submit-btn');
+        const clearBtn = document.getElementById('upload-clear-btn');
         const errorBox = document.getElementById('upload-error-box');
         const progressWrap = document.getElementById('upload-progress-wrap');
         const progressLabel = document.getElementById('upload-progress-label');
         const progressPct = document.getElementById('upload-progress-pct');
         const progressBar = document.getElementById('upload-progress-bar');
 
+        const defaultName = fileNameEl ? fileNameEl.textContent : '';
+        const defaultMeta = fileMetaEl ? fileMetaEl.textContent : '';
         const maxBytes = parseInt(form.dataset.maxBytes || '26214400', 10);
         const isBlocked = form.dataset.blocked === 'true';
         let selectedFile = null;
@@ -77,6 +77,17 @@
             errorBox.classList.add('hidden');
         }
 
+        function resetSelection() {
+            selectedFile = null;
+            fileInput.value = '';
+            submitBtn.disabled = true;
+            dropzone.classList.remove('has-file');
+            if (fileNameEl) fileNameEl.textContent = defaultName;
+            if (fileMetaEl) fileMetaEl.textContent = defaultMeta;
+            if (clearBtn) clearBtn.classList.add('hidden');
+            clearError();
+        }
+
         function setProgress(label, pct) {
             progressWrap.classList.remove('hidden');
             progressLabel.textContent = label;
@@ -88,6 +99,7 @@
             clearError();
             selectedFile = null;
             submitBtn.disabled = true;
+            dropzone.classList.remove('has-file');
 
             if (!file) return;
             if (!file.name.toLowerCase().endsWith('.pdf')) {
@@ -115,16 +127,17 @@
             }
 
             selectedFile = file;
+            dropzone.classList.add('has-file');
             fileNameEl.textContent = file.name;
-            fileMetaEl.textContent = formatBytes(file.size) + ' · Ready to upload';
+            fileMetaEl.textContent = formatBytes(file.size) + ' · Verified PDF · Ready to upload';
+            if (clearBtn) clearBtn.classList.remove('hidden');
             submitBtn.disabled = isBlocked;
         }
 
         fileInput.addEventListener('change', function () {
-            if (fileInput.files && fileInput.files[0]) {
-                handleFileSelection(fileInput.files[0]);
-            }
+            if (fileInput.files && fileInput.files[0]) handleFileSelection(fileInput.files[0]);
         });
+        if (clearBtn) clearBtn.addEventListener('click', resetSelection);
 
         dropzone.addEventListener('dragover', function (evt) {
             evt.preventDefault();
@@ -157,9 +170,7 @@
                 clearError();
                 setBusy(btn, true, 'Cancelling...');
                 try {
-                    const resp = await fetch('/api/jobs/' + encodeURIComponent(jid) + '/cancel', {
-                        method: 'POST',
-                    });
+                    const resp = await fetch('/api/jobs/' + encodeURIComponent(jid) + '/cancel', { method: 'POST' });
                     const data = await resp.json();
                     if (!resp.ok) throw new Error(data.error || 'Could not cancel job.');
                     const banner = btn.closest('#active-job-banner');
@@ -178,6 +189,7 @@
 
             clearError();
             setBusy(submitBtn, true, 'Uploading...');
+            if (clearBtn) clearBtn.disabled = true;
             setProgress('Requesting upload slot...', 5);
 
             try {
@@ -191,9 +203,7 @@
                     }),
                 });
                 const presignData = await presignResp.json();
-                if (!presignResp.ok) {
-                    throw new Error(presignData.error || 'Could not initialize upload.');
-                }
+                if (!presignResp.ok) throw new Error(presignData.error || 'Could not initialize upload.');
 
                 const destination = presignData.upload_destination;
                 setProgress('Uploading PDF to ' + destination + '...', 10);
@@ -209,20 +219,17 @@
                     body: JSON.stringify({ filename: selectedFile.name }),
                 });
                 const startData = await startResp.json();
-                if (!startResp.ok) {
-                    throw new Error(startData.error || 'Could not start processing job.');
-                }
+                if (!startResp.ok) throw new Error(startData.error || 'Could not start processing job.');
 
                 setProgress('Queued. Opening status...', 100);
                 window.location.href = startData.status_url || ('/jobs/' + presignData.job_id);
             } catch (err) {
                 showError(err.message || 'Upload failed.');
                 setBusy(submitBtn, false);
+                if (clearBtn) clearBtn.disabled = false;
             }
         });
     }
 
-    document.addEventListener('DOMContentLoaded', function () {
-        initUploadForm();
-    });
+    document.addEventListener('DOMContentLoaded', initUploadForm);
 })();

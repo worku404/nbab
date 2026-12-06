@@ -5,8 +5,8 @@
 {% block content %}
 <section class="upload-page">
     <header class="upload-header">
-        <p class="upload-eyebrow" data-am="PDF ወደ የንባብ መጽሐፍ" data-en="PDF to Reading Book">
-            {{ 'PDF to Reading Book' if ui_lang == 'en' else 'PDF ወደ የንባብ መጽሐፍ' }}
+        <p class="upload-eyebrow" data-am="PDF ወደ የንባብ መጽሐፍ" data-en="PDF TO READING BOOK">
+            {{ 'PDF TO READING BOOK' if ui_lang == 'en' else 'PDF ወደ የንባብ መጽሐፍ' }}
         </p>
         <h1 class="upload-title" data-am="መጽሐፍ ጫን" data-en="Upload a PDF">
             {{ 'Upload a PDF' if ui_lang == 'en' else 'መጽሐፍ ጫን' }}
@@ -102,7 +102,7 @@
               data-blocked="{{ 'true' if (active_job or (not is_admin and remaining_today == 0)) else 'false' }}">
             <label for="pdf-file-input" class="upload-dropzone" id="pdf-dropzone">
                 <input type="file" id="pdf-file-input" accept="application/pdf,.pdf" class="sr-only">
-                <svg class="upload-dropzone-icon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg class="upload-dropzone-icon" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                     <polyline points="14 2 14 8 20 8"/>
                     <line x1="12" y1="18" x2="12" y2="12"/>
@@ -137,6 +137,8 @@
                         data-am="ጫን እና አዘጋጅ" data-en="Upload & Process PDF">
                     {{ 'Upload & Process PDF' if ui_lang == 'en' else 'ጫን እና አዘጋጅ' }}
                 </button>
+                <button type="button" class="btn-outline hidden" id="upload-clear-btn"
+                        data-am="አጽዳ" data-en="Clear">Clear</button>
             </div>
         </form>
     </div>
@@ -156,7 +158,7 @@
                 <div class="job-row-meta">
                     <span>{{ job.progress_percent or 0 }}%</span>
                     {% if job.book_slug %}
-                    <span class="job-row-link" data-am="ክፈት" data-en="Open">{{ 'Open' if ui_lang == 'en' else 'ክፈት' }}</span>
+                    <span class="job-row-link" data-am="ክፈት →" data-en="Open →">{{ 'Open →' if ui_lang == 'en' else 'ክፈት →' }}</span>
                     {% endif %}
                 </div>
             </a>
@@ -169,5 +171,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/upload.js') }}?v=2.0.9"></script>
+<script src="{{ url_for('static', filename='js/upload.js') }}?v=3.0.0"></script>
 {% endblock %}

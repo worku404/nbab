@@ -3,7 +3,7 @@
 {% block title %}Book preparation · Nebab{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/job-status.css', v='1.0.8') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/job-status.css', v='3.0.0') }}">
 {% endblock %}
 
 {% block content %}
@@ -62,7 +62,6 @@
                     <div class="job-metric"><strong id="job-chapter-count">{{ ready_chapters or 0 }}</strong><span data-am="ለግምገማ ዝግጁ ምዕራፎች" data-en="chapters ready to review">chapters ready to review</span></div>
                     <div class="job-metric"><strong id="job-chunk-count">—</strong><span data-am="የጽሑፍ ክፍሎች" data-en="text sections">text sections</span></div>
                 </div>
-                <div class="job-current-task hidden" id="job-current-task"></div>
                 <div class="job-error hidden" id="job-error" role="alert">
                     <div class="job-error-icon" aria-hidden="true">!</div>
                     <div><strong id="job-error-title">This run stopped</strong><p id="job-error-message"></p>
@@ -73,12 +72,14 @@
             <aside class="job-next-card" id="job-next-card">
                 <p class="job-overline" data-am="የመጽሐፍዎ ፋይል" data-en="YOUR PDF">YOUR PDF</p>
                 <div class="job-file-icon" aria-hidden="true">PDF</div>
-                <strong class="job-file-name" data-am="የተሰቀለ ሰነድ" data-en="Uploaded document">Uploaded document</strong>
-                <span class="job-file-size" id="job-file-size"></span>
+                <div class="job-file-meta-col">
+                    <strong class="job-file-name" data-am="የተሰቀለ ሰነድ" data-en="Uploaded document">Uploaded document</strong>
+                    <span class="job-file-size" id="job-file-size"></span>
+                </div>
                 <section class="job-ready-review" aria-labelledby="job-ready-heading">
-                    <p class="job-overline" data-en="READY TO REVIEW">READY TO REVIEW</p>
+                    <p class="job-overline" data-am="ለግምገማ ዝግጁ" data-en="READY TO REVIEW">READY TO REVIEW</p>
                     <strong id="job-ready-heading">0 chapters ready</strong>
-                    <p id="job-ready-empty">Completed chapters will appear here as they are saved.</p>
+                    <p id="job-ready-empty" data-am="የተጠናቀቁ ምዕራፎች ሲቀመጡ እዚህ ይታያሉ።" data-en="Completed chapters will appear here as they are saved.">Completed chapters will appear here as they are saved.</p>
                     <ol class="job-ready-list" id="job-ready-list" aria-live="polite"></ol>
                 </section>
                 <div class="job-next-divider"></div>
@@ -92,12 +93,11 @@
         <div class="job-content-grid">
             <section class="job-process-panel" aria-labelledby="job-process-title">
                 <div class="job-section-heading"><div><p class="job-kicker" data-am="የሂደት መንገድ" data-en="PROCESS">PROCESS</p><h2 id="job-process-title" data-am="ከPDF እስከ የሚነበብ መጽሐፍ" data-en="From PDF to reading draft">From PDF to reading draft</h2></div><span class="job-pulse-label" id="job-pulse-label">Live</span></div>
-                <div class="job-process-live" aria-label="Overall progress"><strong id="job-process-percent">{{ job.progress_percent or 0 }}%</strong><div class="job-progress-track" role="progressbar" aria-label="Overall processing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ job.progress_percent or 0 }}" id="job-process-progress-track"><span id="job-process-progress-fill" style="width: {{ job.progress_percent or 0 }}%"></span></div></div>
                 <div id="job-process-error"></div>
                 <ol class="job-step-list" id="job-step-list">
                     <li data-stage="upload"><span class="job-step-index">01</span><span class="job-step-symbol" aria-hidden="true"></span><div><strong data-am="PDF ተሰቅሏል" data-en="PDF uploaded">PDF uploaded</strong><p data-am="ፋይሉ ለሂደቱ ተዘጋጅቷል።" data-en="The file is ready for processing.">The file is ready for processing.</p></div><span class="job-step-state"></span></li>
                     <li data-stage="startup"><span class="job-step-index">02</span><span class="job-step-symbol" aria-hidden="true"></span><div><strong data-am="የስራ ማስኬጃ ማዘጋጀት" data-en="Worker setup">Worker setup</strong><p data-am="የሰነዱ ስራ በጀርባ ይጀምራል።" data-en="A background worker starts the document job.">A background worker starts the document job.</p></div><span class="job-step-state"></span></li>
-                    <li data-stage="toc"><span class="job-step-index">03</span><span class="job-step-symbol" aria-hidden="true"></span><div><strong data-am="የይዘት ማውጫ ማግኘት" data-en="Find the contents list">Find the contents list</strong><p data-am="የመጀመሪያዎቹ 10 ገጾች ይመረመራሉ።" data-en="The first 10 pages are checked for chapter structure.">The first 10 pages are checked for chapter structure.</p><div class="job-toc-preview hidden" id="job-toc-preview"><button type="button" class="job-toc-toggle" aria-expanded="false" aria-controls="job-toc-list"><span data-am="የተገኙ ምዕራፎች" data-en="Detected chapters">Detected chapters</span><span id="job-toc-count"></span><span aria-hidden="true">⌄</span></button><ol id="job-toc-list" class="hidden"></ol></div></div><span class="job-step-state"></span></li>
+                    <li data-stage="toc"><span class="job-step-index">03</span><span class="job-step-symbol" aria-hidden="true"></span><div><strong data-am="የይዘት ማውጫ ማግኘት" data-en="Find the contents list">Find the contents list</strong><p data-am="የመጀመሪያዎቹ 15 ገጾች ይመረመራሉ።" data-en="The opening 15 pages are checked for chapter structure.">The opening 15 pages are checked for chapter structure.</p><div class="job-toc-preview hidden" id="job-toc-preview"><button type="button" class="job-toc-toggle" aria-expanded="false" aria-controls="job-toc-list"><span data-am="የተገኙ ምዕራፎች" data-en="Detected chapters">Detected chapters</span><span id="job-toc-count"></span><span aria-hidden="true">⌄</span></button><ol id="job-toc-list" class="hidden"></ol></div></div><span class="job-step-state"></span></li>
                     <li data-stage="extract"><span class="job-step-index">04</span><span class="job-step-symbol" aria-hidden="true"></span><div><strong data-am="ሙሉ ሰነዱን ማንበብ" data-en="Read the full document">Read the full document</strong><p data-am="ጽሑፍና OCR በገጽ ይወጣሉ።" data-en="Text and scanned pages are extracted in order.">Text and scanned pages are extracted in order.</p><div class="job-stage-counter hidden" id="job-extract-counter"></div></div><span class="job-step-state"></span></li>
                     <li data-stage="prepare"><span class="job-step-index">05</span><span class="job-step-symbol" aria-hidden="true"></span><div><strong data-am="ጽሑፉን ማዘጋጀት" data-en="Prepare the text">Prepare the text</strong><p data-am="ገጾች ይጸዳሉና ወደ ትናንሽ ክፍሎች ይከፈላሉ።" data-en="Extracted text is cleaned and divided into sections.">Extracted text is cleaned and divided into sections.</p><div class="job-stage-counter hidden" id="job-prepare-counter"></div></div><span class="job-step-state"></span></li>
                     <li data-stage="structure"><span class="job-step-index">06</span><span class="job-step-symbol" aria-hidden="true"></span><div><strong data-am="ምዕራፎችን ማደራጀት" data-en="Organize the chapters">Organize the chapters</strong><p data-am="Gemini ክፍሎችን ያጸዳል፤ ስርዓቱም ውጤቱን ያረጋግጣል።" data-en="Gemini cleans each section; the system validates and saves it.">Gemini cleans each section; the system validates and saves it.</p><div class="job-stage-counter hidden" id="job-structure-counter"></div></div><span class="job-step-state"></span></li>
@@ -112,12 +112,12 @@
                 <ol class="job-event-list" id="job-event-list" aria-live="polite"><li class="job-empty-event" data-am="የሂደት ማስታወሻዎች ሲመጡ እዚህ ይታያሉ።" data-en="Processing updates will appear here.">Processing updates will appear here.</li></ol>
                 <div class="job-activity-foot"><span class="job-sync-dot" aria-hidden="true"></span><span id="job-sync-label" data-am="በራስ-ሰር ይዘምናል" data-en="Updates automatically">Updates automatically</span></div>
             </aside>
-            <aside class="job-subprocess-panel" aria-labelledby="job-current-title">
-                <p class="job-kicker">CURRENT STEP</p>
+            <aside class="job-subprocess-panel" id="job-subprocess-panel" aria-labelledby="job-current-title">
+                <p class="job-kicker" data-am="አሁን እየተሰራ ያለው" data-en="CURRENT STEP">CURRENT STEP</p>
                 <p class="job-overline" id="job-current-stage">Starting</p>
                 <h2 id="job-current-title" aria-live="polite">Preparing your PDF</h2>
+                <ol class="job-live-work-list" id="job-live-work-list" aria-label="Current processing task" aria-live="polite"></ol>
                 <p class="job-subprocess-summary" id="job-subprocess-summary">Waiting for the processing worker.</p>
-                <div class="job-subprogress-track hidden" id="job-subprogress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="job-subprogress-fill"></span></div>
                 <p class="job-subprocess-history-hint" data-am="አዲሱ ውጤት ከላይ ይታያል፤ ቀደም ያሉትን ለማየት ወደ ታች ይሸብልሉ።" data-en="Latest updates appear at the top. Scroll down to review earlier results.">Latest updates appear at the top. Scroll down to review earlier results.</p>
                 <ol class="job-subprocess-list" id="job-subprocess-list" aria-label="Processing updates, newest first" aria-live="polite"></ol>
                 <p class="hidden" id="job-current-description"></p>
@@ -136,7 +136,7 @@
                 <a class="job-button job-button-secondary hidden" id="job-read-button" href="#" data-am="መጽሐፉን ይክፈቱ" data-en="Open the book">Open the book</a>
                 <button type="button" class="job-button job-button-primary hidden" id="job-retry-btn" data-am="እንደገና ይሞክሩ" data-en="Try again">Try again</button>
                 <button type="button" class="job-button job-button-quiet hidden" id="job-cancel-btn" data-am="ሂደቱን ያቁሙ" data-en="Cancel processing">Cancel processing</button>
-                <a href="{{ url_for('main.upload_page') }}" class="job-button job-button-quiet" data-am="ሌላ PDF ይስቀሉ" data-en="Upload another PDF">Upload another PDF</a>
+                <a href="{{ url_for('main.upload_page') }}" class="job-button job-button-quiet" id="job-upload-another" data-am="ሌላ PDF ይስቀሉ" data-en="Upload another PDF">Upload another PDF</a>
             </div>
         </footer>
     </div>
@@ -145,5 +145,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/job-status.js', v='1.0.8') }}" defer></script>
+<script src="{{ url_for('static', filename='js/job-status.js', v='3.0.0') }}" defer></script>
 {% endblock %}
