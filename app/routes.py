@@ -1037,31 +1037,74 @@ def cancel_job_api(job_id):
     if not username:
         return jsonify({'error': 'Unauthorized'}), 401
 
-    job = current_app.pdf_job_repository.get_job(job_id)
+    try:
+        job = current_app.pdf_job_repository.get_job(job_id)
+    except Exception as exc:
+        return jsonify({'error': f'Could not load the job to cancel it: {exc}'}), 503
     if not job or (job['owner_username'] != username and not is_admin):
         return jsonify({'error': 'Job not found'}), 404
 
     if job['status'] not in JobStatus.ACTIVE:
         return jsonify({'error': f"Job cannot be cancelled from status '{job['status']}'."}), 409
+    if job['status'] == JobStatus.CANCELLING:
+        return jsonify({
+            'job_id': job_id,
+            'status': JobStatus.CANCELLING,
+            'stage_message': 'Cancellation is already in progress',
+            'cancellation_complete': False,
+        }), 202
 
-    updated = current_app.pdf_job_repository.update_job(
-        job_id,
-        status=JobStatus.FAILED,
-        stage_message='Cancelled by user',
-        error_message='Cancelled by user',
-    )
-    current_app.pdf_job_repository.add_event(
-        job_id,
-        'job_cancelled',
-        'startup',
-        'Processing cancelled by the user',
-    )
+    try:
+        updated = current_app.pdf_job_repository.update_job(
+            job_id,
+            status=JobStatus.CANCELLING,
+            stage_message='Cancellation requested; waiting for the worker to stop',
+            error_message='Cancellation requested by user',
+        )
+        cancel_worker = getattr(current_app.job_dispatcher, 'cancel_pdf_job', None)
+        try:
+            stopped_immediately = bool(cancel_worker(job_id)) if callable(cancel_worker) else False
+        except Exception:
+            stopped_immediately = False
+        if stopped_immediately:
+            updated = current_app.pdf_job_repository.update_job(
+                job_id,
+                status=JobStatus.CANCELLED,
+                stage_message='Processing cancelled by the user',
+                error_message='Cancelled by user',
+                allow_from_cancelling=True,
+            )
+            current_app.pdf_job_repository.add_event(
+                job_id,
+                'job_cancelled',
+                'startup',
+                'The local worker was stopped by the cancellation request',
+            )
+        else:
+            current_app.pdf_job_repository.add_event(
+                job_id,
+                'job_cancel_requested',
+                'startup',
+                'Cancellation requested; waiting for the current operation to finish',
+            )
+    except Exception as exc:
+        try:
+            latest = current_app.pdf_job_repository.get_job(job_id)
+        except Exception:
+            latest = None
+        if latest and latest.get('status') not in JobStatus.ACTIVE:
+            return jsonify({
+                'error': f"The job became '{latest['status']}' before cancellation could be applied.",
+                'status': latest['status'],
+            }), 409
+        return jsonify({'error': f'Could not confirm the cancellation request: {exc}'}), 503
     return jsonify({
         'job_id': updated['job_id'],
         'status': updated['status'],
         'stage_message': updated.get('stage_message'),
         'error_message': updated.get('error_message'),
-    }), 200
+        'cancellation_complete': stopped_immediately,
+    }), 202
 
 
 @bp.route('/api/jobs/<job_id>/retry', methods=['POST'])
@@ -1072,15 +1115,21 @@ def retry_job_api(job_id):
     if not username:
         return jsonify({'error': 'Unauthorized'}), 401
 
-    job = current_app.pdf_job_repository.get_job(job_id)
+    try:
+        job = current_app.pdf_job_repository.get_job(job_id)
+    except Exception as exc:
+        return jsonify({'error': f'Could not load the job to retry it: {exc}'}), 503
     if not job or (job['owner_username'] != username and not is_admin):
         return jsonify({'error': 'Job not found'}), 404
 
-    if job['status'] != JobStatus.FAILED:
-        return jsonify({'error': f"Only failed jobs can be retried (current: '{job['status']}')."}), 409
+    if job['status'] not in {JobStatus.FAILED, JobStatus.CANCELLED}:
+        return jsonify({'error': f"Only failed or cancelled jobs can be retried (current: '{job['status']}')."}), 409
 
-    if not is_admin and current_app.pdf_job_repository.has_active_job(username):
-        return jsonify({'error': 'You already have an active PDF processing job.'}), 409
+    try:
+        if not is_admin and current_app.pdf_job_repository.has_active_job(username):
+            return jsonify({'error': 'You already have an active PDF processing job.'}), 409
+    except Exception as exc:
+        return jsonify({'error': f'Could not check the active job limit: {exc}'}), 503
 
     try:
         exists = current_app.storage_service.object_exists(job['pdf_b2_key'])
@@ -1090,46 +1139,77 @@ def retry_job_api(job_id):
     if not exists:
         return jsonify({'error': 'Source PDF is no longer in storage. Please upload again.'}), 400
 
-    previous_events = current_app.pdf_job_repository.list_events(job_id, limit=500)
-    retry_number = 1 + sum(event['event_type'] == 'job_requeued' for event in previous_events)
-    current_app.pdf_job_repository.update_job(
-        job_id,
-        status=JobStatus.QUEUED,
-        stage_message='Retry queued; resuming from saved progress when available',
-        progress_percent=job.get('progress_percent', 5),
-        error_message='',
-    )
-    current_app.pdf_job_repository.add_event(
-        job_id,
-        'job_requeued',
-        'startup',
-        'Retry queued; the worker will resume from saved progress when available',
-        {'retry_number': retry_number},
-    )
+    try:
+        current_app.pdf_job_repository.update_job(
+            job_id,
+            status=JobStatus.QUEUED,
+            stage_message='Retry queued; resuming from saved progress when available',
+            progress_percent=job.get('progress_percent', 5),
+            clear_error=True,
+            allow_from_failed=True,
+            return_updated=False,
+        )
+    except Exception as exc:
+        # update_job commits before it reads the updated row back. If the
+        # connection drops during that read, the retry may already be queued.
+        # Re-read the authoritative status before returning an error or leaving
+        # a queued job without a worker.
+        try:
+            queued_job = current_app.pdf_job_repository.get_job(job_id)
+        except Exception:
+            queued_job = None
+        if not queued_job or queued_job.get('status') != JobStatus.QUEUED:
+            current_app.logger.exception('Could not queue retry for PDF job %s', job_id)
+            return jsonify({
+                'error': 'The retry could not be confirmed because the job database did not respond. Refresh the job status before trying again; the saved checkpoint is retained.',
+                'detail': str(exc),
+            }), 503
+        current_app.logger.warning(
+            'Retry state for PDF job %s was confirmed as queued after an ambiguous database error',
+            job_id,
+        )
+
+    # Event history is useful to the status page, but it must not prevent an
+    # already-queued job from being dispatched if the event insert alone fails.
+    try:
+        current_app.pdf_job_repository.add_event(
+            job_id,
+            'job_requeued',
+            'startup',
+            'Retry queued; the worker will resume from saved progress when available',
+        )
+    except Exception:
+        current_app.logger.exception('Retry was queued but its event could not be recorded for job %s', job_id)
 
     try:
         current_app.job_dispatcher.dispatch_pdf_job(job_id)
     except DispatcherConfigError as exc:
-        current_app.pdf_job_repository.update_job(
-            job_id,
-            status=JobStatus.FAILED,
-            error_message=str(exc),
-        )
-        current_app.pdf_job_repository.add_event(
-            job_id, 'job_failed', 'startup', 'Could not start the background worker',
-            {'failure_kind': type(exc).__name__},
-        )
+        try:
+            current_app.pdf_job_repository.update_job(
+                job_id,
+                status=JobStatus.FAILED,
+                error_message=str(exc),
+            )
+            current_app.pdf_job_repository.add_event(
+                job_id, 'job_failed', 'startup', 'Could not start the background worker',
+                {'failure_kind': type(exc).__name__},
+            )
+        except Exception:
+            current_app.logger.exception('Could not persist retry dispatch failure for job %s', job_id)
         return jsonify({'error': str(exc)}), 503
     except DispatcherError as exc:
-        current_app.pdf_job_repository.update_job(
-            job_id,
-            status=JobStatus.FAILED,
-            error_message=str(exc),
-        )
-        current_app.pdf_job_repository.add_event(
-            job_id, 'job_failed', 'startup', 'Could not start the background worker',
-            {'failure_kind': type(exc).__name__},
-        )
+        try:
+            current_app.pdf_job_repository.update_job(
+                job_id,
+                status=JobStatus.FAILED,
+                error_message=str(exc),
+            )
+            current_app.pdf_job_repository.add_event(
+                job_id, 'job_failed', 'startup', 'Could not start the background worker',
+                {'failure_kind': type(exc).__name__},
+            )
+        except Exception:
+            current_app.logger.exception('Could not persist retry dispatch failure for job %s', job_id)
         return jsonify({'error': str(exc)}), 502
 
     return jsonify({

@@ -7,8 +7,10 @@ from dataclasses import dataclass
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import threading
 from typing import Callable, Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -153,6 +155,14 @@ class LocalProcessDispatcher(JobDispatcher):
 
     def __init__(self, project_root: str | os.PathLike[str]) -> None:
         self._project_root = os.fspath(project_root)
+        self._processes: dict[str, subprocess.Popen] = {}
+        self._processes_lock = threading.Lock()
+
+    def _forget_when_finished(self, job_id: str, process: subprocess.Popen) -> None:
+        process.wait()
+        with self._processes_lock:
+            if self._processes.get(job_id) is process:
+                self._processes.pop(job_id, None)
 
     def dispatch_pdf_job(self, job_id: str) -> None:
         clean_job_id = (job_id or "").strip()
@@ -160,11 +170,76 @@ class LocalProcessDispatcher(JobDispatcher):
             raise ValueError("job_id is required to dispatch a PDF job.")
         command = [sys.executable, "-m", "worker.run_job", "--job-id", clean_job_id]
         try:
-            subprocess.Popen(
+            process_options = (
+                {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+                if os.name == "nt"
+                else {"start_new_session": True}
+            )
+            process = subprocess.Popen(
                 command,
                 cwd=self._project_root,
                 env=os.environ.copy(),
                 stdin=subprocess.DEVNULL,
+                **process_options,
             )
+            with self._processes_lock:
+                self._processes[clean_job_id] = process
+            threading.Thread(
+                target=self._forget_when_finished,
+                args=(clean_job_id, process),
+                name=f"pdf-worker-watch-{clean_job_id[:8]}",
+                daemon=True,
+            ).start()
         except OSError as exc:
             raise DispatcherError(f"Could not start local PDF worker: {exc}") from exc
+
+    def cancel_pdf_job(self, job_id: str) -> bool:
+        """Terminate a locally managed worker; return False when it is not tracked."""
+        clean_job_id = (job_id or "").strip()
+        with self._processes_lock:
+            process = self._processes.get(clean_job_id)
+        if process is None:
+            return False
+        # This dispatcher has a handle for the worker, so an exited process is
+        # a confirmed stop and can be reflected as cancelled by the route.
+        if process.poll() is not None:
+            return True
+
+        try:
+            if os.name == "nt":
+                try:
+                    result = subprocess.run(
+                        ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        check=False,
+                        timeout=8,
+                    )
+                    if result.returncode != 0 and process.poll() is None:
+                        try:
+                            process.terminate()
+                        except ProcessLookupError:
+                            pass
+                except (OSError, subprocess.TimeoutExpired):
+                    process.terminate()
+            else:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            if os.name == "nt":
+                process.kill()
+            else:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            process.wait(timeout=5)
+        finally:
+            with self._processes_lock:
+                if self._processes.get(clean_job_id) is process:
+                    self._processes.pop(clean_job_id, None)
+        return True

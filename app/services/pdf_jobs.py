@@ -11,11 +11,13 @@ class JobStatus:
     QUEUED = "queued"
     EXTRACTING = "extracting"
     FORMATTING = "formatting"
+    CANCELLING = "cancelling"
+    CANCELLED = "cancelled"
     COMPLETED = "completed"
     FAILED = "failed"
 
-    ACTIVE = frozenset({UPLOADING, QUEUED, EXTRACTING, FORMATTING})
-    ALL = frozenset({UPLOADING, QUEUED, EXTRACTING, FORMATTING, COMPLETED, FAILED})
+    ACTIVE = frozenset({UPLOADING, QUEUED, EXTRACTING, FORMATTING, CANCELLING})
+    ALL = frozenset({UPLOADING, QUEUED, EXTRACTING, FORMATTING, CANCELLING, CANCELLED, COMPLETED, FAILED})
 
 
 class PdfJobError(RuntimeError):
@@ -109,7 +111,7 @@ class PdfJobRepository:
             WHERE owner_username = ?
               AND (
                   (status = 'uploading' AND updated_at >= ?)
-                  OR (status IN ('queued', 'extracting', 'formatting') AND updated_at >= ?)
+                  OR (status IN ('queued', 'extracting', 'formatting', 'cancelling') AND updated_at >= ?)
               )
             LIMIT 1
             """,
@@ -312,6 +314,8 @@ class PdfJobRepository:
         error_message: Optional[str] = None,
         clear_error: bool = False,
         allow_from_failed: bool = False,
+        allow_from_cancelling: bool = False,
+        return_updated: bool = True,
     ) -> dict[str, Any]:
         if status not in JobStatus.ALL:
             raise PdfJobValidationError(f"Invalid job status '{status}'.")
@@ -337,7 +341,20 @@ class PdfJobRepository:
 
         assignments = ", ".join(f"{col} = ?" for col in fields.keys())
         params = list(fields.values()) + [clean_job_id]
-        guard = "" if (allow_from_failed or status == JobStatus.FAILED) else " AND status != 'failed'"
+        if allow_from_cancelling:
+            guard = " AND status = 'cancelling'"
+        elif allow_from_failed:
+            # Retry may only reopen a terminal job. Do not let the override
+            # race with and overwrite a new cancellation request.
+            guard = " AND status IN ('failed', 'cancelled')"
+        elif status == JobStatus.CANCELLING:
+            # Do not turn a job that completed between the route's read and
+            # update into a permanently pending cancellation.
+            guard = " AND status IN ('uploading', 'queued', 'extracting', 'formatting')"
+        elif status == JobStatus.FAILED:
+            guard = ""
+        else:
+            guard = " AND status NOT IN ('failed', 'cancelling', 'cancelled')"
 
         try:
             cur = self.db_service.execute(
@@ -351,7 +368,7 @@ class PdfJobRepository:
                 existing = self.get_job(clean_job_id)
                 if not existing:
                     raise PdfJobError(f"PDF job '{clean_job_id}' not found.", code="JOB_NOT_FOUND")
-                if existing["status"] == JobStatus.FAILED:
+                if existing["status"] in {JobStatus.FAILED, JobStatus.CANCELLING, JobStatus.CANCELLED}:
                     raise PdfJobError(
                         existing.get("error_message") or "Job was cancelled.",
                         code="JOB_CANCELLED",
@@ -364,6 +381,9 @@ class PdfJobRepository:
         except Exception as exc:
             self.db_service.rollback()
             raise PdfJobError(f"Failed updating PDF job '{clean_job_id}': {exc}") from exc
+
+        if not return_updated:
+            return {"job_id": clean_job_id, **fields}
 
         updated = self.get_job(clean_job_id)
         assert updated is not None
