@@ -28,6 +28,7 @@ class PersistedPdfArtifacts:
     filename_map: dict[str, str]
     pdf_toc: tuple[tuple[int, str, int], ...]
     text_only_scanned_pdf: bool = False
+    language_mode: str | None = None
 
 
 def build_archive(artifacts: PersistedPdfArtifacts) -> bytes:
@@ -41,6 +42,7 @@ def build_archive(artifacts: PersistedPdfArtifacts) -> bytes:
         "page_count": artifacts.page_count,
         "is_scanned": artifacts.is_scanned,
         "text_only_scanned_pdf": artifacts.text_only_scanned_pdf,
+        "language_mode": artifacts.language_mode,
         "pdf_meta": artifacts.pdf_meta,
         "cover_present": artifacts.cover_webp is not None,
         "images": [
@@ -81,6 +83,7 @@ def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifa
         page_count = manifest.get("page_count")
         is_scanned = manifest.get("is_scanned")
         text_only_scanned_pdf = manifest.get("text_only_scanned_pdf", False)
+        language_mode = manifest.get("language_mode")
 
         if not isinstance(chunks, list) or not chunks or any(not isinstance(item, str) for item in chunks):
             raise ValueError("Stored PDF artifact has invalid chunks.")
@@ -96,6 +99,11 @@ def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifa
             raise ValueError("Stored PDF artifact has an invalid scan flag.")
         if not isinstance(text_only_scanned_pdf, bool):
             raise ValueError("Stored PDF artifact has an invalid scanned-PDF content mode.")
+        if language_mode is not None and (
+            not isinstance(language_mode, str)
+            or language_mode not in {"amharic", "english", "mixed"}
+        ):
+            raise ValueError("Stored PDF artifact has an invalid Gemini prompt language mode.")
 
         cover_webp = archive.read("cover.webp") if manifest.get("cover_present") else None
         images: list[tuple[str, bytes, str]] = []
@@ -143,4 +151,5 @@ def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifa
             filename_map={str(key): str(value) for key, value in filename_map.items()},
             pdf_toc=tuple(pdf_toc_rows),
             text_only_scanned_pdf=text_only_scanned_pdf,
+            language_mode=language_mode,
         )

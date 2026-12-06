@@ -16,6 +16,17 @@ from urllib.request import Request, urlopen
 if TYPE_CHECKING:
     from worker.toc_detector import TocEntry
 
+from worker.language_detection import LANGUAGE_MIXED, SUPPORTED_LANGUAGE_MODES
+from worker.prompts import (
+    METADATA_SCHEMA,
+    STRUCTURED_CHUNK_SCHEMA,
+    TOC_EXTRACTION_SCHEMA,
+    heading_selection_prompt,
+    metadata_prompt,
+    structured_chunk_prompt,
+    toc_prompt,
+)
+
 
 DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_LOOKAHEAD = 5
@@ -24,65 +35,6 @@ DEFAULT_TIMEOUT_SECONDS = 120
 DEFAULT_MAX_OUTPUT_TOKENS = 8192
 
 logger = logging.getLogger(__name__)
-
-_METADATA_SCHEMA: dict = {
-    "type": "OBJECT",
-    "properties": {
-        "title_en": {"type": "STRING"},
-        "title_am": {"type": "STRING"},
-        "author_en": {"type": "STRING"},
-        "author_am": {"type": "STRING"},
-        "description_en": {"type": "STRING"},
-        "description_am": {"type": "STRING"},
-        "languages": {"type": "ARRAY", "items": {"type": "STRING"}},
-        "chapter_label_en": {"type": "STRING"},
-        "chapter_label_am": {"type": "STRING"},
-    },
-    "required": [
-        "title_en",
-        "title_am",
-        "author_en",
-        "author_am",
-        "description_en",
-        "description_am",
-        "languages",
-        "chapter_label_en",
-        "chapter_label_am",
-    ],
-}
-
-_TOC_EXTRACTION_SCHEMA: dict = {
-    "type": "ARRAY",
-    "items": {
-        "type": "OBJECT",
-        "properties": {
-            "label": {"type": "STRING"},
-            "title": {"type": "STRING"},
-            "page": {"type": "INTEGER", "nullable": True},
-        },
-        "required": ["label", "title", "page"],
-    },
-}
-
-_STRUCTURED_CHUNK_SCHEMA: dict = {
-    "type": "OBJECT",
-    "properties": {
-        "segments": {
-            "type": "ARRAY",
-            "items": {
-                "type": "OBJECT",
-                "properties": {
-                    "chapter_index": {"type": "INTEGER", "nullable": True},
-                    "title": {"type": "STRING"},
-                    "source_start": {"type": "STRING"},
-                    "markdown": {"type": "STRING"},
-                },
-                "required": ["chapter_index", "title", "source_start", "markdown"],
-            },
-        }
-    },
-    "required": ["segments"],
-}
 
 _KEY_ENV_NAMES = (
     "GEMINI_API_KEY",
@@ -234,6 +186,8 @@ class GeminiFormatter:
         self._sleep = sleep_fn
         self._backoff_seconds = backoff_seconds
         self._retry_observer: Optional[Callable[[dict[str, object]], None]] = None
+        self._language_mode = LANGUAGE_MIXED
+        self._source_mode = "mixed"
 
     @property
     def model(self) -> str:
@@ -244,6 +198,13 @@ class GeminiFormatter:
     ) -> None:
         """Set an optional observer for transient retries; never receives prompts or API keys."""
         self._retry_observer = observer
+
+    def set_prompt_context(self, language_mode: str, source_mode: str) -> None:
+        """Set per-job prompt policy. Extraction itself is not affected."""
+        self._language_mode = (
+            language_mode if language_mode in SUPPORTED_LANGUAGE_MODES else LANGUAGE_MIXED
+        )
+        self._source_mode = source_mode if source_mode in {"ocr", "native", "mixed"} else "mixed"
 
     def generate_text(
         self,
@@ -454,27 +415,17 @@ class GeminiFormatter:
         return text
 
     def extract_metadata(self, front_matter_md: str, pdf_meta: dict) -> dict:
-        """Infer bilingual book metadata using strict JSON schema output."""
-        prompt = (
-            "You are preparing an uploaded PDF book for a bilingual Amharic/English reading app.\n"
-            "Analyze the PDF metadata and opening text below.\n"
-            "Return ONLY valid JSON matching the schema:\n"
-            "- title_en: English title (translate or transliterate if Amharic-only)\n"
-            "- title_am: Amharic title (translate or keep original if Amharic)\n"
-            "- author_en: Author name in English or empty string\n"
-            "- author_am: Author name in Amharic or same as author_en\n"
-            "- description_en: 2-sentence summary in English\n"
-            "- description_am: 2-sentence summary in Amharic\n"
-            '- languages: ["am"], ["en"], or ["am", "en"]\n'
-            '- chapter_label_en: "Chapter" or "Topic"\n'
-            '- chapter_label_am: "ምዕራፍ" or "ርዕስ"\n\n'
-            f"PDF Metadata: {json.dumps(pdf_meta, ensure_ascii=False)}\n\n"
-            f"Opening Text:\n{front_matter_md[:12000]}"
+        """Infer bilingual book metadata using the selected prompt policy."""
+        prompt = metadata_prompt(
+            front_matter_md,
+            pdf_meta,
+            language_mode=self._language_mode,
+            source_mode=self._source_mode,
         )
         raw = self.generate_text(
             prompt,
             temperature=0.1,
-            response_schema=_METADATA_SCHEMA,
+            response_schema=METADATA_SCHEMA,
             request_label="metadata",
         )
         cleaned = _strip_json_fences(raw)
@@ -501,35 +452,17 @@ class GeminiFormatter:
         toc_pages_md: str,
         retry_reason: Optional[str] = None,
     ) -> list[dict]:
-        """Extract printed TOC entries from opening/closing preview pages."""
-        retry_note = (
-            f"\nPREVIOUS ATTEMPT ISSUE:\n{retry_reason}\n"
-            "Return strictly valid JSON array matching the schema.\n"
-            if retry_reason
-            else ""
-        )
-        prompt = (
-            "You are reading extracted text from a PDF's opening pages (and possibly closing pages for back-of-book TOCs).\n"
-            "Find the printed table of contents anywhere in these pages, then extract ONLY its top-level chapter entries.\n"
-            "Rules:\n"
-            "1. Return ONLY a JSON array of objects with 'label', 'title', and 'page'.\n"
-            "2. Inspect all supplied pages. Read only contents rows; stop at ordinary chapter body text.\n"
-            "3. Preserve the original language and script (Amharic, English, etc.). Repair minor OCR character distortions "
-            "when the printed wording is clear from context, but never invent titles or return empty titles. "
-            "If fewer than two genuine chapter rows exist, return [].\n"
-            "4. Return top-level chapters, NOT subsections listed underneath them. Indented or decimal-numbered items (e.g. 1.1, 1.2) are subsections.\n"
-            "5. Use explicit labels ('Chapter', 'ምዕራፍ', 'Part', 'ክፍል') together with numbering, grouping, and page progression.\n"
-            "6. Put structural labels in 'label' and the descriptive heading in 'title'.\n"
-            "7. 'page' is the printed starting page number (integer) or null if illegible.\n"
-            "8. Exclude front-matter rows like Cover, Copyright, Dedication, Preface, Foreword, Table of Contents.\n"
-            "9. Return entries in printed reading order. If no printed TOC exists in the supplied pages, return [].\n"
-            f"{retry_note}\n"
-            f"Preview Pages:\n{toc_pages_md[:24000]}"
+        """Extract printed TOC entries with language-aware, source-faithful prompts."""
+        prompt = toc_prompt(
+            toc_pages_md,
+            language_mode=self._language_mode,
+            source_mode=self._source_mode,
+            retry_reason=retry_reason,
         )
         raw = self.generate_text(
             prompt,
             temperature=0.0,
-            response_schema=_TOC_EXTRACTION_SCHEMA,
+            response_schema=TOC_EXTRACTION_SCHEMA,
             request_label="toc_extraction",
             semantic_attempt=2 if retry_reason else 1,
         )
@@ -547,27 +480,17 @@ class GeminiFormatter:
         candidates: Sequence[dict[str, Any]],
         total_pages: int,
     ) -> list[dict]:
-        """Select true top-level chapter headings from candidate headings extracted across a TOC-less book."""
-        lines = [
-            f"page {c['page']} ({c.get('kind', 'heading')}): {c['text']}"
-            for c in candidates[:140]
-        ]
-        prompt = (
-            f"This {total_pages}-page book has no printed Table of Contents.\n"
-            "Below are candidate headings extracted in reading order with their physical PDF page numbers.\n"
-            "Select ONLY the true top-level chapters or major sections to split the book cleanly.\n"
-            "Rules:\n"
-            "1. Return ONLY a JSON array of objects with 'label', 'title', and 'page' (exact PDF page integer from the list).\n"
-            "2. Preserve original language/script and exact wording.\n"
-            "3. Exclude running headers, book title repetitions, minor subsections, exercises, figure captions, and front matter (Cover, Copyright, Preface, Foreword, Dedication).\n"
-            "4. Keep entries in strictly ascending page order.\n"
-            "5. If no clear top-level chapter headings appear in the list, return [].\n\n"
-            "Candidate Headings:\n" + "\n".join(lines)
+        """Select true top-level headings using the detected language policy."""
+        prompt = heading_selection_prompt(
+            candidates,
+            total_pages,
+            language_mode=self._language_mode,
+            source_mode=self._source_mode,
         )
         raw = self.generate_text(
             prompt,
             temperature=0.0,
-            response_schema=_TOC_EXTRACTION_SCHEMA,
+            response_schema=TOC_EXTRACTION_SCHEMA,
             request_label="toc_heading_inference",
         )
         cleaned = _strip_json_fences(raw)
@@ -592,80 +515,39 @@ class GeminiFormatter:
         text_only_scanned_pdf: bool = False,
         previous_tail: str = "",
     ) -> dict:
-        """Clean one chunk and emit ordered TOC-anchored segments JSON."""
-        window_lines: list[str] = []
-        for entry in window_entries:
-            if entry.page_hint is not None:
-                lo = max(1, entry.page_hint - PAGE_HINT_SLACK_PAGES)
-                hi = entry.page_hint + PAGE_HINT_SLACK_PAGES
-                window_lines.append(
-                    f"{entry.index}: {entry.title} (expected near PDF pages {lo}-{hi}; soft hint only)"
-                )
-            else:
-                window_lines.append(f"{entry.index}: {entry.title}")
-
-        open_desc = (
-            f"{open_index}"
-            if open_index is not None
-            else "None (before Chapter 1 starts; pre-Chapter-1 front matter must use chapter_index = null)"
-        )
-        retry_block = (
-            f"\nPREVIOUS RESPONSE FAILED VALIDATION:\n{retry_reason}\n"
-            "Fix this exact problem while obeying all rules.\n"
-            if retry_reason
-            else ""
-        )
-        tail_block = (
-            f"\nREAD-ONLY CONTEXT FROM END OF PREVIOUS CHUNK (DO NOT REPEAT THIS TEXT):\n"
-            f"\"\"\"\n{previous_tail}\n\"\"\"\n"
-            if previous_tail
-            else ""
-        )
-        source_mode_instructions = (
-            "SOURCE MODE: Text-only OCR from a scanned PDF. Images were not preserved as assets. "
-            "Treat figure OCR text as source text in reading order. Do not invent image tags or missing visual content.\n"
-            if text_only_scanned_pdf
-            else "SOURCE MODE: Mixed/native PDF extraction. Preserve every valid image tag ![...](...) verbatim in source order; never invent new ones.\n"
-        )
-
-        prompt = (
-            "You are cleaning one sequential PDF chunk and mapping its text onto the book's Table of Contents window.\n"
-            + source_mode_instructions
-            + "Rules:\n"
-            "1. Use the listed TOC window as the chapter map. OCR may distort, split, or omit headings; use surrounding context and order to detect chapter starts. Use ### for subsection headings.\n"
-            "2. Text continuing the currently open chapter uses chapter_index = open_index, title = \"\", source_start = \"\".\n"
-            "3. A repeated running header or cross-reference is NOT a new chapter. When uncertain mid-book, continue the open chapter rather than inventing a split.\n"
-            "4. When a listed chapter starts, emit a new segment with its listed chapter_index, its listed title, and a short verbatim source_start quote from the chunk. Do NOT repeat the chapter title or 'CHAPTER N' heading inside markdown.\n"
-            "5. Keep chapter_index values strictly non-decreasing and inside the allowed TOC window.\n"
-            "6. Front matter BEFORE Chapter 1 (cover, title page, copyright, dedication, preface, foreword, table of contents) and back matter AFTER the final chapter (index, ads, colophon) MUST use chapter_index = null (the app will drop them cleanly). Mid-book text between chapters belongs to the open chapter, not null.\n"
-            "7. Preserve every source word and original reading order inside chapters. Fix clear OCR errors and broken Ethiopic/Latin encoding; strip running headers, footers, and standalone page numbers. Never paraphrase, summarize, translate, or add commentary.\n"
-            "8. Format faithful chapter prose as clean Markdown when the source supports it: headings (##/###), bullet/numbered lists, blockquotes (>), fenced code blocks (```), Markdown tables, and callouts when explicitly marked. Do not guess structure where OCR lost layout.\n"
-            "9. Preserve the original language and script (Amharic/English/etc.). If the chunk contains ONLY droppable front/back matter or blank/unreadable pages, return a single segment with chapter_index = null and markdown = \"\".\n"
-            "10. Return ONLY JSON matching: {\"segments\": [{\"chapter_index\": integer|null, \"title\": string, \"source_start\": string, \"markdown\": string}]}.\n\n"
-            f"Chunk {chunk_index + 1} of {total_chunks}\n"
-            f"Open chapter index: {open_desc}\n"
-            "Allowed TOC Chapter Window:\n"
-            + "\n".join(window_lines)
-            + tail_block
-            + retry_block
-            + f"\nSource Chunk:\n{chunk_md}"
+        """Clean one chunk under the persisted job language and source policy."""
+        window_lines = [f"{entry.index}: {entry.title}" for entry in window_entries]
+        prompt = structured_chunk_prompt(
+            chunk_md=chunk_md,
+            open_index=open_index,
+            window_entries=window_entries,
+            chunk_index=chunk_index,
+            total_chunks=total_chunks,
+            language_mode=self._language_mode,
+            source_mode=self._source_mode,
+            retry_reason=retry_reason,
+            text_only_scanned_pdf=text_only_scanned_pdf,
+            previous_tail=previous_tail,
+            page_hint_slack_pages=PAGE_HINT_SLACK_PAGES,
         )
 
         pages = [int(page) for page in re.findall(r"<!--\s*page\s+(\d+)\s*-->", chunk_md)]
         page_range = f"{min(pages)}-{max(pages)}" if pages else "not present"
         logger.info(
-            "PDF Gemini input chunk=%d/%d pages=%s chars=%d open_index=%s toc_window_entries=%d",
+            "PDF Gemini input chunk=%d/%d pages=%s chars=%d open_index=%s toc_window_entries=%d language=%s source=%s",
             chunk_index + 1,
             total_chunks,
             page_range,
             len(chunk_md),
             open_index,
             len(window_lines),
+            self._language_mode,
+            self._source_mode,
         )
         raw = self.generate_text(
             prompt,
             temperature=temperature,
-            response_schema=_STRUCTURED_CHUNK_SCHEMA,
+            response_schema=STRUCTURED_CHUNK_SCHEMA,
             request_label=f"structured_chunk={chunk_index + 1}/{total_chunks}",
             semantic_attempt=request_attempt,
         )

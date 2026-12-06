@@ -21,6 +21,7 @@ from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedCha
 from worker.chapter_builder import ChapterBuilder
 from worker.gemini_client import GeminiFormatter
 from worker.pdf_job_artifacts import PersistedPdfArtifacts
+from worker.language_detection import detect_primary_language
 from worker.toc_detector import (
     TOC_BACK_SCAN_PAGES,
     TOC_SCAN_MAX_PAGES,
@@ -79,6 +80,8 @@ class PdfExtractor(ABC):
         pdf_path: Path,
         work_dir: Path,
         formatter: GeminiFormatter,
+        language_callback: Optional[Callable[[str, str], None]] = None,
+        preview_progress_callback: Optional[Callable[[int, int], None]] = None,
     ) -> TocDetectionResult:
         """Detect TOC from bookmarks or bounded preview pages; returns source='none' if absent."""
 
@@ -202,7 +205,11 @@ class PyMuPdfExtractor(PdfExtractor):
         pdf_path: Path,
         work_dir: Path,
         formatter: GeminiFormatter,
+        language_callback: Optional[Callable[[str, str], None]] = None,
+        preview_progress_callback: Optional[Callable[[int, int], None]] = None,
     ) -> TocDetectionResult:
+        if hasattr(formatter, "set_prompt_context"):
+            formatter.set_prompt_context("mixed", "mixed")
         try:
             import pymupdf as fitz
         except ImportError:
@@ -238,6 +245,7 @@ class PyMuPdfExtractor(PdfExtractor):
             scanned_page_ratio_threshold=self._scanned_page_ratio_threshold,
             analyze_recurring_images=False,
         )
+        source_mode = "ocr" if info.get("is_scanned_pdf", False) else "native"
         text_only = self._scanned_document_mode == "text_only" and info.get("is_scanned_pdf", False)
         cfg = self._extraction_config(
             preview_dir,
@@ -247,9 +255,21 @@ class PyMuPdfExtractor(PdfExtractor):
 
         # Pass 1: Opening pages (1..TOC_SCAN_MAX_PAGES)
         front_indices = list(range(min(page_count, TOC_SCAN_MAX_PAGES)))
-        front_pages = mod.worker((str(pdf_path), front_indices, cfg, info))
+
+        def report_preview_progress(completed_pdf_page: int, _document_page_count: int) -> None:
+            if preview_progress_callback is not None:
+                # Present this bounded pass as n / pages checked, rather than
+                # n / total pages in the full PDF.
+                preview_progress_callback(completed_pdf_page, len(front_indices))
+
+        front_pages = mod.worker((str(pdf_path), front_indices, cfg, info, report_preview_progress))
         front_pages.sort(key=lambda page: page["page"])
         front_md = mod.to_markdown(front_pages, cfg)
+        language = detect_primary_language(front_md)
+        if hasattr(formatter, "set_prompt_context"):
+            formatter.set_prompt_context(language.mode, source_mode)
+        if language_callback is not None:
+            language_callback(language.mode, "opening_pages")
         result = detect_toc(raw_markdown=front_md, pdf_toc=(), formatter=formatter)
         if result.entries:
             return result
@@ -268,6 +288,12 @@ class PyMuPdfExtractor(PdfExtractor):
                 back_pages = mod.worker((str(pdf_path), back_indices, cfg, info))
                 back_pages.sort(key=lambda page: page["page"])
                 back_md = mod.to_markdown(back_pages, cfg)
+                if language.mode == "mixed":
+                    back_language = detect_primary_language(back_md)
+                    if hasattr(formatter, "set_prompt_context"):
+                        formatter.set_prompt_context(back_language.mode, source_mode)
+                    if language_callback is not None:
+                        language_callback(back_language.mode, "closing_pages")
                 back_result = detect_toc(raw_markdown=back_md, pdf_toc=(), formatter=formatter)
                 if back_result.entries:
                     return back_result
@@ -440,7 +466,7 @@ class PdfJobProcessor:
 
     def _ensure_not_cancelled(self, job_id: str) -> None:
         latest = self._job_repo.get_job(job_id)
-        if latest and latest["status"] == JobStatus.FAILED:
+        if latest and latest["status"] in {JobStatus.FAILED, JobStatus.CANCELLING, JobStatus.CANCELLED}:
             raise PdfJobError(
                 latest.get("error_message") or "Job was cancelled.",
                 code="JOB_CANCELLED",

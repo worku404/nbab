@@ -7,6 +7,7 @@ import logging
 from pathlib import Path
 import re
 import tempfile
+import time
 from typing import Any
 
 from app.services.book_repository import BookStatus
@@ -24,6 +25,7 @@ from worker.gemini_client import (
     GeminiMalformedResponseError,
     GeminiTruncatedResponseError,
 )
+from worker.language_detection import LANGUAGE_MIXED, detect_primary_language
 from worker.pdf_job_artifacts import PersistedPdfArtifacts, build_archive, read_archive
 from worker.toc_detector import (
     TOC_SCAN_MAX_PAGES,
@@ -281,8 +283,38 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
     job = processor._job_repo.get_job(job_id)
     if not job:
         raise PdfJobError(f"PDF job '{job_id}' not found.", code="JOB_NOT_FOUND")
-    if job["status"] == JobStatus.FAILED:
+    if job["status"] == JobStatus.CANCELLING:
+        # A remote workflow may start after the user already requested cancel.
+        # Confirm that state here so it cannot remain "Cancelling" forever.
+        cancelled_stage = "startup"
+        try:
+            if hasattr(processor._job_repo, "get_latest_stage"):
+                cancelled_stage = processor._job_repo.get_latest_stage(job_id) or "startup"
+        except Exception:
+            logger.warning("Could not load latest stage for startup cancellation of job %s", job_id)
+        try:
+            processor._job_repo.update_job(
+                job_id,
+                status=JobStatus.CANCELLED,
+                stage_message="Processing cancelled by the user",
+                error_message="Cancelled by user",
+                allow_from_cancelling=True,
+            )
+            _emit_event(
+                processor,
+                job_id,
+                "job_cancelled",
+                cancelled_stage or "startup",
+                "The worker confirmed the cancellation before starting extraction",
+            )
+        except Exception:
+            logger.warning("Could not confirm startup cancellation for job %s", job_id)
         raise PdfJobError(job.get("error_message") or "Job was cancelled.", code="JOB_CANCELLED")
+    if job["status"] in {JobStatus.FAILED, JobStatus.CANCELLED}:
+        raise PdfJobError(job.get("error_message") or "Job was cancelled.", code="JOB_CANCELLED")
+
+    if hasattr(processor._formatter, "set_prompt_context"):
+        processor._formatter.set_prompt_context(LANGUAGE_MIXED, "mixed")
 
     def observe_gemini_retry(retry: dict[str, object]) -> None:
         request_label = str(retry.get("request_label") or "")
@@ -361,6 +393,26 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 extracted = processor._extracted_from_artifacts(artifacts)
                 meta = artifacts.metadata
                 chunks = list(artifacts.chunks)
+                language_mode = artifacts.language_mode or detect_primary_language(
+                    artifacts.cleaned_markdown
+                ).mode
+                if hasattr(processor._formatter, "set_prompt_context"):
+                    processor._formatter.set_prompt_context(
+                        language_mode,
+                        "ocr" if artifacts.is_scanned else "native",
+                    )
+                _emit_event(
+                    processor,
+                    job_id,
+                    "language_detected",
+                    "structure",
+                    "Using the saved document language for Gemini prompts",
+                    {
+                        "language_mode": language_mode,
+                        "sample": "saved_progress" if artifacts.language_mode else "full_document",
+                        "reused": bool(artifacts.language_mode),
+                    },
+                )
                 source_sha256 = checkpoint["source_sha256"]
                 accumulator = ChapterContinuationAccumulator.from_checkpoint(
                     toc_result.entries, checkpoint["accumulator"]
@@ -399,7 +451,45 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     {"pages_to_check": TOC_SCAN_MAX_PAGES},
                 )
                 processor._ensure_not_cancelled(job_id)
-                toc_result = processor._extractor.detect_toc(local_pdf, work_dir, processor._formatter)
+                toc_started_at = time.monotonic()
+
+                def report_toc_preview_progress(completed_pages: int, total_pages: int) -> None:
+                    _emit_event(
+                        processor,
+                        job_id,
+                        "toc_preview_progress",
+                        "toc",
+                        "Preview pages processed",
+                        {
+                            "pages_completed": completed_pages,
+                            "total_pages": total_pages,
+                            "elapsed_seconds": round(time.monotonic() - toc_started_at, 1),
+                        },
+                    )
+
+                detected_language_mode: str | None = None
+
+                def report_detected_language(language_mode: str, sample: str) -> None:
+                    nonlocal detected_language_mode
+                    if language_mode == detected_language_mode:
+                        return
+                    detected_language_mode = language_mode
+                    _emit_event(
+                        processor,
+                        job_id,
+                        "language_detected",
+                        "toc" if sample != "full_document" else "prepare",
+                        "Document language selected for Gemini prompts",
+                        {"language_mode": language_mode, "sample": sample},
+                    )
+
+                toc_result = processor._extractor.detect_toc(
+                    local_pdf,
+                    work_dir,
+                    processor._formatter,
+                    language_callback=report_detected_language,
+                    preview_progress_callback=report_toc_preview_progress,
+                )
                 processor._ensure_not_cancelled(job_id)
 
                 if toc_result.entries:
@@ -504,6 +594,19 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 if not cleaned_raw.strip():
                     raise PdfExtractionError("No readable text could be extracted from this PDF.")
 
+                language_detection = detect_primary_language(cleaned_raw)
+                language_mode = language_detection.mode
+                report_detected_language(language_mode, "full_document")
+                source_mode = "ocr" if extracted.is_scanned else "native"
+                if hasattr(processor._formatter, "set_prompt_context"):
+                    processor._formatter.set_prompt_context(language_mode, source_mode)
+                logger.info(
+                    "PDF Stage 5 prompt context selected: language=%s source=%s scanned=%s",
+                    language_mode,
+                    source_mode,
+                    extracted.is_scanned,
+                )
+
                 # Resolve TOC: calibrate printed TOC hints, or auto-detect chapters from full-book headings
                 if not toc_result.entries:
                     toc_result = infer_toc_from_headings(cleaned_raw, formatter=processor._formatter)
@@ -585,6 +688,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     filename_map=extracted.filename_map,
                     pdf_toc=extracted.pdf_toc,
                     text_only_scanned_pdf=extracted.text_only_scanned_pdf,
+                    language_mode=language_mode,
                 )
                 total_chunks = len(chunks)
                 accumulator = ChapterContinuationAccumulator(toc_result.entries)
@@ -840,12 +944,35 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
 
     except Exception as exc:
         latest_job = processor._job_repo.get_job(job_id)
-        was_cancelled = bool(
-            latest_job
-            and latest_job.get("status") == JobStatus.FAILED
+        latest_status = latest_job.get("status") if latest_job else None
+        was_cancelled = latest_status in {JobStatus.CANCELLING, JobStatus.CANCELLED} or bool(
+            latest_status == JobStatus.FAILED
             and latest_job.get("error_message") == "Cancelled by user"
         )
-        if latest_job and latest_job["status"] != JobStatus.COMPLETED and not was_cancelled:
+        if was_cancelled:
+            try:
+                cancelled_stage = processor._job_repo.get_latest_stage(job_id) if hasattr(
+                    processor._job_repo, "get_latest_stage"
+                ) else "startup"
+                if latest_status == JobStatus.CANCELLING:
+                    processor._job_repo.update_job(
+                        job_id,
+                        status=JobStatus.CANCELLED,
+                        stage_message="Processing cancelled by the user",
+                        error_message="Cancelled by user",
+                        allow_from_cancelling=True,
+                    )
+                if latest_status != JobStatus.CANCELLED:
+                    _emit_event(
+                        processor,
+                        job_id,
+                        "job_cancelled",
+                        cancelled_stage or "startup",
+                        "The worker reached a safe stopping point and exited",
+                    )
+            except Exception:
+                logger.warning("Could not record worker cancellation confirmation for job %s", job_id)
+        elif latest_job and latest_job["status"] != JobStatus.COMPLETED:
             if hasattr(processor._job_repo, "get_latest_stage"):
                 current_stage = processor._job_repo.get_latest_stage(job_id)
             else:
