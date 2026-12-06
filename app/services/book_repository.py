@@ -8,7 +8,11 @@ from app.services.markdown_renderer import render_markdown
 
 
 WORDS_PER_MINUTE = 200
+CHARS_PER_MINUTE = 1000.0
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_IMAGE_TAG_RE = re.compile(r"!\[[^\]]*\]\([^)]+\)")
+_MD_SYNTAX_RE = re.compile(r"[#>*`_\-\[\]()|]")
 
 
 class BookStatus:
@@ -77,10 +81,32 @@ class BookAccessPolicy:
         return False
 
 
+def _normalize_lang(lang: Optional[str], default: str = "am") -> str:
+    """Normalize ISO-639-1/2 and locale tags (e.g. 'amh' -> 'am', 'en-US' -> 'en')."""
+    raw = (lang or "").strip().lower().replace("_", "-").split("-")[0]
+    if not raw:
+        return default
+    return {
+        "amh": "am",
+        "amharic": "am",
+        "eng": "en",
+        "english": "en",
+    }.get(raw, raw)
+
+
 def _compute_word_stats(markdown_text: str) -> tuple[int, int]:
-    words = re.findall(r"\b\w+\b", markdown_text or "")
+    """Compute prose word count and bilingual reading seconds (Latin + Ethiopic friendly)."""
+    plain = _HTML_COMMENT_RE.sub(" ", markdown_text or "")
+    plain = _IMAGE_TAG_RE.sub(" ", plain)
+    plain = _MD_SYNTAX_RE.sub(" ", plain)
+    words = re.findall(r"\b\w+\b", plain)
     wc = len(words)
-    secs = int((wc / WORDS_PER_MINUTE) * 60)
+    chars = len(re.sub(r"\s+", "", plain))
+    if chars == 0:
+        return 0, 0
+    by_words = round((wc / WORDS_PER_MINUTE) * 60)
+    by_chars = round((chars / CHARS_PER_MINUTE) * 60)
+    secs = max(30, max(by_words, by_chars))
     return wc, secs
 
 
@@ -91,6 +117,10 @@ class DatabaseBookRepository:
         if db_service is None:
             raise ValueError("db_service is required for DatabaseBookRepository.")
         self.db_service = db_service
+
+    @staticmethod
+    def _clean_slug(slug: Optional[str]) -> str:
+        return (slug or "").strip().lower()
 
     @staticmethod
     def _validate_slug(slug: str) -> str:
@@ -106,8 +136,9 @@ class DatabaseBookRepository:
 
     @staticmethod
     def _row_to_book_dict(row: Any) -> dict[str, Any]:
-        languages = json.loads(row["languages_json"] or '["am"]')
-        lang = languages[0] if languages else "am"
+        raw_languages = json.loads(row["languages_json"] or '["am"]')
+        languages = [_normalize_lang(code) for code in raw_languages if str(code).strip()] or ["am"]
+        lang = languages[0]
         total_chapters = int(row["chapter_count"])
         total_words = int(row["word_count"])
         total_secs = int(row["total_seconds"])
@@ -164,14 +195,22 @@ class DatabaseBookRepository:
         clean_slug = self._validate_slug(slug)
         if not owner_username or not owner_username.strip():
             raise BookRepositoryError("owner_username is required.", code="INVALID_OWNER")
-        if not title_en or not title_am:
+        if not title_en or not title_en.strip() or not title_am or not title_am.strip():
             raise BookRepositoryError("Both title_en and title_am are required.", code="INVALID_TITLE")
         if status not in BookStatus.ALL:
             raise BookRepositoryError(f"Invalid book status '{status}'.", code="INVALID_STATUS")
         if not languages:
             raise BookRepositoryError("languages list cannot be empty.", code="INVALID_LANGUAGES")
 
-        langs_json = json.dumps(languages)
+        norm_languages: list[str] = []
+        for lang in languages:
+            code = _normalize_lang(lang, default="")
+            if code and code not in norm_languages:
+                norm_languages.append(code)
+        if not norm_languages:
+            raise BookRepositoryError("languages list cannot be empty.", code="INVALID_LANGUAGES")
+
+        langs_json = json.dumps(norm_languages)
         try:
             cur = self.db_service.execute(
                 """
@@ -192,8 +231,8 @@ class DatabaseBookRepository:
                     description_am.strip(),
                     cover_key,
                     langs_json,
-                    chapter_label_en.strip(),
-                    chapter_label_am.strip(),
+                    chapter_label_en.strip() or "Chapter",
+                    chapter_label_am.strip() or "ምዕራፍ",
                     status,
                 ),
             )
@@ -208,9 +247,10 @@ class DatabaseBookRepository:
         return created
 
     def get_book(self, slug: str) -> Optional[dict[str, Any]]:
-        if not slug or not slug.strip():
+        clean = self._clean_slug(slug)
+        if not clean:
             return None
-        cur = self.db_service.execute("SELECT * FROM books WHERE slug = ?", (slug.strip(),))
+        cur = self.db_service.execute("SELECT * FROM books WHERE slug = ?", (clean,))
         row = cur.fetchone()
         cur.close()
         return self._row_to_book_dict(row) if row else None
@@ -250,6 +290,8 @@ class DatabaseBookRepository:
         chapters: list[dict[str, Any]],
         replace_existing: bool = False,
     ) -> None:
+        clean_slug = self._clean_slug(book_slug)
+        default_lang = _normalize_lang(book_default_lang)
         seen_ids: set[int] = set()
         for ch in chapters:
             cid = int(ch["id"])
@@ -257,7 +299,7 @@ class DatabaseBookRepository:
                 raise BookRepositoryError(f"Duplicate chapter id {cid}.", code="DUPLICATE_CHAPTER")
             seen_ids.add(cid)
 
-            lang = ch.get("language") or book_default_lang
+            lang = _normalize_lang(ch.get("language"), default=default_lang)
             title = (ch.get("title") or "").strip()
             if not title:
                 raise BookRepositoryError(f"Chapter {cid} missing title.", code="INVALID_CHAPTER")
@@ -267,9 +309,10 @@ class DatabaseBookRepository:
 
             body_html = str(render_markdown(body_md))
             wc, secs = _compute_word_stats(body_md)
-            review_note = str(ch.get("review_note") or "")
+            review_note = str(ch.get("review_note") or "").strip()
 
-            conflict_clause = """
+            conflict_clause = (
+                """
                 ON CONFLICT (book_slug, chapter_id) DO UPDATE SET
                     language = excluded.language,
                     title = excluded.title,
@@ -277,12 +320,12 @@ class DatabaseBookRepository:
                     body_html = excluded.body_html,
                     word_count = excluded.word_count,
                     reading_seconds = excluded.reading_seconds,
-                    review_note = CASE
-                        WHEN excluded.review_note <> '' THEN excluded.review_note
-                        ELSE book_chapters.review_note
-                    END,
+                    review_note = excluded.review_note,
                     updated_at = CURRENT_TIMESTAMP
-            """ if replace_existing else ""
+                """
+                if replace_existing
+                else ""
+            )
             ins = self.db_service.execute(
                 f"""
                 INSERT INTO book_chapters (
@@ -291,12 +334,13 @@ class DatabaseBookRepository:
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 {conflict_clause}
                 """,
-                (book_slug, cid, lang, title, body_md, body_html, wc, secs, review_note),
+                (clean_slug, cid, lang, title, body_md, body_html, wc, secs, review_note),
             )
             ins.close()
 
     def upsert_chapters(self, book_slug: str, chapters: list[dict[str, Any]]) -> dict[str, Any]:
-        book = self.get_book(book_slug)
+        clean_slug = self._clean_slug(book_slug)
+        book = self.get_book(clean_slug)
         if not book:
             raise BookNotFoundError(f"Book '{book_slug}' not found.")
         if not chapters:
@@ -304,43 +348,44 @@ class DatabaseBookRepository:
 
         try:
             del_cur = self.db_service.execute(
-                "DELETE FROM book_chapters WHERE book_slug = ?", (book_slug,)
+                "DELETE FROM book_chapters WHERE book_slug = ?", (clean_slug,)
             )
             del_cur.close()
-            self._insert_chapter_rows(book_slug, book["languages"][0], chapters)
-            self._recalculate_totals(book_slug)
+            self._insert_chapter_rows(clean_slug, book["languages"][0], chapters)
+            self._recalculate_totals(clean_slug)
             self.db_service.commit()
         except BookRepositoryError:
             self.db_service.rollback()
             raise
         except Exception as exc:
             self.db_service.rollback()
-            raise BookRepositoryError(f"Failed saving chapters for '{book_slug}': {exc}") from exc
+            raise BookRepositoryError(f"Failed saving chapters for '{clean_slug}': {exc}") from exc
 
-        updated = self.get_book(book_slug)
+        updated = self.get_book(clean_slug)
         assert updated is not None
         return updated
 
     def append_chapters(self, book_slug: str, chapters: list[dict[str, Any]]) -> dict[str, Any]:
         """Append completed chapters incrementally without removing previously saved chapters."""
-        book = self.get_book(book_slug)
+        clean_slug = self._clean_slug(book_slug)
+        book = self.get_book(clean_slug)
         if not book:
             raise BookNotFoundError(f"Book '{book_slug}' not found.")
         if not chapters:
             return book
 
         try:
-            self._insert_chapter_rows(book_slug, book["languages"][0], chapters)
-            self._recalculate_totals(book_slug)
+            self._insert_chapter_rows(clean_slug, book["languages"][0], chapters)
+            self._recalculate_totals(clean_slug)
             self.db_service.commit()
         except BookRepositoryError:
             self.db_service.rollback()
             raise
         except Exception as exc:
             self.db_service.rollback()
-            raise BookRepositoryError(f"Failed appending chapters for '{book_slug}': {exc}") from exc
+            raise BookRepositoryError(f"Failed appending chapters for '{clean_slug}': {exc}") from exc
 
-        updated = self.get_book(book_slug)
+        updated = self.get_book(clean_slug)
         assert updated is not None
         return updated
 
@@ -348,7 +393,8 @@ class DatabaseBookRepository:
         self, book_slug: str, chapters: list[dict[str, Any]]
     ) -> dict[str, Any]:
         """Write a chunk's closed chapters idempotently for worker retry safety."""
-        book = self.get_book(book_slug)
+        clean_slug = self._clean_slug(book_slug)
+        book = self.get_book(clean_slug)
         if not book:
             raise BookNotFoundError(f"Book '{book_slug}' not found.")
         if not chapters:
@@ -356,9 +402,9 @@ class DatabaseBookRepository:
 
         try:
             self._insert_chapter_rows(
-                book_slug, book["languages"][0], chapters, replace_existing=True
+                clean_slug, book["languages"][0], chapters, replace_existing=True
             )
-            self._recalculate_totals(book_slug)
+            self._recalculate_totals(clean_slug)
             self.db_service.commit()
         except BookRepositoryError:
             self.db_service.rollback()
@@ -366,47 +412,50 @@ class DatabaseBookRepository:
         except Exception as exc:
             self.db_service.rollback()
             raise BookRepositoryError(
-                f"Failed idempotently appending chapters for '{book_slug}': {exc}"
+                f"Failed idempotently appending chapters for '{clean_slug}': {exc}"
             ) from exc
 
-        updated = self.get_book(book_slug)
+        updated = self.get_book(clean_slug)
         assert updated is not None
         return updated
 
     def delete_chapters_from(self, book_slug: str, first_chapter_id: int) -> None:
         """Remove chapters at and after a checkpoint boundary before replaying a chunk."""
+        clean_slug = self._clean_slug(book_slug)
         if first_chapter_id <= 0:
             raise BookRepositoryError("first_chapter_id must be positive.", code="INVALID_CHAPTER")
         try:
             cur = self.db_service.execute(
                 "DELETE FROM book_chapters WHERE book_slug = ? AND chapter_id >= ?",
-                (book_slug, first_chapter_id),
+                (clean_slug, first_chapter_id),
             )
             cur.close()
-            self._recalculate_totals(book_slug)
+            self._recalculate_totals(clean_slug)
             self.db_service.commit()
         except Exception as exc:
             self.db_service.rollback()
             raise BookRepositoryError(
-                f"Failed clearing uncheckpointed chapters for '{book_slug}': {exc}"
+                f"Failed clearing uncheckpointed chapters for '{clean_slug}': {exc}"
             ) from exc
 
     def clear_chapters(self, book_slug: str) -> None:
         """Reset a legacy failed draft before restarting without a checkpoint."""
+        clean_slug = self._clean_slug(book_slug)
         try:
             cur = self.db_service.execute(
-                "DELETE FROM book_chapters WHERE book_slug = ?", (book_slug,)
+                "DELETE FROM book_chapters WHERE book_slug = ?", (clean_slug,)
             )
             cur.close()
-            self._recalculate_totals(book_slug)
+            self._recalculate_totals(clean_slug)
             self.db_service.commit()
         except Exception as exc:
             self.db_service.rollback()
             raise BookRepositoryError(
-                f"Failed clearing chapters for '{book_slug}': {exc}"
+                f"Failed clearing chapters for '{clean_slug}': {exc}"
             ) from exc
 
     def _recalculate_totals(self, book_slug: str) -> None:
+        clean_slug = self._clean_slug(book_slug)
         cur = self.db_service.execute(
             """
             SELECT
@@ -416,7 +465,7 @@ class DatabaseBookRepository:
             FROM book_chapters
             WHERE book_slug = ?
             """,
-            (book_slug,),
+            (clean_slug,),
         )
         agg = cur.fetchone()
         cur.close()
@@ -430,17 +479,18 @@ class DatabaseBookRepository:
             SET chapter_count = ?, word_count = ?, total_seconds = ?, updated_at = CURRENT_TIMESTAMP
             WHERE slug = ?
             """,
-            (cnt, words, secs, book_slug),
+            (cnt, words, secs, clean_slug),
         )
         upd.close()
 
     def get_chapters_sidebar(self, book_slug: str) -> list[dict[str, Any]]:
-        book = self.get_book(book_slug)
+        clean_slug = self._clean_slug(book_slug)
+        book = self.get_book(clean_slug)
         if not book:
             return []
         cur = self.db_service.execute(
             "SELECT chapter_id, language, title, review_note FROM book_chapters WHERE book_slug = ? ORDER BY chapter_id ASC",
-            (book_slug,),
+            (clean_slug,),
         )
         rows = cur.fetchall()
         cur.close()
@@ -450,7 +500,7 @@ class DatabaseBookRepository:
         items: list[dict[str, Any]] = []
         for row in rows:
             cid = int(row["chapter_id"])
-            lang = row["language"]
+            lang = _normalize_lang(row["language"])
             title = row["title"]
             items.append({
                 "id": cid,
@@ -458,15 +508,16 @@ class DatabaseBookRepository:
                 "label": f"{label_am} {cid}",
                 "label_en": f"{label_en} {cid}",
                 "title": title if lang == "am" else "",
-                "title_en": title if lang == "en" else "",
-                "needs_review": bool(row["review_note"]),
+                "title_en": title if lang != "am" else "",
+                "needs_review": bool((row["review_note"] or "").strip()),
             })
         return items
 
     def get_chapter(self, book_slug: str, chapter_id: int) -> Optional[dict[str, Any]]:
+        clean_slug = self._clean_slug(book_slug)
         cur = self.db_service.execute(
             "SELECT * FROM book_chapters WHERE book_slug = ? AND chapter_id = ?",
-            (book_slug, chapter_id),
+            (clean_slug, chapter_id),
         )
         row = cur.fetchone()
         cur.close()
@@ -475,7 +526,7 @@ class DatabaseBookRepository:
         return {
             "id": int(row["chapter_id"]),
             "book_slug": row["book_slug"],
-            "language": row["language"],
+            "language": _normalize_lang(row["language"]),
             "title": row["title"],
             "body": row["body_markdown"],
             "body_html": row["body_html"],
@@ -491,19 +542,36 @@ class DatabaseBookRepository:
         is_admin: bool = False,
         **fields: Any,
     ) -> dict[str, Any]:
-        book = self.get_book(book_slug)
+        clean_slug = self._clean_slug(book_slug)
+        book = self.get_book(clean_slug)
         if not book:
             raise BookNotFoundError(f"Book '{book_slug}' not found.")
         if not BookAccessPolicy.can_edit(book, actor_username, is_admin=is_admin):
             raise BookAccessError("You do not have permission to edit this book.")
 
-        allowed = {"title_en", "title_am", "author_en", "author_am", "description_en", "description_am", "cover_key"}
-        updates = {k: v for k, v in fields.items() if k in allowed and v is not None}
+        allowed = {
+            "title_en",
+            "title_am",
+            "author_en",
+            "author_am",
+            "description_en",
+            "description_am",
+            "cover_key",
+        }
+        updates: dict[str, Any] = {}
+        for k, v in fields.items():
+            if k not in allowed or v is None:
+                continue
+            val = v.strip() if isinstance(v, str) else v
+            if k in ("title_en", "title_am") and not val:
+                raise BookRepositoryError(f"{k} cannot be empty.", code="INVALID_TITLE")
+            updates[k] = val
+
         if not updates:
             return book
 
         assignments = ", ".join(f"{col} = ?" for col in updates.keys())
-        params = list(updates.values()) + [book_slug]
+        params = list(updates.values()) + [clean_slug]
         try:
             cur = self.db_service.execute(
                 f"UPDATE books SET {assignments}, updated_at = CURRENT_TIMESTAMP WHERE slug = ?",
@@ -513,9 +581,9 @@ class DatabaseBookRepository:
             self.db_service.commit()
         except Exception as exc:
             self.db_service.rollback()
-            raise BookRepositoryError(f"Failed updating book '{book_slug}': {exc}") from exc
+            raise BookRepositoryError(f"Failed updating book '{clean_slug}': {exc}") from exc
 
-        updated = self.get_book(book_slug)
+        updated = self.get_book(clean_slug)
         assert updated is not None
         return updated
 
@@ -527,8 +595,10 @@ class DatabaseBookRepository:
         title: str,
         body_markdown: str,
         is_admin: bool = False,
+        clear_review_note: bool = True,
     ) -> dict[str, Any]:
-        book = self.get_book(book_slug)
+        clean_slug = self._clean_slug(book_slug)
+        book = self.get_book(clean_slug)
         if not book:
             raise BookNotFoundError(f"Book '{book_slug}' not found.")
         if not BookAccessPolicy.can_edit(book, actor_username, is_admin=is_admin):
@@ -540,22 +610,23 @@ class DatabaseBookRepository:
 
         body_html = str(render_markdown(body_markdown))
         wc, secs = _compute_word_stats(body_markdown)
+        note_sql = ", review_note = ''" if clear_review_note else ""
 
         try:
             cur = self.db_service.execute(
-                """
+                f"""
                 UPDATE book_chapters
                 SET title = ?, body_markdown = ?, body_html = ?, word_count = ?,
-                    reading_seconds = ?, updated_at = CURRENT_TIMESTAMP
+                    reading_seconds = ?{note_sql}, updated_at = CURRENT_TIMESTAMP
                 WHERE book_slug = ? AND chapter_id = ?
                 """,
-                (title.strip(), body_markdown, body_html, wc, secs, book_slug, chapter_id),
+                (title.strip(), body_markdown, body_html, wc, secs, clean_slug, chapter_id),
             )
             if cur.rowcount == 0:
                 cur.close()
-                raise BookNotFoundError(f"Chapter {chapter_id} in '{book_slug}' not found.")
+                raise BookNotFoundError(f"Chapter {chapter_id} in '{clean_slug}' not found.")
             cur.close()
-            self._recalculate_totals(book_slug)
+            self._recalculate_totals(clean_slug)
             self.db_service.commit()
         except BookRepositoryError:
             self.db_service.rollback()
@@ -564,7 +635,7 @@ class DatabaseBookRepository:
             self.db_service.rollback()
             raise BookRepositoryError(f"Failed updating chapter {chapter_id}: {exc}") from exc
 
-        updated = self.get_chapter(book_slug, chapter_id)
+        updated = self.get_chapter(clean_slug, chapter_id)
         assert updated is not None
         return updated
 
@@ -576,22 +647,23 @@ class DatabaseBookRepository:
         title: str,
         is_admin: bool = False,
     ) -> dict[str, Any]:
-        book = self.get_book(book_slug)
+        clean_slug = self._clean_slug(book_slug)
+        book = self.get_book(clean_slug)
         if not book:
             raise BookNotFoundError(f"Book '{book_slug}' not found.")
         if not BookAccessPolicy.can_edit(book, actor_username, is_admin=is_admin):
             raise BookAccessError("You do not have permission to edit this book.")
-        clean_title = str(title or '').strip()
+        clean_title = str(title or "").strip()
         if not clean_title:
             raise BookRepositoryError("Chapter title cannot be empty.", code="INVALID_CHAPTER")
         try:
             cur = self.db_service.execute(
                 "UPDATE book_chapters SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE book_slug = ? AND chapter_id = ?",
-                (clean_title, book_slug, chapter_id),
+                (clean_title, clean_slug, chapter_id),
             )
             if cur.rowcount == 0:
                 cur.close()
-                raise BookNotFoundError(f"Chapter {chapter_id} in '{book_slug}' not found.")
+                raise BookNotFoundError(f"Chapter {chapter_id} in '{clean_slug}' not found.")
             cur.close()
             self.db_service.commit()
         except BookRepositoryError:
@@ -600,14 +672,15 @@ class DatabaseBookRepository:
         except Exception as exc:
             self.db_service.rollback()
             raise BookRepositoryError(f"Failed updating chapter {chapter_id} title: {exc}") from exc
-        updated = self.get_chapter(book_slug, chapter_id)
+        updated = self.get_chapter(clean_slug, chapter_id)
         assert updated is not None
         return updated
 
     def delete_chapter(
         self, book_slug: str, chapter_id: int, actor_username: str, is_admin: bool = False
     ) -> None:
-        book = self.get_book(book_slug)
+        clean_slug = self._clean_slug(book_slug)
+        book = self.get_book(clean_slug)
         if not book:
             raise BookNotFoundError(f"Book '{book_slug}' not found.")
         if not BookAccessPolicy.can_edit(book, actor_username, is_admin=is_admin):
@@ -616,13 +689,13 @@ class DatabaseBookRepository:
         try:
             cur = self.db_service.execute(
                 "DELETE FROM book_chapters WHERE book_slug = ? AND chapter_id = ?",
-                (book_slug, chapter_id),
+                (clean_slug, chapter_id),
             )
             deleted = cur.rowcount > 0
             cur.close()
             if not deleted:
-                raise BookNotFoundError(f"Chapter {chapter_id} in '{book_slug}' not found.")
-            self._recalculate_totals(book_slug)
+                raise BookNotFoundError(f"Chapter {chapter_id} in '{clean_slug}' not found.")
+            self._recalculate_totals(clean_slug)
             self.db_service.commit()
         except BookRepositoryError:
             self.db_service.rollback()
@@ -634,7 +707,8 @@ class DatabaseBookRepository:
     def request_public_review(
         self, book_slug: str, actor_username: str, is_admin: bool = False
     ) -> dict[str, Any]:
-        book = self.get_book(book_slug)
+        clean_slug = self._clean_slug(book_slug)
+        book = self.get_book(clean_slug)
         if not book:
             raise BookNotFoundError(f"Book '{book_slug}' not found.")
         if not BookAccessPolicy.can_edit(book, actor_username, is_admin=is_admin):
@@ -649,15 +723,15 @@ class DatabaseBookRepository:
                 SET status = ?, rejection_reason = NULL, updated_at = CURRENT_TIMESTAMP
                 WHERE slug = ?
                 """,
-                (BookStatus.PENDING_APPROVAL, book_slug),
+                (BookStatus.PENDING_APPROVAL, clean_slug),
             )
             cur.close()
             self.db_service.commit()
         except Exception as exc:
             self.db_service.rollback()
-            raise BookRepositoryError(f"Failed submitting '{book_slug}' for review: {exc}") from exc
+            raise BookRepositoryError(f"Failed submitting '{clean_slug}' for review: {exc}") from exc
 
-        updated = self.get_book(book_slug)
+        updated = self.get_book(clean_slug)
         assert updated is not None
         return updated
 
@@ -670,7 +744,8 @@ class DatabaseBookRepository:
     ) -> dict[str, Any]:
         if not is_admin:
             raise BookAccessError("Admin privileges required to moderate books.")
-        book = self.get_book(book_slug)
+        clean_slug = self._clean_slug(book_slug)
+        book = self.get_book(clean_slug)
         if not book:
             raise BookNotFoundError(f"Book '{book_slug}' not found.")
 
@@ -684,22 +759,23 @@ class DatabaseBookRepository:
                 SET status = ?, rejection_reason = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE slug = ?
                 """,
-                (new_status, clean_reason, book_slug),
+                (new_status, clean_reason, clean_slug),
             )
             cur.close()
             self.db_service.commit()
         except Exception as exc:
             self.db_service.rollback()
-            raise BookRepositoryError(f"Failed moderating '{book_slug}': {exc}") from exc
+            raise BookRepositoryError(f"Failed moderating '{clean_slug}': {exc}") from exc
 
-        updated = self.get_book(book_slug)
+        updated = self.get_book(clean_slug)
         assert updated is not None
         return updated
 
     def delete_book(
         self, book_slug: str, actor_username: str, is_admin: bool = False
     ) -> None:
-        book = self.get_book(book_slug)
+        clean_slug = self._clean_slug(book_slug)
+        book = self.get_book(clean_slug)
         if not book:
             raise BookNotFoundError(f"Book '{book_slug}' not found.")
         if not BookAccessPolicy.can_edit(book, actor_username, is_admin=is_admin):
@@ -712,12 +788,12 @@ class DatabaseBookRepository:
                 SET book_slug = NULL, stage_message = 'Book deleted', updated_at = CURRENT_TIMESTAMP
                 WHERE book_slug = ?
                 """,
-                (book_slug,),
+                (clean_slug,),
             )
             job_cur.close()
-            cur = self.db_service.execute("DELETE FROM books WHERE slug = ?", (book_slug,))
+            cur = self.db_service.execute("DELETE FROM books WHERE slug = ?", (clean_slug,))
             cur.close()
             self.db_service.commit()
         except Exception as exc:
             self.db_service.rollback()
-            raise BookRepositoryError(f"Failed deleting '{book_slug}': {exc}") from exc
+            raise BookRepositoryError(f"Failed deleting '{clean_slug}': {exc}") from exc
