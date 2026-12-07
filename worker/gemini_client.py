@@ -45,6 +45,11 @@ _KEY_ENV_NAMES = (
     "API5_KEY",
     "API6_KEY",
     "API7_KEY",
+    "API8_KEY",
+    "API9_KEY",
+    "API10_KEY",
+    "API11_KEY",
+    "API12_KEY"
 )
 
 
@@ -111,7 +116,7 @@ class GeminiConfig:
 
         if not keys:
             raise GeminiConfigError(
-                "Missing Gemini API key. Set GEMINI_API_KEY (and optional API1_KEY..API7_KEY)."
+                "Missing Gemini API key. Set GEMINI_API_KEY (and optional API1_KEY..API12_KEY)."
             )
 
         model = (source.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL).strip()

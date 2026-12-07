@@ -67,6 +67,11 @@ jobs:
           API5_KEY: ${{ secrets.API5_KEY }}
           API6_KEY: ${{ secrets.API6_KEY }}
           API7_KEY: ${{ secrets.API7_KEY }}
+          API8_KEY: ${{ secrets.API8_KEY }}
+          API9_KEY: ${{ secrets.API9_KEY }}
+          API10_KEY: ${{ secrets.API10_KEY }}
+          API11_KEY: ${{ secrets.API11_KEY }}
+          API12_KEY: ${{ secrets.API12_KEY }}
           GEMINI_MODEL: gemini-3.5-flash-lite
         run: |
           pidstat -u -r -C 'python|tesseract' 15 &
