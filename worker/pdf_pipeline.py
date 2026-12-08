@@ -1,4 +1,4 @@
-"""End-to-end PDF extraction, Gemini structuring, and persistence pipeline."""
+"""End-to-end PDF extraction, AI text structuring, and persistence pipeline."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from app.services.pdf_jobs import JobStatus, PdfJobError, PdfJobRepository
 from app.services.storage import ObjectStorage
 from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter
 from worker.chapter_builder import ChapterBuilder
-from worker.gemini_client import GeminiFormatter
+from worker.formatter_protocol import TextFormatter
 from worker.pdf_job_artifacts import PersistedPdfArtifacts
 from worker.language_detection import detect_primary_language
 from worker.toc_detector import (
@@ -79,7 +79,7 @@ class PdfExtractor(ABC):
         self,
         pdf_path: Path,
         work_dir: Path,
-        formatter: GeminiFormatter,
+        formatter: TextFormatter,
         language_callback: Optional[Callable[[str, str], None]] = None,
         preview_progress_callback: Optional[Callable[[int, int], None]] = None,
     ) -> TocDetectionResult:
@@ -204,7 +204,7 @@ class PyMuPdfExtractor(PdfExtractor):
         self,
         pdf_path: Path,
         work_dir: Path,
-        formatter: GeminiFormatter,
+        formatter: TextFormatter,
         language_callback: Optional[Callable[[str, str], None]] = None,
         preview_progress_callback: Optional[Callable[[int, int], None]] = None,
     ) -> TocDetectionResult:
@@ -448,7 +448,7 @@ class PyMuPdfExtractor(PdfExtractor):
 
 
 class PdfJobProcessor:
-    """Orchestrates downloading, extracting, Gemini structuring, and saving a PDF job."""
+    """Orchestrates downloading, extracting, AI structuring, and saving a PDF job."""
 
     def __init__(
         self,
@@ -456,7 +456,7 @@ class PdfJobProcessor:
         book_repo: DatabaseBookRepository,
         storage: ObjectStorage,
         extractor: PdfExtractor,
-        formatter: GeminiFormatter,
+        formatter: TextFormatter,
     ) -> None:
         self._job_repo = job_repo
         self._book_repo = book_repo

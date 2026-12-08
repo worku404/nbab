@@ -13,7 +13,7 @@ ARTIFACT_VERSION = 1
 
 @dataclass(frozen=True)
 class PersistedPdfArtifacts:
-    """Inputs needed to resume Gemini structuring without running OCR again."""
+    """Inputs needed to resume text structuring without running OCR again."""
 
     source_sha256: str
     cleaned_markdown: str
@@ -103,7 +103,7 @@ def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifa
             not isinstance(language_mode, str)
             or language_mode not in {"amharic", "english", "mixed"}
         ):
-            raise ValueError("Stored PDF artifact has an invalid Gemini prompt language mode.")
+            raise ValueError("Stored PDF artifact has an invalid prompt language mode.")
 
         cover_webp = archive.read("cover.webp") if manifest.get("cover_present") else None
         images: list[tuple[str, bytes, str]] = []

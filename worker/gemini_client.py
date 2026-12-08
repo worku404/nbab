@@ -17,6 +17,12 @@ if TYPE_CHECKING:
     from worker.toc_detector import TocEntry
 
 from worker.language_detection import LANGUAGE_MIXED, SUPPORTED_LANGUAGE_MODES
+from worker.formatter_settings import DEFAULT_LOOKAHEAD, PAGE_HINT_SLACK_PAGES
+from worker.formatter_errors import (
+    FormatterError,
+    FormatterMalformedResponseError,
+    FormatterTruncatedResponseError,
+)
 from worker.prompts import (
     METADATA_SCHEMA,
     STRUCTURED_CHUNK_SCHEMA,
@@ -28,9 +34,8 @@ from worker.prompts import (
 )
 
 
-DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
-DEFAULT_LOOKAHEAD = 5
-PAGE_HINT_SLACK_PAGES = 3
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+RETRY_FALLBACK_GEMINI_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_TIMEOUT_SECONDS = 120
 DEFAULT_MAX_OUTPUT_TOKENS = 8192
 
@@ -53,7 +58,7 @@ _KEY_ENV_NAMES = (
 )
 
 
-class GeminiError(RuntimeError):
+class GeminiError(FormatterError):
     """Base error for Gemini formatting failures."""
 
 
@@ -64,16 +69,26 @@ class GeminiConfigError(GeminiError):
 class GeminiRateLimitError(GeminiError):
     """Raised when a Gemini API key hits HTTP 429, 5xx, timeout, or transient network limits."""
 
+    def __init__(
+        self,
+        message: str,
+        diagnostics: Optional[Mapping[str, object]] = None,
+    ) -> None:
+        super().__init__(message)
+        self.diagnostics = dict(diagnostics or {})
+
 
 class GeminiKeyRejectedError(GeminiError):
     """Raised when one API key is rejected (400/401/403) so the pool can drop that key."""
 
 
-class GeminiMalformedResponseError(GeminiError):
+class GeminiMalformedResponseError(GeminiError, FormatterMalformedResponseError):
     """Raised when Gemini returns invalid JSON or fails structured schema shape."""
 
 
-class GeminiTruncatedResponseError(GeminiMalformedResponseError):
+class GeminiTruncatedResponseError(
+    GeminiMalformedResponseError, FormatterTruncatedResponseError
+):
     """Raised when Gemini hits MAX_TOKENS and truncates structured output."""
 
 
@@ -94,6 +109,117 @@ def _safe_failure_kind(exc: Exception) -> str:
     return type(exc).__name__
 
 
+def _safe_log_text(value: object, limit: int = 320) -> str:
+    """Bound and redact provider text before it reaches logs or job events."""
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(value or ""))
+    text = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[redacted-api-key]", text)
+    text = re.sub(r"(?i)([?&]key=)[^&\s]+", r"\1[redacted]", text)
+    text = re.sub(r"(?i)(api[_ -]?key\s*[:=]\s*)[^\s,;]+", r"\1[redacted]", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:limit]
+
+
+def _provider_error_diagnostics(
+    raw_body: str,
+    http_status: int,
+    headers: object = None,
+) -> dict[str, object]:
+    """Extract only useful, non-secret fields from a Google API error response."""
+    result: dict[str, object] = {"http_status": http_status}
+    try:
+        payload = json.loads(raw_body)
+    except (TypeError, json.JSONDecodeError):
+        payload = None
+
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if isinstance(error, dict):
+        if error.get("status"):
+            result["provider_status"] = _safe_log_text(error["status"], 80)
+        if error.get("code") is not None:
+            result["provider_code"] = error["code"]
+        if error.get("message"):
+            result["provider_message"] = _safe_log_text(error["message"])
+
+        quota_violations: list[dict[str, object]] = []
+        details = error.get("details")
+        if isinstance(details, list):
+            for detail in details:
+                if not isinstance(detail, dict):
+                    continue
+                detail_type = str(detail.get("@type") or "")
+                if detail_type.endswith("QuotaFailure"):
+                    violations = detail.get("violations")
+                    if not isinstance(violations, list):
+                        continue
+                    for violation in violations:
+                        if not isinstance(violation, dict):
+                            continue
+                        item: dict[str, object] = {}
+                        for field in ("quotaMetric", "quotaId", "quotaValue"):
+                            if violation.get(field) is not None:
+                                item[field] = _safe_log_text(violation[field], 120)
+                        dimensions = violation.get("quotaDimensions")
+                        if isinstance(dimensions, dict):
+                            safe_dimensions = {
+                                key: _safe_log_text(dimensions[key], 80)
+                                for key in ("model", "location", "region")
+                                if dimensions.get(key) is not None
+                            }
+                            if safe_dimensions:
+                                item["quotaDimensions"] = safe_dimensions
+                        if item:
+                            quota_violations.append(item)
+                elif detail_type.endswith("RetryInfo"):
+                    retry_delay = detail.get("retryDelay")
+                    if retry_delay:
+                        result["provider_retry_delay"] = _safe_log_text(retry_delay, 80)
+        if quota_violations:
+            result["quota_violations"] = quota_violations[:8]
+
+    retry_after = None
+    try:
+        retry_after = headers.get("Retry-After") if headers is not None else None
+    except (AttributeError, TypeError):
+        pass
+    if retry_after:
+        result["retry_after"] = _safe_log_text(retry_after, 80)
+    return result
+
+
+def _format_provider_cause(diagnostics: Mapping[str, object]) -> str:
+    """Format a short explanation without dumping the raw response body."""
+    parts: list[str] = []
+    if diagnostics.get("provider_status"):
+        parts.append(str(diagnostics["provider_status"]))
+    if diagnostics.get("provider_message"):
+        parts.append(str(diagnostics["provider_message"]))
+    violations = diagnostics.get("quota_violations")
+    if isinstance(violations, list):
+        quota_descriptions: list[str] = []
+        for item in violations:
+            if not isinstance(item, dict):
+                continue
+            fields = []
+            if item.get("quotaMetric"):
+                fields.append(f"metric={item['quotaMetric']}")
+            if item.get("quotaId"):
+                fields.append(f"id={item['quotaId']}")
+            if item.get("quotaValue"):
+                fields.append(f"value={item['quotaValue']}")
+            dimensions = item.get("quotaDimensions")
+            if isinstance(dimensions, dict):
+                fields.extend(f"{key}={value}" for key, value in dimensions.items())
+            if fields:
+                quota_descriptions.append("{" + ",".join(fields) + "}")
+        if quota_descriptions:
+            parts.append("quota=" + " ".join(quota_descriptions))
+    if diagnostics.get("provider_retry_delay"):
+        parts.append(f"provider_retry_delay={diagnostics['provider_retry_delay']}")
+    if diagnostics.get("retry_after"):
+        parts.append(f"retry_after={diagnostics['retry_after']}")
+    return _safe_log_text("; ".join(parts), 700) or "provider supplied no further error details"
+
+
 @dataclass(frozen=True)
 class GeminiConfig:
     """Validated Gemini API configuration."""
@@ -104,15 +230,18 @@ class GeminiConfig:
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
     diagnostics_enabled: bool = False
+    api_key_names: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "GeminiConfig":
         source = env if env is not None else os.environ
         keys: list[str] = []
+        key_names: list[str] = []
         for name in _KEY_ENV_NAMES:
             val = (source.get(name) or "").strip()
             if val and val not in keys:
                 keys.append(val)
+                key_names.append(name)
 
         if not keys:
             raise GeminiConfigError(
@@ -136,6 +265,7 @@ class GeminiConfig:
         )
         return cls(
             api_keys=tuple(keys),
+            api_key_names=tuple(key_names),
             model=model,
             timeout_seconds=max(15, timeout_seconds),
             max_output_tokens=max(1024, max_output_tokens),
@@ -146,10 +276,14 @@ class GeminiConfig:
 class GeminiKeyPool:
     """Thread-safe round-robin API key pool with dead-key quarantine."""
 
-    def __init__(self, keys: tuple[str, ...]) -> None:
+    def __init__(self, keys: tuple[str, ...], labels: tuple[str, ...] = ()) -> None:
         if not keys:
             raise GeminiConfigError("GeminiKeyPool requires at least one API key.")
         self._keys = list(keys)
+        self._labels = {
+            key: (labels[index] if index < len(labels) else f"key_{index + 1}")
+            for index, key in enumerate(keys)
+        }
         self._dead: set[str] = set()
         self._lock = threading.Lock()
         self._idx = 0
@@ -167,6 +301,11 @@ class GeminiKeyPool:
         with self._lock:
             self._dead.add(key)
 
+    def label_for(self, key: str) -> str:
+        """Return the environment variable name, never the credential itself."""
+        with self._lock:
+            return self._labels.get(key, "unknown_key_slot")
+
     @property
     def size(self) -> int:
         with self._lock:
@@ -175,6 +314,8 @@ class GeminiKeyPool:
 
 class GeminiFormatter:
     """Calls Gemini to extract metadata, detect/select chapters, and structure OCR markdown."""
+
+    provider = "google"
 
     DEFAULT_BACKOFF_SECONDS = (2.0, 4.0, 8.0, 16.0)
 
@@ -186,7 +327,7 @@ class GeminiFormatter:
         backoff_seconds: tuple[float, ...] = DEFAULT_BACKOFF_SECONDS,
     ) -> None:
         self._config = config or GeminiConfig.from_env()
-        self._pool = GeminiKeyPool(self._config.api_keys)
+        self._pool = GeminiKeyPool(self._config.api_keys, self._config.api_key_names)
         self._urlopen = urlopen_fn
         self._sleep = sleep_fn
         self._backoff_seconds = backoff_seconds
@@ -228,6 +369,16 @@ class GeminiFormatter:
         api_attempt = 0
 
         for round_idx in range(max_rounds):
+            request_model = self._config.model
+            # The default five rounds use Gemini 3.5 for the initial request and
+            # its first two retries, then Gemini 3.1 for the final two rounds.
+            if (
+                self._config.model == DEFAULT_GEMINI_MODEL
+                and max_rounds > 2
+                and round_idx >= max_rounds - 2
+            ):
+                request_model = RETRY_FALLBACK_GEMINI_MODEL
+
             keys_to_try = self._pool.size
             if keys_to_try <= 0:
                 raise GeminiConfigError("All configured Gemini API keys were rejected.")
@@ -235,6 +386,7 @@ class GeminiFormatter:
 
             for _ in range(keys_to_try):
                 api_key = self._pool.next_key()
+                key_slot = self._pool.label_for(api_key)
                 api_attempt += 1
                 started_at = time.monotonic()
                 try:
@@ -247,12 +399,14 @@ class GeminiFormatter:
                         semantic_attempt=semantic_attempt,
                         api_attempt=api_attempt,
                         started_at=started_at,
+                        model=request_model,
                     )
                 except GeminiKeyRejectedError as exc:
                     last_error = exc
                     self._pool.mark_dead(api_key)
                     logger.warning(
-                        "Gemini API key rejected (%s); quarantined key, %d healthy key(s) remaining.",
+                        "Gemini API key rejected: key_slot=%s failure_kind=%s; quarantined key, %d healthy key(s) remaining.",
+                        key_slot,
                         _safe_failure_kind(exc),
                         self._pool.size,
                     )
@@ -261,6 +415,13 @@ class GeminiFormatter:
                     continue
                 except GeminiRateLimitError as exc:
                     last_error = exc
+                    cause = _format_provider_cause(exc.diagnostics)
+                    retry_details = {
+                        **exc.diagnostics,
+                        "key_slot": key_slot,
+                        "retry_round": round_idx + 1,
+                        "total_rounds": max_rounds,
+                    }
                     if self._retry_observer is not None:
                         try:
                             self._retry_observer({
@@ -269,30 +430,39 @@ class GeminiFormatter:
                                     if api_attempt < max_api_attempts
                                     else "gemini_api_failed"
                                 ),
+                                "provider": self.provider,
+                                "model": request_model,
                                 "request_label": request_label,
                                 "semantic_attempt": semantic_attempt,
                                 "api_attempt": api_attempt,
                                 "max_api_attempts": max_api_attempts,
                                 "failure_kind": _safe_failure_kind(exc),
+                                "provider_cause": cause,
+                                **retry_details,
                             })
                         except Exception:
                             logger.exception("Gemini retry observer failed; request retry continues.")
-                    if self._config.diagnostics_enabled:
-                        logger.warning(
-                            "Gemini attempt failed: model=%s request=%s semantic_attempt=%d api_attempt=%d elapsed_ms=%d failure_kind=%s",
-                            self._config.model,
-                            request_label,
-                            semantic_attempt,
-                            api_attempt,
-                            round((time.monotonic() - started_at) * 1000),
-                            _safe_failure_kind(exc),
-                        )
+                    logger.warning(
+                        "Gemini attempt failed: model=%s request=%s key_slot=%s semantic_attempt=%d retry_round=%d/%d api_attempt=%d/%d elapsed_ms=%d http_status=%s failure_kind=%s cause=%s",
+                        request_model,
+                        request_label,
+                        key_slot,
+                        semantic_attempt,
+                        round_idx + 1,
+                        max_rounds,
+                        api_attempt,
+                        max_api_attempts,
+                        round((time.monotonic() - started_at) * 1000),
+                        exc.diagnostics.get("http_status", "unavailable"),
+                        _safe_failure_kind(exc),
+                        cause,
+                    )
                     continue
                 except GeminiError as exc:
                     if self._config.diagnostics_enabled:
                         logger.error(
                             "Gemini attempt failed: model=%s request=%s semantic_attempt=%d api_attempt=%d elapsed_ms=%d failure_kind=%s",
-                            self._config.model,
+                            request_model,
                             request_label,
                             semantic_attempt,
                             api_attempt,
@@ -318,9 +488,11 @@ class GeminiFormatter:
         semantic_attempt: int = 1,
         api_attempt: int = 1,
         started_at: Optional[float] = None,
+        model: Optional[str] = None,
     ) -> str:
+        request_model = model or self._config.model
         url = (
-            f"{self._config.api_base_url.rstrip('/')}/models/{self._config.model}"
+            f"{self._config.api_base_url.rstrip('/')}/models/{request_model}"
             f":generateContent?key={api_key}"
         )
         gen_cfg: dict[str, Any] = {
@@ -349,19 +521,34 @@ class GeminiFormatter:
             with self._urlopen(req, timeout=self._config.timeout_seconds) as resp:
                 raw = resp.read().decode("utf-8")
         except HTTPError as exc:
+            error_body = ""
+            try:
+                error_body = exc.read(64 * 1024).decode("utf-8", errors="replace")
+            except Exception:
+                pass
+            diagnostics = _provider_error_diagnostics(
+                error_body,
+                exc.code,
+                getattr(exc, "headers", None),
+            )
+            cause = _format_provider_cause(diagnostics)
             if exc.code in (429, 500, 502, 503, 504):
-                raise GeminiRateLimitError(f"Gemini API temporary HTTP {exc.code}") from exc
+                raise GeminiRateLimitError(
+                    f"Gemini API temporary HTTP {exc.code}: {cause}",
+                    diagnostics=diagnostics,
+                ) from exc
             if exc.code in (401, 403):
-                raise GeminiKeyRejectedError(f"Gemini API key rejected with HTTP {exc.code}") from exc
+                raise GeminiKeyRejectedError(
+                    f"Gemini API key rejected with HTTP {exc.code}: {cause}"
+                ) from exc
             if exc.code == 400:
-                err_body = ""
-                try:
-                    err_body = exc.read().decode("utf-8", errors="ignore").lower()
-                except Exception:
-                    pass
-                if "api key" in err_body or "api_key" in err_body:
-                    raise GeminiKeyRejectedError("Gemini API key invalid (HTTP 400)") from exc
-            raise GeminiError(f"Gemini API failed with HTTP {exc.code}") from exc
+                if "api key" in error_body.lower() or "api_key" in error_body.lower():
+                    raise GeminiKeyRejectedError(
+                        f"Gemini API key invalid (HTTP 400): {cause}"
+                    ) from exc
+            raise GeminiError(
+                f"Gemini API failed with HTTP {exc.code}: {cause}"
+            ) from exc
         except URLError as exc:
             raise GeminiRateLimitError(f"Gemini network error: {exc.reason}") from exc
         except TimeoutError as exc:
@@ -395,7 +582,7 @@ class GeminiFormatter:
             )
             logger.info(
                 "Gemini response diagnostics: model=%s request=%s semantic_attempt=%d api_attempt=%d elapsed_ms=%d finish_reason=%s candidates=%d input_tokens=%s output_tokens=%s thinking_tokens=%s total_tokens=%s response_chars=%d",
-                self._config.model,
+                request_model,
                 request_label,
                 semantic_attempt,
                 api_attempt,

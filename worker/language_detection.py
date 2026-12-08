@@ -1,4 +1,4 @@
-"""Lightweight script-based language selection for Stage 5 Gemini prompts.
+"""Lightweight script-based language selection for Stage 5 text-cleaning prompts.
 
 This module only inspects already-extracted text. It does not select or alter
 the PDF/Tesseract extraction path.

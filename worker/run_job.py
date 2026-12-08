@@ -8,7 +8,7 @@ import os
 import sys
 
 from app import create_app
-from worker.gemini_client import GeminiFormatter
+from worker.formatter_factory import create_formatter
 from worker.pdf_pipeline import PdfJobProcessor, PyMuPdfExtractor
 
 
@@ -39,7 +39,12 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError("Missing required environment variable: NEON_DB (or DATABASE_URL)")
             app.storage_service.config  # Fail fast if S3_* environment variables are missing
 
-        formatter = GeminiFormatter()
+        formatter = create_formatter()
+        logging.getLogger(__name__).info(
+            "Text formatter selected: provider=%s model=%s",
+            formatter.provider,
+            formatter.model,
+        )
         extractor = PyMuPdfExtractor(
             ocr_lang=os.getenv("PDF_OCR_LANG", "amh+eng").strip() or "amh+eng",
             scanned_document_mode=os.getenv("PDF_SCANNED_DOCUMENT_MODE", "text_only").strip().lower(),

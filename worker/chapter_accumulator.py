@@ -8,7 +8,7 @@ import logging
 import re
 from typing import Any, Optional, Sequence
 
-from worker.gemini_client import DEFAULT_LOOKAHEAD, PAGE_HINT_SLACK_PAGES
+from worker.formatter_settings import DEFAULT_LOOKAHEAD, PAGE_HINT_SLACK_PAGES
 from worker.toc_detector import (
     TocEntry,
     contains_ethiopic,
@@ -40,11 +40,11 @@ class ChapterAssemblyError(RuntimeError):
 
 
 class ChunkValidationError(ChapterAssemblyError):
-    """Raised when one Gemini chunk response violates validation rules."""
+    """Raised when one formatter chunk response violates validation rules."""
 
 
 class EmptyCleanedChunkError(ChunkValidationError):
-    """Raised when Gemini returns no readable text for a chapter chunk containing text."""
+    """Raised when the formatter returns no readable text for non-empty source text."""
 
 
 @dataclass(frozen=True)
@@ -60,7 +60,7 @@ class ClosedChapter:
 
 @dataclass(frozen=True)
 class ValidatedSegment:
-    """A type-checked, bounded segment parsed from a Gemini chunk response."""
+    """A type-checked, bounded segment parsed from a formatter response."""
 
     chapter_index: Optional[int]
     title: str
@@ -78,7 +78,7 @@ def _count_non_whitespace(text: str) -> int:
 
 
 def has_meaningful_content(chunk_md: str) -> bool:
-    """Return True if a chunk has readable text or valid image tags worth sending to Gemini."""
+    """Return True if a chunk has readable text or valid image tags worth formatting."""
     if _IMAGE_TAG_RE.search(chunk_md or ""):
         return True
     return _count_non_whitespace(_strip_markers_and_images(chunk_md)) >= 5
@@ -155,7 +155,7 @@ def _restore_dropped_images(
     segments: list[ValidatedSegment],
     text_only_scanned_pdf: bool,
 ) -> list[ValidatedSegment]:
-    """Ensure valid image tags from native/mixed PDFs are never silently deleted by Gemini."""
+    """Ensure valid image tags from native/mixed PDFs are never silently deleted by the formatter."""
     if text_only_scanned_pdf or not segments:
         return segments
     input_tags = _IMAGE_TAG_RE.findall(chunk_md or "")
@@ -166,7 +166,7 @@ def _restore_dropped_images(
     if not missing:
         return segments
 
-    logger.warning("Gemini dropped %d valid image tag(s); re-attaching to chunk output.", len(missing))
+    logger.warning("Formatter dropped %d valid image tag(s); re-attaching to chunk output.", len(missing))
     last = segments[-1]
     repaired = replace(last, markdown=(last.markdown + "\n\n" + "\n\n".join(missing)).strip())
     return segments[:-1] + [repaired]
@@ -197,7 +197,7 @@ def validate_chunk_response(
     if not raw_segments:
         if input_chars < 15 or open_index is None:
             return []
-        raise EmptyCleanedChunkError("Gemini returned an empty 'segments' list for readable chapter text.")
+        raise EmptyCleanedChunkError("Formatter returned an empty 'segments' list for readable chapter text.")
 
     last_toc_index = all_toc_entries[-1].index
     window_set = {entry.index for entry in window_entries}
@@ -277,7 +277,7 @@ def validate_chunk_response(
             )
             return []
         raise EmptyCleanedChunkError(
-            "Gemini returned no readable text for a chapter chunk containing source text."
+            "Formatter returned no readable text for a chapter chunk containing source text."
         )
 
     output_md_all = "\n\n".join(seg.markdown for seg in kept)
@@ -289,7 +289,7 @@ def validate_chunk_response(
         ratio = output_chars / input_chars
         if ratio < cov_min or ratio > cov_max:
             logger.warning(
-                "Gemini chunk text coverage outside advisory range: ratio=%.2f expected=[%.2f, %.2f] input_chars=%d output_chars=%d",
+                "Formatter chunk text coverage outside advisory range: ratio=%.2f expected=[%.2f, %.2f] input_chars=%d output_chars=%d",
                 ratio,
                 cov_min,
                 cov_max,
@@ -606,7 +606,7 @@ class ChapterContinuationAccumulator:
         reason: str = "",
     ) -> list[ClosedChapter]:
         """
-        Retain cleaned raw source text when Gemini fails after retry & bisection so a single
+        Retain cleaned raw source text when the formatter fails after retry & bisection so a single
         stubborn chunk never destroys an entire book job.
         """
         cleaned_raw = _PAGE_MARKER_RE.sub("", chunk_md or "").strip()
@@ -645,9 +645,9 @@ class ChapterContinuationAccumulator:
             window_entries=window,
         )
         note = (
-            f"Raw source text was retained for one section because Gemini structuring failed ({reason}). Review this chapter."
+            f"Raw source text was retained for one section because text structuring failed ({reason}). Review this chapter."
             if reason
-            else "Raw source text was retained for one section because Gemini structuring failed. Review this chapter."
+            else "Raw source text was retained for one section because text structuring failed. Review this chapter."
         )
         if self._open_index is not None and note not in self._open_review_notes:
             self._open_review_notes.append(note)

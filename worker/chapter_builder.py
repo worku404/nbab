@@ -207,7 +207,7 @@ class ChapterBuilder:
     def bisect_chunk(cls, chunk_md: str) -> Optional[tuple[str, str]]:
         """
         Split a chunk into two balanced halves while propagating the active `<!-- page N -->`
-        marker onto the second half. Used when Gemini truncates (MAX_TOKENS) or fails validation.
+        marker onto the second half. Used when a formatter truncates output or fails validation.
         """
         text = (chunk_md or "").strip()
         if len(text) < 400:

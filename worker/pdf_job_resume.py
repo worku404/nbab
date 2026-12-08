@@ -20,11 +20,11 @@ from worker.chapter_accumulator import (
     has_meaningful_content,
 )
 from worker.chapter_builder import ChapterBuilder
-from worker.gemini_client import (
-    DEFAULT_LOOKAHEAD,
-    GeminiMalformedResponseError,
-    GeminiTruncatedResponseError,
+from worker.formatter_errors import (
+    FormatterMalformedResponseError,
+    FormatterTruncatedResponseError,
 )
+from worker.formatter_settings import DEFAULT_LOOKAHEAD
 from worker.language_detection import LANGUAGE_MIXED, detect_primary_language
 from worker.pdf_job_artifacts import PersistedPdfArtifacts, build_archive, read_archive
 from worker.toc_detector import (
@@ -61,9 +61,9 @@ def _emit_event(
 
 
 def _validation_kind(exc: Exception) -> str:
-    if isinstance(exc, GeminiTruncatedResponseError):
+    if isinstance(exc, FormatterTruncatedResponseError):
         return "max_tokens"
-    if isinstance(exc, GeminiMalformedResponseError):
+    if isinstance(exc, FormatterMalformedResponseError):
         return "malformed_response"
     return "validation"
 
@@ -83,7 +83,7 @@ def _process_chunk_with_recovery(
 ) -> tuple[list[ClosedChapter], str]:
     """
     Structure one chunk with:
-      1. Skip empty/blank-only chunks without calling Gemini
+      1. Skip empty/blank-only chunks without calling the formatter
       2. Page-aware dynamic TOC window + previous_tail continuity
       3. Immediate adaptive bisection on MAX_TOKENS truncation
       4. Guided semantic retry on malformed/validation errors
@@ -174,7 +174,7 @@ def _process_chunk_with_recovery(
         )
         return newly_closed, ChapterBuilder.extract_trailing_context(chunk_md)
 
-    except GeminiTruncatedResponseError as trunc_exc:
+    except FormatterTruncatedResponseError as trunc_exc:
         bisected = _run_bisected("max_tokens")
         if bisected is not None:
             return bisected
@@ -191,7 +191,7 @@ def _process_chunk_with_recovery(
         )
         return closed, ChapterBuilder.extract_trailing_context(chunk_md)
 
-    except (GeminiMalformedResponseError, ChunkValidationError) as first_exc:
+    except (FormatterMalformedResponseError, ChunkValidationError) as first_exc:
         _emit_event(
             processor,
             job_id,
@@ -244,7 +244,7 @@ def _process_chunk_with_recovery(
             )
             return newly_closed, ChapterBuilder.extract_trailing_context(chunk_md)
 
-        except (GeminiMalformedResponseError, ChunkValidationError) as retry_exc:
+        except (FormatterMalformedResponseError, ChunkValidationError) as retry_exc:
             # Before giving up on the chunk, try splitting it into two smaller pieces
             bisected = _run_bisected(_validation_kind(retry_exc))
             if bisected is not None:
@@ -261,7 +261,7 @@ def _process_chunk_with_recovery(
                 job_id,
                 "chunk_fallback_retained",
                 "structure",
-                "Gemini could not cleanly structure this section; source text was kept for review",
+                "The AI provider could not cleanly structure this section; source text was kept for review",
                 {
                     "chunk_index": chunk_index + 1,
                     "chunk_count": total_chunks,
@@ -316,8 +316,11 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
     if hasattr(processor._formatter, "set_prompt_context"):
         processor._formatter.set_prompt_context(LANGUAGE_MIXED, "mixed")
 
-    def observe_gemini_retry(retry: dict[str, object]) -> None:
+    def observe_provider_retry(retry: dict[str, object]) -> None:
         request_label = str(retry.get("request_label") or "")
+        provider = str(retry.get("provider") or getattr(processor._formatter, "provider", "AI"))
+        provider_name = {"google": "Google", "groq": "Groq"}.get(provider, provider.title())
+        event_type = str(retry.get("event_type") or "ai_api_retry")
         if request_label == "metadata":
             stage = "prepare"
         elif request_label.startswith("toc"):
@@ -327,25 +330,47 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
         _emit_event(
             processor,
             job_id,
-            str(retry.get("event_type") or "gemini_api_retry"),
+            event_type,
             stage,
             (
-                "Gemini request had a temporary issue; retrying"
-                if retry.get("event_type") == "gemini_api_retry"
-                else "Gemini request attempts were exhausted"
+                f"{provider_name} request had a temporary issue; retrying"
+                if event_type in {"gemini_api_retry", "ai_api_retry"}
+                else f"{provider_name} request attempts were exhausted"
             ),
             {
+                "provider": provider,
+                "model": retry.get("model"),
                 "request": request_label,
                 "semantic_attempt": retry.get("semantic_attempt"),
                 "api_attempt": retry.get("api_attempt"),
                 "max_api_attempts": retry.get("max_api_attempts"),
                 "failure_kind": retry.get("failure_kind"),
+                "key_slot": retry.get("key_slot"),
+                "retry_round": retry.get("retry_round"),
+                "total_rounds": retry.get("total_rounds"),
+                "http_status": retry.get("http_status"),
+                "provider_status": retry.get("provider_status"),
+                "provider_code": retry.get("provider_code"),
+                "provider_cause": str(retry.get("provider_cause") or "")[:320],
+                "retry_after": retry.get("retry_after"),
+                "rate_remaining_requests": retry.get("rate_remaining_requests"),
+                "rate_remaining_tokens": retry.get("rate_remaining_tokens"),
             },
         )
 
     if hasattr(processor._formatter, "set_retry_observer"):
-        processor._formatter.set_retry_observer(observe_gemini_retry)
-    _emit_event(processor, job_id, "worker_started", "startup", "Processing worker started")
+        processor._formatter.set_retry_observer(observe_provider_retry)
+    _emit_event(
+        processor,
+        job_id,
+        "worker_started",
+        "startup",
+        "Processing worker started",
+        {
+            "provider": getattr(processor._formatter, "provider", "unknown"),
+            "model": getattr(processor._formatter, "model", "unknown"),
+        },
+    )
 
     artifact_key, checkpoint_key = processor._artifact_keys(job_id)
     try:
@@ -406,7 +431,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     job_id,
                     "language_detected",
                     "structure",
-                    "Using the saved document language for Gemini prompts",
+                    "Using the saved document language for AI prompts",
                     {
                         "language_mode": language_mode,
                         "sample": "saved_progress" if artifacts.language_mode else "full_document",
@@ -479,7 +504,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         job_id,
                         "language_detected",
                         "toc" if sample != "full_document" else "prepare",
-                        "Document language selected for Gemini prompts",
+                        "Document language selected for AI prompts",
                         {"language_mode": language_mode, "sample": sample},
                     )
 
@@ -794,7 +819,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 job_id,
                 "stage_started",
                 "structure",
-                "Gemini is cleaning the text and organizing it against the chapter map",
+                "AI is cleaning the text and organizing it against the chapter map",
                 {
                     "chunk_count": total_chunks,
                     "chapter_count": len(toc_result.entries),

@@ -72,7 +72,21 @@ jobs:
           API10_KEY: ${{ secrets.API10_KEY }}
           API11_KEY: ${{ secrets.API11_KEY }}
           API12_KEY: ${{ secrets.API12_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_API1_KEY: ${{ secrets.GROQ_API1_KEY }}
+          GROQ_API2_KEY: ${{ secrets.GROQ_API2_KEY }}
+          GROQ_API3_KEY: ${{ secrets.GROQ_API3_KEY }}
+          GROQ_API4_KEY: ${{ secrets.GROQ_API4_KEY }}
+          GROQ_API5_KEY: ${{ secrets.GROQ_API5_KEY }}
+          GROQ_API6_KEY: ${{ secrets.GROQ_API6_KEY }}
+          # GROQ_API7_KEY: ${{ secrets.GROQ_API7_KEY }}
+          # GROQ_API8_KEY: ${{ secrets.GROQ_API8_KEY }}
+          # GROQ_API9_KEY: ${{ secrets.GROQ_API9_KEY }}
+          # GROQ_API10_KEY: ${{ secrets.GROQ_API10_KEY }}
+          # GROQ_API11_KEY: ${{ secrets.GROQ_API11_KEY }}
+          # GROQ_API12_KEY: ${{ secrets.GROQ_API12_KEY }}
           GEMINI_MODEL: gemini-3.5-flash-lite
+          GROQ_MODEL: openai/gpt-oss-120b
         run: |
           pidstat -u -r -C 'python|tesseract' 15 &
           monitor_pid=$!

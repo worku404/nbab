@@ -1,4 +1,4 @@
-"""Gemini prompt builders and structured response schemas for PDF Stage 5.
+"""Shared prompt builders and structured response schemas for PDF Stage 5.
 
 Prompt policy is composed from the document's detected language and extraction
 source type. API transport and response parsing stay in gemini_client.

@@ -16,13 +16,13 @@
             queued: 'Waiting for the worker',
             cancelling: 'Cancellation requested',
             retryingJob: 'Queueing retry…',
-            cancelPending: 'Cancellation requested. Waiting for the current OCR or Gemini operation to stop safely.',
+            cancelPending: 'Cancellation requested. Waiting for the current OCR or AI operation to stop safely.',
             cancelComplete: 'Processing has stopped. Saved progress can be retried, or upload the PDF again.',
             retryUnavailable: 'The original PDF is no longer available. Upload it again to start a new job.',
             retrying: 'Retrying this section',
             bisected: 'Splitting dense section into smaller parts',
             tocDeferred: 'No printed TOC found; chapters will be auto-detected from headings',
-            apiRetry: 'Gemini request retry',
+            apiRetry: 'AI provider request retry',
             retryPass: 'Recovery passed validation; continuing',
             attemptFail: 'A response did not pass validation',
             boundaryDeferred: 'Uncertain chapter split kept for review',
@@ -44,7 +44,7 @@
             pageProgress: '{done} of {total} pages',
             chunkProgress: 'Section {done} of {total}',
             apiProgress: 'request {attempt} of up to {max}',
-            apiFailed: 'Gemini could not complete this request after its retries',
+            apiFailed: 'The AI provider could not complete this request after its retries',
             languageDetected: 'Document language detected',
             failure_coverage: 'Text coverage check',
             failure_boundary: 'Chapter heading check',
@@ -70,7 +70,7 @@
             retrying: 'ይህ ክፍል እንደገና በመሞከር ላይ',
             bisected: 'ሰፊው ክፍል ለትክክለኛነት ወደ ሁለት ተከፍሏል',
             tocDeferred: 'የይዘት ማውጫ አልተገኘም፤ ምዕራፎች ከርዕሶች በራስ-ሰር ይለያሉ',
-            apiRetry: 'የGemini ጥያቄ እንደገና በመላክ ላይ',
+            apiRetry: 'AI ጥያቄ እንደገና በመላክ ላይ',
             retryPass: 'የማስተካከያ ሙከራው ተሳክቷል፤ ሂደቱ ይቀጥላል',
             attemptFail: 'ውጤቱ የማረጋገጫ ሂደቱን አላለፈም',
             boundaryDeferred: 'ያልተረጋገጠ የምዕራፍ ድንበር ለግምገማ ተይዟል',
@@ -92,7 +92,7 @@
             pageProgress: '{done} / {total} ገጾች',
             chunkProgress: 'ክፍል {done} / {total}',
             apiProgress: 'ጥያቄ {attempt} / {max}',
-            apiFailed: 'Gemini ጥያቄውን ከተደጋጋሚ ሙከራ በኋላ ማጠናቀቅ አልቻለም',
+            apiFailed: 'AI ጥያቄውን ከተደጋጋሚ ሙከራ በኋላ ማጠናቀቅ አልቻለም',
             languageDetected: 'የሰነዱ ቋንቋ ተለይቷል',
             failure_coverage: 'የጽሑፍ ሙሉነት ማረጋገጫ',
             failure_boundary: 'የምዕራፍ ርዕስ ማረጋገጫ',
@@ -216,7 +216,7 @@
                 toc: ['The opening pages are being checked for chapter structure.', 'የመጀመሪያዎቹ ገጾች የምዕራፍ መዋቅር እንዲገኝ እየተመረመሩ ነው።'],
                 extract: ['Text and scanned pages are being extracted in order.', 'ጽሑፍና የተቃኙ ገጾች በቅደም ተከተል እየወጡ ነው።'],
                 prepare: ['The text is being cleaned and divided into sections.', 'ጽሑፉ እየጸዳና ወደ ክፍሎች እየተከፈለ ነው።'],
-                structure: ['Gemini cleans each section; the system checks and saves the result.', 'Gemini እያንዳንዱን ክፍል ያጸዳል፤ ስርዓቱ ውጤቱን ያረጋግጥና ያስቀምጣል።'],
+                structure: ['The AI cleans each section; the system checks and saves the result.', 'AI እያንዳንዱን ክፍል ያጸዳል፤ ስርዓቱ ውጤቱን ያረጋግጥና ያስቀምጣል።'],
                 finalize: ['The completed chapters are being checked and prepared for review.', 'የተዘጋጁ ምዕራፎች ለግምገማ እየተፈተሹ ነው።']
             };
             nodes['job-current-stage'].textContent = stageNames[stage] ? stageNames[stage][language() === 'am' ? 1 : 0] : stage;
@@ -277,8 +277,8 @@
             if (type === 'boundary_deferred') return tr('boundaryDeferred');
             if (type === 'chunk_fallback_retained' || type === 'toc_chapters_need_review') return event.message || tr('stageDone');
             if (type === 'chunk_completed') return details.new_chapters > 0 ? tr('chapterReady') : tr('chunkDone');
-            if (type === 'gemini_api_retry') return tr('apiRetry');
-            if (type === 'gemini_api_failed') return tr('apiFailed');
+            if (type === 'gemini_api_retry' || type === 'ai_api_retry') return tr('apiRetry');
+            if (type === 'gemini_api_failed' || type === 'ai_api_failed') return tr('apiFailed');
             if (type === 'language_detected') return tr('languageDetected');
             if (type === 'job_requeued') return language() === 'am' ? 'ስራው እንደገና ተጀምሯል' : 'Retry queued';
             if (type === 'job_cancel_requested') return 'Cancellation requested';
@@ -291,8 +291,8 @@
         }
         function eventKind(event) {
             if (event.event_type === 'language_detected') return event.details?.language_mode === 'mixed' ? 'info' : 'success';
-            if (['chunk_retry_started', 'chunk_bisected', 'gemini_api_retry', 'job_requeued'].includes(event.event_type)) return 'retry';
-            if (['job_failed', 'gemini_api_failed', 'chunk_attempt_failed'].includes(event.event_type)) return 'error';
+            if (['chunk_retry_started', 'chunk_bisected', 'gemini_api_retry', 'ai_api_retry', 'job_requeued'].includes(event.event_type)) return 'retry';
+            if (['job_failed', 'gemini_api_failed', 'ai_api_failed', 'chunk_attempt_failed'].includes(event.event_type)) return 'error';
             if (['chunk_fallback_retained', 'toc_chapters_need_review', 'toc_fallback_deferred'].includes(event.event_type)) return 'review';
             if (['chunk_retry_passed', 'chunk_completed', 'stage_completed', 'job_completed', 'job_cancelled'].includes(event.event_type)) return 'success';
             return 'info';
@@ -306,13 +306,13 @@
         function languageDetectionCopy(details = {}) {
             const mode = details.language_mode;
             if (language() === 'am') {
-                if (mode === 'amharic') return 'ይህ PDF በዋናነት በአማርኛ እንደተጻፈ ተለይቷል። Gemini የአማርኛ መመሪያዎችን ይጠቀማል።';
-                if (mode === 'english') return 'ይህ PDF በዋናነት በእንግሊዝኛ እንደተጻፈ ተለይቷል። Gemini የእንግሊዝኛ መመሪያዎችን ይጠቀማል።';
-                return 'የቋንቋ ናሙናው የተቀላቀለ ነው፤ Gemini የተቀላቀለ ቋንቋ መመሪያ ይጠቀማል።';
+                if (mode === 'amharic') return 'ይህ PDF በዋናነት በአማርኛ እንደተጻፈ ተለይቷል። ስርዓቱ የአማርኛ መመሪያዎችን ይጠቀማል።';
+                if (mode === 'english') return 'ይህ PDF በዋናነት በእንግሊዝኛ እንደተጻፈ ተለይቷል። ስርዓቱ የእንግሊዝኛ መመሪያዎችን ይጠቀማል።';
+                return 'የቋንቋ ናሙናው የተቀላቀለ ነው፤ ስርዓቱ የተቀላቀለ ቋንቋ መመሪያ ይጠቀማል።';
             }
-            if (mode === 'amharic') return 'Detected primarily Amharic text. Gemini will use Amharic-aware cleanup prompts.';
-            if (mode === 'english') return 'Detected primarily English text. Gemini will use English-aware cleanup prompts.';
-            return 'Detected mixed language content. Gemini will preserve both Amharic and English prose.';
+            if (mode === 'amharic') return 'Detected primarily Amharic text. The system will use Amharic-aware cleanup prompts.';
+            if (mode === 'english') return 'Detected primarily English text. The system will use English-aware cleanup prompts.';
+            return 'Detected mixed language content. The system will preserve both Amharic and English prose.';
         }
         function eventMeta(event, includeElapsed = true) {
             const d = event.details || {};
@@ -321,6 +321,9 @@
             if (d.attempt) parts.push(tr('retryOf', { attempt: d.attempt, max: d.max_attempts || d.attempt }));
             if (d.failure_kind) parts.push(tr('failure_' + d.failure_kind));
             if (d.api_attempt) parts.push(tr('apiProgress', { attempt: d.api_attempt, max: d.max_api_attempts || d.api_attempt }));
+            if (d.provider) parts.push(`${d.provider}${d.model ? ` · ${d.model}` : ''}`);
+            if (d.http_status) parts.push(`HTTP ${d.http_status}`);
+            if (d.provider_cause) parts.push(d.provider_cause);
             if (event.event_type === 'chunk_completed' && d.ready_chapters != null) parts.push(`${d.ready_chapters} ${tr('chapters')}`);
             if (event.event_type === 'chunk_started') parts.shift();
             if (includeElapsed && event._elapsed_seconds != null) parts.push(formatElapsed(event._elapsed_seconds));
@@ -588,7 +591,7 @@
             if (type === 'chunking_complete') {
                 const state = rowFor(stageKey('prepare'));
                 if (state) {
-                    setWorkDetails(state.item, [(d.chunk_count || chunkTotal) + ' text sections prepared for Gemini.']);
+                    setWorkDetails(state.item, [(d.chunk_count || chunkTotal) + ' text sections prepared for AI cleanup.']);
                     setWorkProgress(state.item, d.chunk_count || chunkTotal, d.chunk_count || chunkTotal);
                 }
                 return;
@@ -598,7 +601,7 @@
                 const index = Number(d.chunk_index || 0);
                 const total = Number(d.chunk_count || chunkTotal);
                 const range = pageRange(d);
-                const item = makeWorkItem(event, `Gemini is processing section ${index} of ${total}`, [range, readyChapterCopy(readyChapters)].filter(Boolean));
+                const item = makeWorkItem(event, `AI is processing section ${index} of ${total}`, [range, readyChapterCopy(readyChapters)].filter(Boolean));
                 setWorkProgress(item, index, total);
                 activateWorkItem(item);
                 const timerState = { row: item, startedAt: eventTimeMs(event), endedAt: null };
@@ -611,12 +614,12 @@
                 return;
             }
 
-            if (['chunk_retry_started', 'chunk_attempt_failed', 'chunk_retry_passed', 'chunk_bisected', 'gemini_api_retry', 'gemini_api_failed'].includes(type)) {
+            if (['chunk_retry_started', 'chunk_attempt_failed', 'chunk_retry_passed', 'chunk_bisected', 'gemini_api_retry', 'gemini_api_failed', 'ai_api_retry', 'ai_api_failed'].includes(type)) {
                 const index = Number(d.chunk_index || currentChunk || 0);
                 const item = activeChunkRows.get(index) || activeWorkItem;
                 if (item) {
                     item.dataset.kind = eventKind(event);
-                    setWorkDetails(item, [item._pageRange, eventTitle(event)].filter(Boolean));
+                    setWorkDetails(item, [item._pageRange, eventTitle(event), eventMeta(event, false)].filter(Boolean));
                 }
                 return;
             }

@@ -157,7 +157,7 @@ _NOISE_WRAP_RE = re.compile(r"^[\s*_`~•·\-–—=|:፡።]+$")
 
 
 class TocExtractorFormatter(Protocol):
-    """Subset of GeminiFormatter used for TOC and heading-based chapter detection."""
+    """Formatter methods used for TOC and heading-based chapter detection."""
 
     def extract_toc_from_pages(
         self,
@@ -530,7 +530,7 @@ def apply_skip_filter(entries: Sequence[TocEntry]) -> tuple[tuple[TocEntry, ...]
 
 
 def _sanitize_toc_entries(raw_items: Sequence[dict[str, Any]]) -> list[TocEntry]:
-    """Validate, deduplicate, and enforce monotonic page sanity on Gemini TOC output."""
+    """Validate, deduplicate, and enforce monotonic page sanity on formatter TOC output."""
     cleaned: list[TocEntry] = []
     seen_norm: set[str] = set()
     prev_page: Optional[int] = None
@@ -789,7 +789,7 @@ def _detect_from_gemini(
     formatter: TocExtractorFormatter,
     preview_pdf_pages: tuple[int, ...] = (),
 ) -> Optional[TocDetectionResult]:
-    """Ask Gemini to extract printed TOC rows with one semantic retry on malformed output."""
+    """Ask the formatter to extract printed TOC rows with one retry on malformed output."""
     raw_items: list[dict[str, Any]] = []
     last_err: Optional[str] = None
 
@@ -802,14 +802,14 @@ def _detect_from_gemini(
             break
         except Exception as exc:
             last_err = str(exc)
-            logger.warning("TOC Gemini attempt %d failed (%s): %s", attempt, type(exc).__name__, exc)
+            logger.warning("TOC formatter attempt %d failed (%s): %s", attempt, type(exc).__name__, exc)
             if attempt == 2:
                 return None
 
     sanitized = _sanitize_toc_entries(raw_items if isinstance(raw_items, list) else [])
     active, all_marked = apply_skip_filter(sanitized)
     logger.info(
-        "TOC Gemini response sanitized: raw=%d sanitized=%d active=%d",
+        "TOC formatter response sanitized: raw=%d sanitized=%d active=%d",
         len(raw_items) if isinstance(raw_items, list) else 0,
         len(sanitized),
         len(active),
@@ -898,7 +898,7 @@ def detect_toc(
         return TocDetectionResult(entries=(), all_entries=(), source="none", page_offset=None)
 
     logger.info(
-        "TOC Gemini input: preview_pdf_pages=%s markdown_chars=%d",
+        "TOC formatter input: preview_pdf_pages=%s markdown_chars=%d",
         source_pages,
         len(toc_pages_md),
     )
@@ -1021,14 +1021,14 @@ def infer_toc_from_headings(
 
     selected: list[TocEntry] = []
 
-    # When we have enough candidates, ask Gemini to pick true top-level chapters (fast, compact call)
+    # When there are enough candidates, ask the configured formatter to pick top-level chapters.
     if formatter is not None and len(candidates) >= TOC_MIN_ENTRIES and hasattr(formatter, "select_chapters_from_headings"):
         try:
             ai_items = formatter.select_chapters_from_headings(candidates, total_pages=total_pages)
             sanitized = _sanitize_toc_entries(ai_items)
             active, all_marked = apply_skip_filter(sanitized)
             if len(active) >= TOC_MIN_ENTRIES:
-                logger.info("Heading-based TOC inferred via Gemini: chapters=%d", len(active))
+                logger.info("Heading-based TOC inferred by formatter: chapters=%d", len(active))
                 return TocDetectionResult(
                     entries=active,
                     all_entries=all_marked,
@@ -1036,7 +1036,7 @@ def infer_toc_from_headings(
                     page_offset=0,
                 )
         except Exception as exc:
-            logger.warning("Gemini heading selection failed (%s); falling back to deterministic headings.", exc)
+            logger.warning("Formatter heading selection failed (%s); using deterministic headings.", exc)
 
     # Deterministic heading list fallback
     if len(candidates) >= TOC_MIN_ENTRIES:
