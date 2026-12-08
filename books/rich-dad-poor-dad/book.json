@@ -1,0 +1,91 @@
+{
+  "slug": "rich-dad-poor-dad",
+  "title_en": "Rich Dad Poor Dad",
+  "title_am": "ሀብታም አባት፣ ድሃ አባት",
+  "author_en": "Robert T. Kiyosaki",
+  "author_am": "ሮበርት ቲ. ኪዮሳኪ",
+  "description_en": "Robert Kiyosaki’s classic personal finance book contrasting the mindsets of a rich dad and a poor dad on money, assets, liabilities, and financial independence.",
+  "description_am": "ስለ ገንዘብ፣ ስለ ሀብትና ዕዳ ልዩነት፣ እንዲሁም የገንዘብ ነፃነትን ስለማግኘት የሁለት አባቶችን ተቃራኒ አመለካከት የሚያነጻጽረው የሮበርት ኪዮሳኪ ታዋቂ መጽሐፍ።",
+  "cover_static": "/static/covers/rich-dad-poor-dad.webp",
+  "cover_file": "cover-page.png",
+  "format": "markdown",
+  "has_audio": false,
+  "languages": [
+    "am"
+  ],
+  "chapter_label_en": "Chapter",
+  "chapter_label_am": "ምዕራፍ",
+  "stats": {
+    "am": {
+      "chapter_count": 9,
+      "total_chapters": 9,
+      "word_count": 7015,
+      "total_seconds": 2101
+    }
+  },
+  "chapters_am": [
+    {
+      "id": 1,
+      "file": "am/01-ምዕራፍ-አንድ.md",
+      "title": "ምዕራፍ አንድ፡ ሀብታም አባት፣ ድሃ አባት",
+      "word_count": 1715,
+      "seconds": 514
+    },
+    {
+      "id": 2,
+      "file": "am/02-ምዕራፍ ሁለት .md",
+      "title": "ምዕራፍ ሁለት - ትምህርት አንድ፡ ሀብታሞች ለገንዘብ አይሰሩም",
+      "word_count": 945,
+      "seconds": 283
+    },
+    {
+      "id": 3,
+      "file": "am/03-ምዕራፍ ሦስት.md",
+      "title": "ምዕራፍ ሦስት - ትምህርት ሁለት፡ የገንዘብ እውቀት ለምን እናስተምራለን?",
+      "word_count": 719,
+      "seconds": 215
+    },
+    {
+      "id": 4,
+      "file": "am/04-ምዕራፍ አራት.md",
+      "title": "ምዕራፍ አራት - ትምህርት ሦስት፡ የራስህን ሥራ (ቢዝነስ) ተንከባከብ",
+      "word_count": 629,
+      "seconds": 188
+    },
+    {
+      "id": 5,
+      "file": "am/05- ምዕራፍ ስድስት.md",
+      "title": "ምዕራፍ ስድስት - ትምህርት አምስት፡ ሀብታሞች ገንዘብን ይፈጥራሉ",
+      "word_count": 637,
+      "seconds": 191
+    },
+    {
+      "id": 6,
+      "file": "am/06-ምዕራፍ ሰባት.md",
+      "title": "ምዕራፍ ሰባት - ትምህርት ስድስት፡ ለመማር ስራ - ለገንዘብ አትስራ",
+      "word_count": 598,
+      "seconds": 179
+    },
+    {
+      "id": 7,
+      "file": "am/07-ምዕራፍ ስምንት.md",
+      "title": "ምዕራፍ ስምንት - መሰናክሎችን ማሸነፍ (Overcoming Obstacles)",
+      "word_count": 572,
+      "seconds": 171
+    },
+    {
+      "id": 8,
+      "file": "am/08-ምዕራፍ ዘጠኝ.md",
+      "title": "ምዕራፍ ዘጠኝ - መጀመር (Getting Started)",
+      "word_count": 550,
+      "seconds": 165
+    },
+    {
+      "id": 9,
+      "file": "am/09-ምዕራፍ አስር.md",
+      "title": "ምዕራፍ አስር - አሁንም ተጨማሪ ይፈልጋሉ? እነሆ የሚደረጉ ነገሮች",
+      "word_count": 650,
+      "seconds": 195
+    }
+  ]
+}

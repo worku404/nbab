@@ -176,3 +176,25 @@ def test_markdown_book_reader_and_explicit_language_notice(client):
     data = json.loads(api_en.data)
     assert data['exact_language'] is False
     assert data['language'] == 'am'
+
+
+def test_rich_dad_poor_dad_wired_end_to_end(client):
+    catalog_html = client.get('/books').data.decode('utf-8')
+    assert 'ሀብታም አባት፣ ድሃ አባት' in catalog_html
+    assert '/static/covers/rich-dad-poor-dad.webp' in catalog_html
+
+    detail = client.get('/books/rich-dad-poor-dad')
+    assert detail.status_code == 200
+    detail_html = detail.data.decode('utf-8')
+    assert 'ሮበርት ቲ. ኪዮሳኪ' in detail_html
+
+    cover = client.get('/static/covers/rich-dad-poor-dad.webp')
+    assert cover.status_code == 200
+
+    reader = client.get('/books/rich-dad-poor-dad/read?chapter=1')
+    assert reader.status_code == 200
+    assert 'ምዕራፍ አንድ፡ ሀብታም አባት፣ ድሃ አባት' in reader.data.decode('utf-8')
+
+    api_last = client.get('/api/books/rich-dad-poor-dad/chapters/9?lang=am')
+    assert api_last.status_code == 200
+    assert json.loads(api_last.data)['id'] == 9
