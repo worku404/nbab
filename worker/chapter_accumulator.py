@@ -56,6 +56,7 @@ class ClosedChapter:
     end_page: int
     markdown: str
     review_note: str = ""
+    chapter_index: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -181,6 +182,7 @@ def validate_chunk_response(
     seen_indices: set[int],
     is_scanned: bool = False,
     text_only_scanned_pdf: bool = False,
+    translate_to_amharic: bool = False,
 ) -> list[ValidatedSegment]:
     """
     Validate response structure, enforce ascending TOC indices within the allowed window,
@@ -282,7 +284,7 @@ def validate_chunk_response(
 
     output_md_all = "\n\n".join(seg.markdown for seg in kept)
     output_chars = _count_non_whitespace(_strip_markers_and_images(output_md_all)) + dropped_null_chars
-    if input_chars >= 20:
+    if input_chars >= 20 and not translate_to_amharic:
         lenient = is_scanned or contains_ethiopic(chunk_md)
         cov_min = COVERAGE_MIN_LENIENT if lenient else COVERAGE_MIN_DIGITAL
         cov_max = COVERAGE_MAX_LENIENT if lenient else COVERAGE_MAX_DIGITAL
@@ -487,6 +489,7 @@ class ChapterContinuationAccumulator:
         is_final_chunk: bool = False,
         window_entries: Optional[Sequence[TocEntry]] = None,
         text_only_scanned_pdf: bool = False,
+        translate_to_amharic: bool = False,
     ) -> list[ClosedChapter]:
         """Validate one chunk response, update chapter state, and return newly closed chapters."""
         page_markers = [(m.start(), int(m.group(1))) for m in _PAGE_MARKER_RE.finditer(chunk_md)]
@@ -507,6 +510,7 @@ class ChapterContinuationAccumulator:
             seen_indices=self._seen_indices,
             is_scanned=is_scanned,
             text_only_scanned_pdf=text_only_scanned_pdf,
+            translate_to_amharic=translate_to_amharic,
         )
 
         seg_positions: list[Optional[int]] = []
@@ -562,6 +566,7 @@ class ChapterContinuationAccumulator:
                         end_page=max(self._open_start_page, self._open_end_page),
                         markdown=self._open_markdown.strip(),
                         review_note=" ".join(self._open_review_notes),
+                        chapter_index=prev_entry.index,
                     )
                 )
                 self._closed_count += 1
@@ -667,6 +672,7 @@ class ChapterContinuationAccumulator:
             end_page=max(self._open_start_page, self._open_end_page),
             markdown=self._open_markdown.strip(),
             review_note=" ".join(self._open_review_notes),
+            chapter_index=entry.index,
         )
         self._open_index = None
         self._open_markdown = ""

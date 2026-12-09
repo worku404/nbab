@@ -137,6 +137,11 @@
                         data-am="ጫን እና አዘጋጅ" data-en="Upload & Process PDF">
                     {{ 'Upload & Process PDF' if ui_lang == 'en' else 'ጫን እና አዘጋጅ' }}
                 </button>
+                <button type="submit" class="btn-outline upload-submit-btn" id="upload-translate-btn" disabled
+                        data-translate="true"
+                        data-am="እንግሊዝኛውን ወደ አማርኛ ተርጉም" data-en="Translate English → Amharic">
+                    {{ 'Translate English → Amharic' if ui_lang == 'en' else 'እንግሊዝኛውን ወደ አማርኛ ተርጉም' }}
+                </button>
                 <button type="button" class="btn-outline hidden" id="upload-clear-btn"
                         data-am="አጽዳ" data-en="Clear">Clear</button>
             </div>

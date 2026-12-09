@@ -25,8 +25,9 @@ from worker.formatter_errors import (
     FormatterTruncatedResponseError,
 )
 from worker.formatter_settings import DEFAULT_LOOKAHEAD
-from worker.language_detection import LANGUAGE_MIXED, detect_primary_language
+from worker.language_detection import LANGUAGE_ENGLISH, LANGUAGE_MIXED, detect_primary_language
 from worker.pdf_job_artifacts import PersistedPdfArtifacts, build_archive, read_archive
+from worker.pdf_pipeline import ENGLISH_ONLY_TRANSLATION_ERROR
 from worker.toc_detector import (
     TOC_SCAN_MAX_PAGES,
     PdfExtractionError,
@@ -80,6 +81,7 @@ def _process_chunk_with_recovery(
     is_final_chunk: bool,
     previous_tail: str,
     depth: int = 0,
+    translate_to_amharic: bool = False,
 ) -> tuple[list[ClosedChapter], str]:
     """
     Structure one chunk with:
@@ -137,6 +139,7 @@ def _process_chunk_with_recovery(
             is_final_chunk=False,
             previous_tail=previous_tail,
             depth=depth + 1,
+            translate_to_amharic=translate_to_amharic,
         )
         closed_right, tail_after_right = _process_chunk_with_recovery(
             processor=processor,
@@ -150,6 +153,7 @@ def _process_chunk_with_recovery(
             is_final_chunk=is_final_chunk,
             previous_tail=tail_after_left,
             depth=depth + 1,
+            translate_to_amharic=translate_to_amharic,
         )
         return closed_left + closed_right, tail_after_right
 
@@ -171,6 +175,7 @@ def _process_chunk_with_recovery(
             is_final_chunk=is_final_chunk,
             window_entries=window_entries,
             text_only_scanned_pdf=text_only_scanned_pdf,
+            translate_to_amharic=translate_to_amharic,
         )
         return newly_closed, ChapterBuilder.extract_trailing_context(chunk_md)
 
@@ -233,6 +238,7 @@ def _process_chunk_with_recovery(
                 is_final_chunk=is_final_chunk,
                 window_entries=window_entries,
                 text_only_scanned_pdf=text_only_scanned_pdf,
+                translate_to_amharic=translate_to_amharic,
             )
             _emit_event(
                 processor,
@@ -283,6 +289,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
     job = processor._job_repo.get_job(job_id)
     if not job:
         raise PdfJobError(f"PDF job '{job_id}' not found.", code="JOB_NOT_FOUND")
+    translate_to_amharic = bool(job.get("translate_to_amharic", False))
     if job["status"] == JobStatus.CANCELLING:
         # A remote workflow may start after the user already requested cancel.
         # Confirm that state here so it cannot remain "Cancelling" forever.
@@ -418,14 +425,22 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 extracted = processor._extracted_from_artifacts(artifacts)
                 meta = artifacts.metadata
                 chunks = list(artifacts.chunks)
+                translated_toc_titles = artifacts.translated_toc_titles
                 language_mode = artifacts.language_mode or detect_primary_language(
                     artifacts.cleaned_markdown
                 ).mode
                 if hasattr(processor._formatter, "set_prompt_context"):
-                    processor._formatter.set_prompt_context(
-                        language_mode,
-                        "ocr" if artifacts.is_scanned else "native",
-                    )
+                    if translate_to_amharic:
+                        processor._formatter.set_prompt_context(
+                            language_mode,
+                            "ocr" if artifacts.is_scanned else "native",
+                            translate_to_amharic=True,
+                        )
+                    else:
+                        processor._formatter.set_prompt_context(
+                            language_mode,
+                            "ocr" if artifacts.is_scanned else "native",
+                        )
                 _emit_event(
                     processor,
                     job_id,
@@ -508,13 +523,23 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         {"language_mode": language_mode, "sample": sample},
                     )
 
-                toc_result = processor._extractor.detect_toc(
-                    local_pdf,
-                    work_dir,
-                    processor._formatter,
-                    language_callback=report_detected_language,
-                    preview_progress_callback=report_toc_preview_progress,
-                )
+                if translate_to_amharic:
+                    toc_result = processor._extractor.detect_toc(
+                        local_pdf,
+                        work_dir,
+                        processor._formatter,
+                        language_callback=report_detected_language,
+                        preview_progress_callback=report_toc_preview_progress,
+                        require_english_only=True,
+                    )
+                else:
+                    toc_result = processor._extractor.detect_toc(
+                        local_pdf,
+                        work_dir,
+                        processor._formatter,
+                        language_callback=report_detected_language,
+                        preview_progress_callback=report_toc_preview_progress,
+                    )
                 processor._ensure_not_cancelled(job_id)
 
                 if toc_result.entries:
@@ -621,10 +646,17 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
 
                 language_detection = detect_primary_language(cleaned_raw)
                 language_mode = language_detection.mode
+                if translate_to_amharic and language_mode != LANGUAGE_ENGLISH:
+                    raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)
                 report_detected_language(language_mode, "full_document")
                 source_mode = "ocr" if extracted.is_scanned else "native"
                 if hasattr(processor._formatter, "set_prompt_context"):
-                    processor._formatter.set_prompt_context(language_mode, source_mode)
+                    if translate_to_amharic:
+                        processor._formatter.set_prompt_context(
+                            language_mode, source_mode, translate_to_amharic=True
+                        )
+                    else:
+                        processor._formatter.set_prompt_context(language_mode, source_mode)
                 logger.info(
                     "PDF Stage 5 prompt context selected: language=%s source=%s scanned=%s",
                     language_mode,
@@ -669,7 +701,14 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         toc_pdf_pages=toc_result.toc_pdf_pages,
                     )
 
-                chunks = ChapterBuilder.chunk_markdown(cleaned_raw)
+                if translate_to_amharic:
+                    chunks = ChapterBuilder.chunk_markdown(
+                        cleaned_raw, max_chars=ChapterBuilder.MAX_ETHIOPIC_CHUNK_CHARS
+                    )
+                    effective_chunk_ceiling = ChapterBuilder.MAX_ETHIOPIC_CHUNK_CHARS
+                else:
+                    chunks = ChapterBuilder.chunk_markdown(cleaned_raw)
+                    effective_chunk_ceiling = ChapterBuilder.effective_max_chars(cleaned_raw)
                 if not chunks:
                     raise PdfExtractionError("No readable text could be extracted from this PDF.")
 
@@ -681,7 +720,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     "Extracted text divided into script-aware processing chunks",
                     {
                         "chunk_count": len(chunks),
-                        "max_chunk_chars": ChapterBuilder.effective_max_chars(cleaned_raw),
+                        "max_chunk_chars": effective_chunk_ceiling,
                     },
                 )
                 processor._job_repo.update_job(
@@ -695,6 +734,10 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 _emit_event(processor, job_id, "metadata_started", "prepare", "Preparing the book title and display details")
                 meta = processor._formatter.extract_metadata(cleaned_raw, extracted.pdf_meta)
                 _emit_event(processor, job_id, "metadata_completed", "prepare", "Book details prepared")
+
+                translated_toc_titles: dict[int, str] | None = None
+                if translate_to_amharic and hasattr(processor._formatter, "translate_toc_titles"):
+                    translated_toc_titles = processor._formatter.translate_toc_titles(toc_result.entries)
 
                 artifacts = PersistedPdfArtifacts(
                     source_sha256=source_sha256,
@@ -714,6 +757,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     pdf_toc=extracted.pdf_toc,
                     text_only_scanned_pdf=extracted.text_only_scanned_pdf,
                     language_mode=language_mode,
+                    translated_toc_titles=translated_toc_titles,
                 )
                 total_chunks = len(chunks)
                 accumulator = ChapterContinuationAccumulator(toc_result.entries)
@@ -764,7 +808,11 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         stage_message="Creating draft book before chapter structuring...",
                     )
                 cover_key = f"books/{slug}/cover.webp" if extracted.cover_webp else None
-                languages = [str(lang).strip().lower() for lang in meta["languages"] if str(lang).strip()]
+                languages = (
+                    ["am"]
+                    if translate_to_amharic
+                    else [str(lang).strip().lower() for lang in meta["languages"] if str(lang).strip()]
+                )
                 processor._book_repo.create_book(
                     slug=slug,
                     owner_username=job["owner_username"],
@@ -800,7 +848,11 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         f"books/{slug}/images/{image.filename}", image.data, image.content_type
                     )
 
-            languages = [str(lang).strip().lower() for lang in meta["languages"] if str(lang).strip()]
+            languages = (
+                ["am"]
+                if translate_to_amharic
+                else [str(lang).strip().lower() for lang in meta["languages"] if str(lang).strip()]
+            )
             primary_lang = languages[0] if languages else "am"
             total_chunks = len(chunks)
             if checkpoint_exists:
@@ -858,6 +910,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     text_only_scanned_pdf=extracted.text_only_scanned_pdf,
                     is_final_chunk=is_final_chunk,
                     previous_tail=previous_tail,
+                    translate_to_amharic=translate_to_amharic,
                 )
 
                 logger.info(
@@ -876,6 +929,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     primary_lang=primary_lang,
                     filename_map=extracted.filename_map,
                     start_chapter_id=next_chapter_id,
+                    translated_titles=translated_toc_titles,
                 )
 
                 checkpoint = processor._checkpoint(

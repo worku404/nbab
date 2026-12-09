@@ -19,10 +19,13 @@ from worker.chapter_accumulator import (
 from worker.chapter_builder import ChapterBuilder
 from worker.gemini_client import (
     DEFAULT_GEMINI_MODEL,
+    DEFAULT_TIMEOUT_SECONDS,
     GeminiConfig,
     GeminiConfigError,
     GeminiError,
     GeminiFormatter,
+    GeminiKeyPool,
+    GeminiTruncatedResponseError,
 )
 from worker.pdf_pipeline import (
     ExtractedBook,
@@ -102,6 +105,12 @@ def test_gemini_config_defaults_and_fails_fast():
     with pytest.raises(GeminiConfigError, match="GEMINI_API_KEY"):
         GeminiConfig.from_env({})
 
+    with pytest.raises(GeminiConfigError, match="GEMINI_TIMEOUT_SECONDS"):
+        GeminiConfig.from_env({"GEMINI_API_KEY": "k1", "GEMINI_TIMEOUT_SECONDS": "abc"})
+
+    with pytest.raises(GeminiConfigError, match="GEMINI_MAX_OUTPUT_TOKENS"):
+        GeminiConfig.from_env({"GEMINI_API_KEY": "k1", "GEMINI_MAX_OUTPUT_TOKENS": "0"})
+
     cfg = GeminiConfig.from_env(
         {
             "GEMINI_API_KEY": "k1",
@@ -109,12 +118,16 @@ def test_gemini_config_defaults_and_fails_fast():
             "API3_KEY": "k1",  # duplicate ignored
         }
     )
-    assert cfg.model == DEFAULT_GEMINI_MODEL == "gemini-3.1-flash-lite"
+    assert cfg.model == DEFAULT_GEMINI_MODEL == "gemini-3.5-flash-lite"
+    assert cfg.fallback_model == "gemini-3.1-flash-lite"
     assert cfg.api_keys == ("k1", "k2")
+
+    disabled = GeminiConfig.from_env({"GEMINI_API_KEY": "k1", "GEMINI_FALLBACK_MODEL": "none"})
+    assert disabled.fallback_model is None
 
 
 def test_gemini_formatter_rotates_keys_on_429_and_fails_loudly():
-    calls: list[tuple[str, int]] = []
+    calls: list[tuple[str, int, str, dict]] = []
 
     class FakeResp:
         def __init__(self, text: str):
@@ -132,39 +145,401 @@ def test_gemini_formatter_rotates_keys_on_429_and_fails_loudly():
             return False
 
     def fake_urlopen(req, timeout):
-        calls.append((req.full_url, timeout))
-        if "key=k1" in req.full_url:
+        api_key = req.headers.get("X-goog-api-key", "")
+        payload = json.loads(req.data.decode("utf-8"))
+        calls.append((req.full_url, timeout, api_key, payload))
+        if api_key == "k1":
             raise HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(b""))
         return FakeResp("Cleaned text")
 
     cfg = GeminiConfig(api_keys=("k1", "k2"), model="gemini-3.1-flash-lite")
-    sleeps: list[float] = []
     formatter = GeminiFormatter(
         config=cfg,
         urlopen_fn=fake_urlopen,
-        sleep_fn=sleeps.append,
-        backoff_seconds=(2.0, 4.0),
+        shuffle_fn=lambda items: None,
     )
 
-    result = formatter.generate_text("Clean this")
+    result = formatter.generate_text("Clean this", system_instruction="Be strict.")
     assert result == "Cleaned text"
     assert len(calls) == 2
-    assert all(timeout == 45 for _, timeout in calls)
+    assert all(timeout == DEFAULT_TIMEOUT_SECONDS for _, timeout, _, _ in calls)
     assert "gemini-3.1-flash-lite:generateContent" in calls[0][0]
+    assert "key=" not in calls[0][0]
+    assert calls[0][3]["systemInstruction"] == {"parts": [{"text": "Be strict."}]}
+    assert "thinkingConfig" not in calls[0][3]["generationConfig"]
 
     def always_429(req, timeout):
         raise HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(b""))
 
-    fail_sleeps: list[float] = []
     failing = GeminiFormatter(
         config=cfg,
         urlopen_fn=always_429,
-        sleep_fn=fail_sleeps.append,
-        backoff_seconds=(2.0, 4.0),
+        shuffle_fn=lambda items: None,
     )
-    with pytest.raises(GeminiError, match="rate-limited"):
+    with pytest.raises(GeminiError, match="over quota") as exc_info:
         failing.generate_text("Clean this")
-    assert fail_sleeps == [2.0, 4.0]
+    assert exc_info.value.http_status == 429
+    assert exc_info.value.retry_after_seconds == 60
+
+
+def test_gemini_cooldown_skips_429_keys_honors_retry_delay_and_expires():
+    now = [100.0]
+    seen_keys: list[str] = []
+
+    class FakeResp:
+        def __init__(self, text: str):
+            self._payload = json.dumps(
+                {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+            ).encode("utf-8")
+
+        def read(self):
+            return self._payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    retry_429_body = json.dumps(
+        {
+            "error": {
+                "code": 429,
+                "status": "RESOURCE_EXHAUSTED",
+                "message": "Quota exceeded.",
+                "details": [
+                    {
+                        "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                        "retryDelay": "65s",
+                    }
+                ],
+            }
+        }
+    ).encode("utf-8")
+
+    def urlopen_with_cooldown(req, timeout):
+        api_key = req.headers.get("X-goog-api-key", "")
+        seen_keys.append(api_key)
+        if api_key == "k1" and now[0] < 165.0:
+            raise HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(retry_429_body))
+        return FakeResp("OK")
+
+    cfg = GeminiConfig(api_keys=("k1", "k2"), model="gemini-3.5-flash-lite")
+    formatter = GeminiFormatter(
+        config=cfg,
+        urlopen_fn=urlopen_with_cooldown,
+        clock_fn=lambda: now[0],
+        shuffle_fn=lambda items: None,
+    )
+
+    assert formatter.generate_text("First") == "OK"
+    assert seen_keys == ["k1", "k2"]
+
+    # Second call at t=110s skips cooled k1 completely and hits k2 directly
+    now[0] = 110.0
+    assert formatter.generate_text("Second") == "OK"
+    assert seen_keys == ["k1", "k2", "k2"]
+
+    # Third call at t=170s (past 65s cooldown) sees k1 healthy again
+    now[0] = 170.0
+    assert formatter.generate_text("Third") == "OK"
+    assert seen_keys == ["k1", "k2", "k2", "k1"]
+
+    # All healthy keys (no MAX_KEY_ATTEMPTS cap or 35s startup cutoff) are tried
+    attempt_keys: list[str] = []
+
+    def all_429_urlopen(req, timeout):
+        attempt_keys.append(req.headers.get("X-goog-api-key", ""))
+        now[0] += 15.0  # > 35s total elapsed across attempts
+        raise HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(retry_429_body))
+
+    many_fmt = GeminiFormatter(
+        config=GeminiConfig(api_keys=("k1", "k2", "k3", "k4", "k5", "k6"), model="gemini-3.5-flash-lite"),
+        urlopen_fn=all_429_urlopen,
+        clock_fn=lambda: now[0],
+        shuffle_fn=lambda items: None,
+    )
+    with pytest.raises(GeminiError, match="retry in ~65s") as exc_info:
+        many_fmt.generate_text("Cap check")
+    assert attempt_keys == ["k1", "k2", "k3", "k4", "k5", "k6"]
+    assert exc_info.value.retry_after_seconds == 65
+
+
+def test_gemini_400_payload_401_auth_overload_and_404_isolation():
+    now = [0.0]
+
+    # 1. 400 non-key payload error fails fast without trying k2
+    payload_calls = []
+
+    def bad_payload_urlopen(req, timeout):
+        payload_calls.append(req.headers.get("X-goog-api-key"))
+        body = json.dumps({"error": {"code": 400, "message": "Request payload too large"}}).encode("utf-8")
+        raise HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(body))
+
+    payload_fmt = GeminiFormatter(
+        config=GeminiConfig(api_keys=("k1", "k2"), model="gemini-3.1-flash-lite"),
+        urlopen_fn=bad_payload_urlopen,
+        shuffle_fn=lambda items: None,
+    )
+    with pytest.raises(GeminiError, match="prompt is too long") as exc_info:
+        payload_fmt.generate_text("Huge")
+    assert exc_info.value.http_status == 400
+    assert payload_calls == ["k1"]
+
+    # 2. 429 high-demand message maps cleanly to 503 overloaded
+    overload_body = json.dumps(
+        {"error": {"code": 429, "message": "Model experiencing high demand; temporarily unavailable"}}
+    ).encode("utf-8")
+    overload_fmt = GeminiFormatter(
+        config=GeminiConfig(api_keys=("k1",), model="gemini-3.5-flash-lite"),
+        urlopen_fn=lambda req, timeout: (_ for _ in ()).throw(
+            HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(overload_body))
+        ),
+    )
+    with pytest.raises(GeminiError, match="temporarily overloaded") as ov_exc:
+        overload_fmt.generate_text("Hi")
+    assert ov_exc.value.http_status == 503
+    assert ov_exc.value.retry_after_seconds == 60
+
+    # 2b. HTTP 503 uses shortened TRANSIENT_COOLDOWN_SECONDS (20s)
+    err_503_fmt = GeminiFormatter(
+        config=GeminiConfig(api_keys=("k1",), model="gemini-3.5-flash-lite"),
+        urlopen_fn=lambda req, timeout: (_ for _ in ()).throw(
+            HTTPError(req.full_url, 503, "Service Unavailable", {}, io.BytesIO(overload_body))
+        ),
+    )
+    with pytest.raises(GeminiError, match="temporarily overloaded") as ov_503:
+        err_503_fmt.generate_text("Hi")
+    assert ov_503.value.http_status == 503
+    assert ov_503.value.retry_after_seconds == 20
+
+    # 3. 401/403 disables key globally across all models; 404 disables only (key, model)
+    pool = GeminiKeyPool(("k1", "k2"), ("API1_KEY", "API2_KEY"), clock_fn=lambda: now[0], shuffle_fn=lambda items: None)
+    pool.record_failure(
+        key_index=1,
+        api_key="k1",
+        fingerprint=pool._fingerprints["k1"],
+        model_name="gemini-3.5-flash-lite",
+        status_code=403,
+        message="Invalid key",
+        retry_after=None,
+        elapsed_ms=10,
+    )
+    pool.record_failure(
+        key_index=2,
+        api_key="k2",
+        fingerprint=pool._fingerprints["k2"],
+        model_name="missing-model",
+        status_code=404,
+        message="Not found",
+        retry_after=None,
+        elapsed_ms=10,
+    )
+    h_missing, _ = pool.partition_keys("missing-model")
+    h_good, _ = pool.partition_keys("gemini-3.1-flash-lite")
+    assert h_missing == []
+    assert [k for _, k, _ in h_good] == ["k2"]
+
+
+def test_gemini_structured_chunk_system_instruction_and_max_tokens():
+    captured_payloads: list[dict] = []
+
+    class FakeResp:
+        def __init__(self, body: dict):
+            self._payload = json.dumps(body).encode("utf-8")
+
+        def read(self):
+            return self._payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout):
+        body = json.loads(req.data.decode("utf-8"))
+        captured_payloads.append(body)
+        if len(captured_payloads) == 1:
+            return FakeResp(
+                {
+                    "candidates": [
+                        {
+                            "finishReason": "STOP",
+                            "content": {
+                                "parts": [
+                                    {
+                                        "text": json.dumps(
+                                            {
+                                                "segments": [
+                                                    {
+                                                        "chapter_index": 1,
+                                                        "title": "First",
+                                                        "source_start": "Opening",
+                                                        "markdown": "Cleaned text.",
+                                                    }
+                                                ]
+                                            }
+                                        )
+                                    }
+                                ]
+                            },
+                        }
+                    ]
+                }
+            )
+        return FakeResp(
+            {
+                "candidates": [
+                    {
+                        "finishReason": "MAX_TOKENS",
+                        "content": {"parts": [{"text": '{"segments":[{"chapter_index":1'}]},
+                    }
+                ]
+            }
+        )
+
+    fmt = GeminiFormatter(
+        config=GeminiConfig(api_keys=("k1",), model="gemini-3.1-flash-lite"),
+        urlopen_fn=fake_urlopen,
+    )
+    toc = [TocEntry(1, "Chapter 1", "First", 1)]
+    out = fmt.process_structured_chunk(
+        chunk_md="<!-- page 1 -->\nOpening prose.",
+        open_index=None,
+        window_entries=toc,
+        chunk_index=0,
+        total_chunks=1,
+    )
+    assert out["segments"][0]["chapter_index"] == 1
+    sys_txt = captured_payloads[0]["systemInstruction"]["parts"][0]["text"]
+    user_txt = captured_payloads[0]["contents"][0]["parts"][0]["text"]
+    assert "CHAPTER MAPPING & OUTPUT SCHEMA" in sys_txt
+    assert "Source Chunk:" in user_txt and "CHAPTER MAPPING & OUTPUT SCHEMA" not in user_txt
+
+    with pytest.raises(GeminiTruncatedResponseError, match="MAX_TOKENS"):
+        fmt.process_structured_chunk(
+            chunk_md="<!-- page 1 -->\nOpening prose.",
+            open_index=None,
+            window_entries=toc,
+            chunk_index=0,
+            total_chunks=1,
+        )
+
+
+def test_gemini_fallback_model_only_after_all_primary_keys_exhausted():
+    class FakeResp:
+        def __init__(self, text: str):
+            self._payload = json.dumps(
+                {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+            ).encode("utf-8")
+
+        def read(self):
+            return self._payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    # 1. Partial failure (k1 503, k2 200) stays on primary and never touches fallback
+    calls_1: list[tuple[str, str]] = []
+
+    def partial_primary_urlopen(req, timeout):
+        model = req.full_url.split("/models/")[1].split(":")[0]
+        api_key = req.headers.get("X-goog-api-key", "")
+        calls_1.append((model, api_key))
+        if model == "gemini-3.5-flash-lite" and api_key == "k1":
+            raise HTTPError(req.full_url, 503, "Unavailable", {}, io.BytesIO(b""))
+        return FakeResp("Primary k2 succeeded")
+
+    fmt1 = GeminiFormatter(
+        config=GeminiConfig(
+            api_keys=("k1", "k2"),
+            model="gemini-3.5-flash-lite",
+            fallback_model="gemini-3.1-flash-lite",
+        ),
+        urlopen_fn=partial_primary_urlopen,
+        shuffle_fn=lambda items: None,
+    )
+    assert fmt1.generate_text("Hi") == "Primary k2 succeeded"
+    assert calls_1 == [("gemini-3.5-flash-lite", "k1"), ("gemini-3.5-flash-lite", "k2")]
+
+    # 2. All primary keys fail (429/503) -> visibly switches to fallback model and succeeds
+    calls_2: list[tuple[str, str]] = []
+    events_2: list[dict] = []
+
+    def exhaust_primary_then_fallback(req, timeout):
+        model = req.full_url.split("/models/")[1].split(":")[0]
+        api_key = req.headers.get("X-goog-api-key", "")
+        calls_2.append((model, api_key))
+        if model == "gemini-3.5-flash-lite":
+            raise HTTPError(req.full_url, 429, "Quota", {}, io.BytesIO(b""))
+        return FakeResp("Fallback 3.1 succeeded")
+
+    fmt2 = GeminiFormatter(
+        config=GeminiConfig(
+            api_keys=("k1", "k2"),
+            model="gemini-3.5-flash-lite",
+            fallback_model="gemini-3.1-flash-lite",
+        ),
+        urlopen_fn=exhaust_primary_then_fallback,
+        shuffle_fn=lambda items: None,
+    )
+    fmt2.set_retry_observer(events_2.append)
+    assert fmt2.generate_text("Hi") == "Fallback 3.1 succeeded"
+    assert calls_2 == [
+        ("gemini-3.5-flash-lite", "k1"),
+        ("gemini-3.5-flash-lite", "k2"),
+        ("gemini-3.1-flash-lite", "k1"),
+    ]
+    assert any(
+        ev.get("event_type") == "gemini_model_fallback"
+        and ev.get("fallback_model") == "gemini-3.1-flash-lite"
+        for ev in events_2
+    )
+
+    # 3. Pure 403 auth errors do NOT fall back to secondary model
+    auth_calls: list[str] = []
+
+    def all_403(req, timeout):
+        auth_calls.append(req.full_url.split("/models/")[1].split(":")[0])
+        raise HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b""))
+
+    fmt3 = GeminiFormatter(
+        config=GeminiConfig(
+            api_keys=("k1", "k2"),
+            model="gemini-3.5-flash-lite",
+            fallback_model="gemini-3.1-flash-lite",
+        ),
+        urlopen_fn=all_403,
+        shuffle_fn=lambda items: None,
+    )
+    with pytest.raises(GeminiError, match="rejected"):
+        fmt3.generate_text("Hi")
+    assert auth_calls == ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]
+
+    # 4. 400 payload error fails fast and never falls back
+    bad_calls: list[str] = []
+
+    def bad_400(req, timeout):
+        bad_calls.append(req.full_url.split("/models/")[1].split(":")[0])
+        raise HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(b""))
+
+    fmt4 = GeminiFormatter(
+        config=GeminiConfig(
+            api_keys=("k1", "k2"),
+            model="gemini-3.5-flash-lite",
+            fallback_model="gemini-3.1-flash-lite",
+        ),
+        urlopen_fn=bad_400,
+        shuffle_fn=lambda items: None,
+    )
+    with pytest.raises(GeminiError) as exc_400:
+        fmt4.generate_text("Hi")
+    assert exc_400.value.http_status == 400
+    assert bad_calls == ["gemini-3.5-flash-lite"]
 
 
 def test_gemini_metadata_validation():
@@ -954,8 +1329,10 @@ def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
 
     def fake_gemini_urlopen(req, timeout):
         payload = json.loads(req.data.decode("utf-8"))
+        sys_parts = payload.get("systemInstruction", {}).get("parts", [])
+        sys_text = " ".join(p.get("text", "") for p in sys_parts)
         prompt = payload["contents"][0]["parts"][0]["text"]
-        if "Return ONLY valid JSON" in prompt:
+        if "Return ONLY valid JSON" in f"{sys_text}\n{prompt}":
             text = json.dumps(
                 {
                     "title_en": "Power Notes",

@@ -21,7 +21,7 @@ from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedCha
 from worker.chapter_builder import ChapterBuilder
 from worker.formatter_protocol import TextFormatter
 from worker.pdf_job_artifacts import PersistedPdfArtifacts
-from worker.language_detection import detect_primary_language
+from worker.language_detection import LANGUAGE_ENGLISH, detect_primary_language
 from worker.toc_detector import (
     TOC_BACK_SCAN_PAGES,
     TOC_SCAN_MAX_PAGES,
@@ -36,6 +36,10 @@ logger = logging.getLogger(__name__)
 
 # Bound concurrent page OCR to limit peak memory and Tesseract CPU oversubscription.
 PDF_EXTRACTION_MAX_WORKERS = 3
+ENGLISH_ONLY_TRANSLATION_ERROR = (
+    "The provided PDF is Amharic or unknown book. "
+    "Upload another book and try again (only English books are supported)."
+)
 
 
 @dataclass(frozen=True)
@@ -207,6 +211,7 @@ class PyMuPdfExtractor(PdfExtractor):
         formatter: TextFormatter,
         language_callback: Optional[Callable[[str, str], None]] = None,
         preview_progress_callback: Optional[Callable[[int, int], None]] = None,
+        require_english_only: bool = False,
     ) -> TocDetectionResult:
         if hasattr(formatter, "set_prompt_context"):
             formatter.set_prompt_context("mixed", "mixed")
@@ -229,13 +234,30 @@ class PyMuPdfExtractor(PdfExtractor):
                 for item in (doc.get_toc() or [])
                 if len(item) >= 3
             )
+            quick_preview_text = (
+                "\n".join(
+                    doc[i].get_text("text")
+                    for i in range(min(page_count, TOC_SCAN_MAX_PAGES))
+                ).strip()
+                if require_english_only
+                else ""
+            )
         finally:
             doc.close()
 
         # Fast path: check embedded PDF bookmarks before running any preview OCR
         bookmark_check = detect_toc(raw_markdown="", pdf_toc=pdf_toc, formatter=formatter)
         if bookmark_check.source == "bookmarks" and bookmark_check.entries:
-            return bookmark_check
+            if not require_english_only:
+                return bookmark_check
+            if quick_preview_text:
+                quick_lang = detect_primary_language(quick_preview_text)
+                if (quick_lang.ethiopic_letters + quick_lang.latin_letters) >= 20:
+                    if quick_lang.mode != LANGUAGE_ENGLISH:
+                        raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)
+                    if language_callback is not None:
+                        language_callback(quick_lang.mode, "opening_pages")
+                    return bookmark_check
 
         mod = self._load_extractor_module()
         preview_dir = work_dir / "toc_preview"
@@ -266,10 +288,18 @@ class PyMuPdfExtractor(PdfExtractor):
         front_pages.sort(key=lambda page: page["page"])
         front_md = mod.to_markdown(front_pages, cfg)
         language = detect_primary_language(front_md)
+        if (
+            require_english_only
+            and (language.ethiopic_letters + language.latin_letters) >= 20
+            and language.mode != LANGUAGE_ENGLISH
+        ):
+            raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)
         if hasattr(formatter, "set_prompt_context"):
             formatter.set_prompt_context(language.mode, source_mode)
         if language_callback is not None:
             language_callback(language.mode, "opening_pages")
+        if bookmark_check.source == "bookmarks" and bookmark_check.entries:
+            return bookmark_check
         result = detect_toc(raw_markdown=front_md, pdf_toc=(), formatter=formatter)
         if result.entries:
             return result
@@ -479,6 +509,7 @@ class PdfJobProcessor:
         primary_lang: str,
         filename_map: dict[str, str],
         start_chapter_id: int,
+        translated_titles: Optional[dict[int, str]] = None,
     ) -> int:
         if not closed_chapters:
             return start_chapter_id
@@ -491,24 +522,35 @@ class PdfJobProcessor:
             ).strip()
             if not body_md:
                 continue
-            logger.info(
-                "PDF chapter persisted: chapter_id=%d title_chars=%d pages=%d-%d markdown_chars=%d",
-                cid,
-                len(ch.title),
-                ch.start_page,
-                ch.end_page,
-                len(body_md),
+            display_title = (
+                translated_titles.get(ch.chapter_index, ch.title)
+                if translated_titles is not None and ch.chapter_index is not None
+                else ch.title
             )
-            rows.append(
-                {
-                    "id": cid,
-                    "language": primary_lang,
-                    "title": ch.title[:200],
-                    "body_markdown": body_md,
-                    "review_note": ch.review_note,
-                }
+            split_parts = ChapterBuilder.split_oversized_chapter(
+                title=display_title,
+                body_markdown=body_md,
+                language=primary_lang,
             )
-            cid += 1
+            for part_title, part_body in split_parts:
+                logger.info(
+                    "PDF chapter persisted: chapter_id=%d title_chars=%d pages=%d-%d markdown_chars=%d",
+                    cid,
+                    len(part_title),
+                    ch.start_page,
+                    ch.end_page,
+                    len(part_body),
+                )
+                rows.append(
+                    {
+                        "id": cid,
+                        "language": primary_lang,
+                        "title": part_title,
+                        "body_markdown": part_body,
+                        "review_note": ch.review_note,
+                    }
+                )
+                cid += 1
 
         if rows:
             self._book_repo.upsert_appended_chapters(slug, rows)

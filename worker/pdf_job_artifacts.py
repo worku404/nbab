@@ -29,6 +29,7 @@ class PersistedPdfArtifacts:
     pdf_toc: tuple[tuple[int, str, int], ...]
     text_only_scanned_pdf: bool = False
     language_mode: str | None = None
+    translated_toc_titles: dict[int, str] | None = None
 
 
 def build_archive(artifacts: PersistedPdfArtifacts) -> bytes:
@@ -43,6 +44,11 @@ def build_archive(artifacts: PersistedPdfArtifacts) -> bytes:
         "is_scanned": artifacts.is_scanned,
         "text_only_scanned_pdf": artifacts.text_only_scanned_pdf,
         "language_mode": artifacts.language_mode,
+        "translated_toc_titles": (
+            {str(k): v for k, v in artifacts.translated_toc_titles.items()}
+            if artifacts.translated_toc_titles is not None
+            else None
+        ),
         "pdf_meta": artifacts.pdf_meta,
         "cover_present": artifacts.cover_webp is not None,
         "images": [
@@ -84,6 +90,7 @@ def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifa
         is_scanned = manifest.get("is_scanned")
         text_only_scanned_pdf = manifest.get("text_only_scanned_pdf", False)
         language_mode = manifest.get("language_mode")
+        raw_translated_titles = manifest.get("translated_toc_titles")
 
         if not isinstance(chunks, list) or not chunks or any(not isinstance(item, str) for item in chunks):
             raise ValueError("Stored PDF artifact has invalid chunks.")
@@ -104,6 +111,16 @@ def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifa
             or language_mode not in {"amharic", "english", "mixed"}
         ):
             raise ValueError("Stored PDF artifact has an invalid prompt language mode.")
+
+        translated_toc_titles: dict[int, str] | None = None
+        if raw_translated_titles is not None:
+            if not isinstance(raw_translated_titles, dict):
+                raise ValueError("Stored PDF artifact has invalid translated TOC titles.")
+            translated_toc_titles = {}
+            for k, v in raw_translated_titles.items():
+                if not isinstance(v, str) or not v.strip():
+                    raise ValueError("Stored PDF artifact has an invalid translated TOC title.")
+                translated_toc_titles[int(k)] = v.strip()
 
         cover_webp = archive.read("cover.webp") if manifest.get("cover_present") else None
         images: list[tuple[str, bytes, str]] = []
@@ -152,4 +169,5 @@ def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifa
             pdf_toc=tuple(pdf_toc_rows),
             text_only_scanned_pdf=text_only_scanned_pdf,
             language_mode=language_mode,
+            translated_toc_titles=translated_toc_titles,
         )

@@ -778,6 +778,10 @@ def presign_pdf_upload():
         if not _SHA256_RE.match(pdf_sha256):
             return jsonify({'error': 'sha256 must be a 64-character hex digest.'}), 400
 
+    raw_translate = data.get('translate_to_amharic', False)
+    if not isinstance(raw_translate, bool):
+        return jsonify({'error': 'translate_to_amharic must be a boolean.'}), 400
+
     pdf_b2_key = f"uploads/{username}/{uuid.uuid4().hex}.pdf"
 
     try:
@@ -787,6 +791,7 @@ def presign_pdf_upload():
             file_size_bytes=raw_size,
             pdf_sha256=pdf_sha256,
             is_admin=is_admin,
+            translate_to_amharic=raw_translate,
         )
     except PdfJobValidationError as exc:
         return jsonify({'error': str(exc)}), 400

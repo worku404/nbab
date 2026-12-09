@@ -75,6 +75,18 @@ STRUCTURED_CHUNK_SCHEMA: dict = {
     "required": ["segments"],
 }
 
+TRANSLATED_TOC_TITLES_SCHEMA: dict = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {
+            "index": {"type": "INTEGER"},
+            "title_am": {"type": "STRING"},
+        },
+        "required": ["index", "title_am"],
+    },
+}
+
 
 def _language_name(language_mode: str) -> str:
     if language_mode == LANGUAGE_AMHARIC:
@@ -102,7 +114,23 @@ def _toc_language_policy(language_mode: str) -> str:
     )
 
 
-def _prose_language_policy(language_mode: str) -> str:
+def _prose_language_policy(language_mode: str, *, translate_to_amharic: bool = False) -> str:
+    if translate_to_amharic:
+        return (
+            "LANGUAGE & TRANSLATION POLICY (ENGLISH -> AMHARIC):\n"
+            "- The source chunk is English. First resolve OCR noise, broken hyphenation, split words, and "
+            "unreadable fragments in context, then translate ALL chapter prose into natural, fluent, "
+            "idiomatic Amharic (Ethiopic script) with clear paragraph rhythm that is engaging to read.\n"
+            "- Preserve every idea, fact, argument, story, and example faithfully without summarizing, "
+            "omitting content, or adding outside commentary.\n"
+            "- Translate subsection headings (###), list items, captions, and blockquotes into Amharic, "
+            "while keeping code/CLI commands inside ``` fenced code blocks or `inline code`, URLs, and "
+            "recognized acronyms/proper names accurate.\n"
+            "- CRITICAL PIPELINE RULES FOR TRANSLATION:\n"
+            "  * Keep 'source_start' VERBATIM in the original English from the source chunk (never translate source_start).\n"
+            "  * Keep 'title' matching the listed English chapter title when opening a listed chapter.\n"
+            "  * Preserve every image tag ![...](...) completely verbatim (do not translate alt text or URL).\n"
+        )
     if language_mode == LANGUAGE_AMHARIC:
         return (
             "LANGUAGE POLICY: Primarily Amharic. Produce natural, fluent, correctly spaced Amharic prose. "
@@ -222,13 +250,14 @@ def _markdown_policy() -> str:
     )
 
 
-def metadata_prompt(
+def metadata_messages(
     front_matter_md: str,
     pdf_meta: dict[str, Any],
     language_mode: str,
     source_mode: str,
-) -> str:
-    return (
+) -> tuple[str, str]:
+    """Return `(system_instruction, user_prompt)` for book metadata extraction."""
+    system_instruction = (
         "Prepare accurate display metadata for an uploaded book in a bilingual Amharic/English reading app.\n"
         f"Detected primary language: {_language_name(language_mode)}. Source type: {source_mode}.\n"
         + _metadata_language_policy(language_mode)
@@ -244,25 +273,33 @@ def metadata_prompt(
         "- description_am: 2-sentence description in Amharic grounded in the opening text\n"
         '- languages: ["am"], ["en"], or ["am", "en"] reflecting the book\'s actual language(s)\n'
         '- chapter_label_en: "Chapter" or "Topic"\n'
-        '- chapter_label_am: "ምዕራፍ" or "ርዕስ"\n\n'
+        '- chapter_label_am: "ምዕራፍ" or "ርዕስ"'
+    )
+    user_prompt = (
         f"PDF Metadata: {json.dumps(pdf_meta, ensure_ascii=False)}\n\n"
         f"Opening Text:\n{front_matter_md[:12000]}"
     )
+    return system_instruction, user_prompt
 
 
-def toc_prompt(
+def metadata_prompt(
+    front_matter_md: str,
+    pdf_meta: dict[str, Any],
+    language_mode: str,
+    source_mode: str,
+) -> str:
+    sys_msg, user_msg = metadata_messages(front_matter_md, pdf_meta, language_mode, source_mode)
+    return f"{sys_msg}\n\n{user_msg}"
+
+
+def toc_messages(
     toc_pages_md: str,
     language_mode: str,
     source_mode: str,
     retry_reason: Optional[str] = None,
-) -> str:
-    retry_note = (
-        f"\nPREVIOUS ATTEMPT ISSUE:\n{retry_reason}\n"
-        "Fix this issue and return strictly valid JSON matching the schema.\n"
-        if retry_reason
-        else ""
-    )
-    return (
+) -> tuple[str, str]:
+    """Return `(system_instruction, user_prompt)` for printed TOC extraction."""
+    system_instruction = (
         "You are inspecting extracted text from a PDF's opening pages (or closing pages for back-of-book TOCs).\n"
         "Locate the printed Table of Contents anywhere in these pages and extract ONLY its top-level chapter entries.\n"
         + _toc_language_policy(language_mode)
@@ -277,9 +314,54 @@ def toc_prompt(
         "6. Put structural labels (e.g. 'Chapter 1', 'ምዕራፍ 1') in 'label' and the descriptive heading in 'title'.\n"
         "7. 'page' is the printed starting page integer, or null if illegible.\n"
         "8. Exclude front-matter items (Cover, Copyright, Dedication, Preface, Foreword, Table of Contents).\n"
-        "9. Return entries in printed reading order. If no printed TOC appears in these pages, return [].\n"
-        f"{retry_note}\nPreview Pages:\n{toc_pages_md[:24000]}"
+        "9. Return entries in printed reading order. If no printed TOC appears in these pages, return []."
     )
+    retry_note = (
+        f"PREVIOUS ATTEMPT ISSUE:\n{retry_reason}\n"
+        "Fix this issue and return strictly valid JSON matching the schema.\n\n"
+        if retry_reason
+        else ""
+    )
+    user_prompt = f"{retry_note}Preview Pages:\n{toc_pages_md[:24000]}"
+    return system_instruction, user_prompt
+
+
+def toc_prompt(
+    toc_pages_md: str,
+    language_mode: str,
+    source_mode: str,
+    retry_reason: Optional[str] = None,
+) -> str:
+    sys_msg, user_msg = toc_messages(toc_pages_md, language_mode, source_mode, retry_reason=retry_reason)
+    return f"{sys_msg}\n\n{user_msg}"
+
+
+def heading_selection_messages(
+    candidates: Sequence[dict[str, Any]],
+    total_pages: int,
+    language_mode: str,
+    source_mode: str,
+) -> tuple[str, str]:
+    """Return `(system_instruction, user_prompt)` for heading-based TOC inference."""
+    lines = [
+        f"page {candidate['page']} ({candidate.get('kind', 'heading')}): {candidate['text']}"
+        for candidate in candidates[:140]
+    ]
+    system_instruction = (
+        f"This {total_pages}-page book has no printed Table of Contents.\n"
+        f"Detected primary language: {_language_name(language_mode)}. Source type: {source_mode}.\n"
+        + _toc_language_policy(language_mode)
+        + "Select ONLY true top-level chapters or major sections that form clean reading divisions from the supplied list.\n"
+        "Rules:\n"
+        "1. Return ONLY a JSON array of objects with 'label', 'title', and 'page' (exact PDF page integer from the list).\n"
+        "2. Keep each selected heading in its original language; repair only clear OCR damage without translating.\n"
+        "3. Exclude running headers, repeated book titles, author names, minor subsections, exercises, figure "
+        "captions, and front matter (Cover, Copyright, Preface, Foreword, Dedication).\n"
+        "4. Keep entries in strictly ascending page order.\n"
+        "5. If no clear top-level chapters appear in the list, return []."
+    )
+    user_prompt = "Candidate Headings:\n" + "\n".join(lines)
+    return system_instruction, user_prompt
 
 
 def heading_selection_prompt(
@@ -288,28 +370,11 @@ def heading_selection_prompt(
     language_mode: str,
     source_mode: str,
 ) -> str:
-    lines = [
-        f"page {candidate['page']} ({candidate.get('kind', 'heading')}): {candidate['text']}"
-        for candidate in candidates[:140]
-    ]
-    return (
-        f"This {total_pages}-page book has no printed Table of Contents.\n"
-        f"Detected primary language: {_language_name(language_mode)}. Source type: {source_mode}.\n"
-        + _toc_language_policy(language_mode)
-        + "Below are candidate headings extracted in reading order with their physical PDF page numbers.\n"
-        "Select ONLY true top-level chapters or major sections that form clean reading divisions.\n"
-        "Rules:\n"
-        "1. Return ONLY a JSON array of objects with 'label', 'title', and 'page' (exact PDF page integer from the list).\n"
-        "2. Keep each selected heading in its original language; repair only clear OCR damage without translating.\n"
-        "3. Exclude running headers, repeated book titles, author names, minor subsections, exercises, figure "
-        "captions, and front matter (Cover, Copyright, Preface, Foreword, Dedication).\n"
-        "4. Keep entries in strictly ascending page order.\n"
-        "5. If no clear top-level chapters appear in the list, return [].\n\n"
-        "Candidate Headings:\n" + "\n".join(lines)
-    )
+    sys_msg, user_msg = heading_selection_messages(candidates, total_pages, language_mode, source_mode)
+    return f"{sys_msg}\n\n{user_msg}"
 
 
-def structured_chunk_prompt(
+def structured_chunk_messages(
     *,
     chunk_md: str,
     open_index: Optional[int],
@@ -322,7 +387,9 @@ def structured_chunk_prompt(
     text_only_scanned_pdf: bool = False,
     previous_tail: str = "",
     page_hint_slack_pages: int = 3,
-) -> str:
+    translate_to_amharic: bool = False,
+) -> tuple[str, str]:
+    """Return `(system_instruction, user_prompt)` separating policy rules from chunk text."""
     window_lines: list[str] = []
     for entry in window_entries:
         if entry.page_hint is not None:
@@ -352,9 +419,15 @@ def structured_chunk_prompt(
         else ""
     )
 
-    return (
-        "You are cleaning one sequential chunk from a book and mapping its body content onto the Table of Contents window.\n\n"
-        + _prose_language_policy(language_mode)
+    task_intro = (
+        "You are cleaning one sequential English chunk from a book, mapping it onto the Table of Contents window, "
+        "and translating its cleaned body content into fluent Amharic.\n\n"
+        if translate_to_amharic
+        else "You are cleaning one sequential chunk from a book and mapping its body content onto the Table of Contents window.\n\n"
+    )
+    system_instruction = (
+        task_intro
+        + _prose_language_policy(language_mode, translate_to_amharic=translate_to_amharic)
         + _source_policy(
             source_mode,
             text_only_scanned_pdf=text_only_scanned_pdf,
@@ -382,7 +455,10 @@ def structured_chunk_prompt(
         '7. If the entire chunk contains only droppable front/back matter, page chrome, or unreadable noise, return '
         'one segment with chapter_index = null and markdown = "".\n'
         '8. Return ONLY valid JSON matching: {"segments": [{"chapter_index": integer|null, "title": string, '
-        '"source_start": string, "markdown": string}]}.\n\n'
+        '"source_start": string, "markdown": string}]}.'
+    )
+
+    user_prompt = (
         f"Chunk {chunk_index + 1} of {total_chunks}\n"
         f"Open chapter index: {open_desc}\n"
         "Allowed TOC Chapter Window:\n"
@@ -391,3 +467,51 @@ def structured_chunk_prompt(
         + retry_block
         + f"\nSource Chunk:\n{chunk_md}"
     )
+    return system_instruction, user_prompt
+
+
+def structured_chunk_prompt(
+    *,
+    chunk_md: str,
+    open_index: Optional[int],
+    window_entries: Sequence[Any],
+    chunk_index: int,
+    total_chunks: int,
+    language_mode: str,
+    source_mode: str,
+    retry_reason: Optional[str] = None,
+    text_only_scanned_pdf: bool = False,
+    previous_tail: str = "",
+    page_hint_slack_pages: int = 3,
+    translate_to_amharic: bool = False,
+) -> str:
+    sys_msg, user_msg = structured_chunk_messages(
+        chunk_md=chunk_md,
+        open_index=open_index,
+        window_entries=window_entries,
+        chunk_index=chunk_index,
+        total_chunks=total_chunks,
+        language_mode=language_mode,
+        source_mode=source_mode,
+        retry_reason=retry_reason,
+        text_only_scanned_pdf=text_only_scanned_pdf,
+        previous_tail=previous_tail,
+        page_hint_slack_pages=page_hint_slack_pages,
+        translate_to_amharic=translate_to_amharic,
+    )
+    return f"{sys_msg}\n\n{user_msg}"
+
+
+def translate_toc_titles_messages(entries: Sequence[Any]) -> tuple[str, str]:
+    """Return `(system_instruction, user_prompt)` to translate TOC sidebar titles to Amharic."""
+    lines = [f"{entry.index}: {entry.title}" for entry in entries]
+    system_instruction = (
+        "Translate each English book chapter title into concise, natural Amharic (Ethiopic script) "
+        "for a chapter navigation sidebar.\n"
+        "Rules:\n"
+        "1. Return ONLY a JSON array of objects with 'index' (integer) and 'title_am' (non-empty string).\n"
+        "2. Preserve every index from the input list without adding, omitting, or reordering entries.\n"
+        "3. Keep titles clean and readable in Amharic; transliterate proper names naturally."
+    )
+    user_prompt = "Chapter Titles:\n" + "\n".join(lines)
+    return system_instruction, user_prompt

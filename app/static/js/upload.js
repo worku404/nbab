@@ -54,6 +54,7 @@
         const fileNameEl = document.getElementById('pdf-file-name');
         const fileMetaEl = document.getElementById('pdf-file-meta');
         const submitBtn = document.getElementById('upload-submit-btn');
+        const translateBtn = document.getElementById('upload-translate-btn');
         const clearBtn = document.getElementById('upload-clear-btn');
         const errorBox = document.getElementById('upload-error-box');
         const progressWrap = document.getElementById('upload-progress-wrap');
@@ -66,6 +67,7 @@
         const maxBytes = parseInt(form.dataset.maxBytes || '26214400', 10);
         const isBlocked = form.dataset.blocked === 'true';
         let selectedFile = null;
+        let translateRequested = false;
 
         function showError(msg) {
             errorBox.textContent = msg;
@@ -79,8 +81,10 @@
 
         function resetSelection() {
             selectedFile = null;
+            translateRequested = false;
             fileInput.value = '';
             submitBtn.disabled = true;
+            if (translateBtn) translateBtn.disabled = true;
             dropzone.classList.remove('has-file');
             if (fileNameEl) fileNameEl.textContent = defaultName;
             if (fileMetaEl) fileMetaEl.textContent = defaultMeta;
@@ -99,6 +103,7 @@
             clearError();
             selectedFile = null;
             submitBtn.disabled = true;
+            if (translateBtn) translateBtn.disabled = true;
             dropzone.classList.remove('has-file');
 
             if (!file) return;
@@ -132,6 +137,18 @@
             fileMetaEl.textContent = formatBytes(file.size) + ' · Verified PDF · Ready to upload';
             if (clearBtn) clearBtn.classList.remove('hidden');
             submitBtn.disabled = isBlocked;
+            if (translateBtn) translateBtn.disabled = isBlocked;
+        }
+
+        if (submitBtn) {
+            submitBtn.addEventListener('click', function () {
+                translateRequested = false;
+            });
+        }
+        if (translateBtn) {
+            translateBtn.addEventListener('click', function () {
+                translateRequested = true;
+            });
         }
 
         fileInput.addEventListener('change', function () {
@@ -187,8 +204,15 @@
             evt.preventDefault();
             if (!selectedFile || isBlocked) return;
 
+            const shouldTranslate = evt.submitter
+                ? evt.submitter.dataset.translate === 'true'
+                : translateRequested;
+            const activeBtn = (shouldTranslate && translateBtn) ? translateBtn : submitBtn;
+            const idleBtn = (activeBtn === translateBtn) ? submitBtn : translateBtn;
+
             clearError();
-            setBusy(submitBtn, true, 'Uploading...');
+            setBusy(activeBtn, true, 'Uploading...');
+            if (idleBtn) idleBtn.disabled = true;
             if (clearBtn) clearBtn.disabled = true;
             setProgress('Requesting upload slot...', 5);
 
@@ -200,6 +224,7 @@
                         filename: selectedFile.name,
                         file_size_bytes: selectedFile.size,
                         content_type: 'application/pdf',
+                        translate_to_amharic: shouldTranslate,
                     }),
                 });
                 const presignData = await presignResp.json();
@@ -225,7 +250,8 @@
                 window.location.href = startData.status_url || ('/jobs/' + presignData.job_id);
             } catch (err) {
                 showError(err.message || 'Upload failed.');
-                setBusy(submitBtn, false);
+                setBusy(activeBtn, false);
+                if (idleBtn) idleBtn.disabled = isBlocked;
                 if (clearBtn) clearBtn.disabled = false;
             }
         });

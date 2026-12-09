@@ -266,6 +266,7 @@ class DatabaseService:
                     stage_message TEXT,
                     progress_percent INTEGER NOT NULL DEFAULT 0,
                     error_message TEXT,
+                    translate_to_amharic INTEGER NOT NULL DEFAULT 0,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (owner_username) REFERENCES users(username) ON DELETE CASCADE
@@ -438,6 +439,7 @@ class DatabaseService:
                     stage_message TEXT,
                     progress_percent INTEGER NOT NULL DEFAULT 0,
                     error_message TEXT,
+                    translate_to_amharic INTEGER NOT NULL DEFAULT 0,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (owner_username) REFERENCES users(username) ON DELETE CASCADE
@@ -577,6 +579,25 @@ class DatabaseService:
             """)
             cursor.execute(
                 "INSERT INTO schema_migrations (name) VALUES ('v5_pdf_job_events')"
+            )
+
+        cursor.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = 'v6_pdf_jobs_translate_to_amharic'"
+        )
+        if cursor.fetchone() is None:
+            if self.is_postgres():
+                cursor.execute(
+                    "ALTER TABLE pdf_jobs ADD COLUMN IF NOT EXISTS translate_to_amharic INTEGER NOT NULL DEFAULT 0"
+                )
+            else:
+                cursor.execute("PRAGMA table_info(pdf_jobs)")
+                cols = {row[1] for row in cursor.fetchall()}
+                if "translate_to_amharic" not in cols:
+                    cursor.execute(
+                        "ALTER TABLE pdf_jobs ADD COLUMN translate_to_amharic INTEGER NOT NULL DEFAULT 0"
+                    )
+            cursor.execute(
+                "INSERT INTO schema_migrations (name) VALUES ('v6_pdf_jobs_translate_to_amharic')"
             )
 
         conn.commit()

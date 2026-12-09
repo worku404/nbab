@@ -7,8 +7,17 @@ import re
 import uuid
 from typing import Callable, Optional
 
+from worker.language_detection import LANGUAGE_AMHARIC, detect_primary_language
+
+
+CHAPTER_SPLIT_TARGET_CHARS = 2000
+CHAPTER_SPLIT_MAX_CHARS = 3500
 
 _IMAGE_LINK_RE = re.compile(r"!\[([^\]]*)\]\((?:images/)?([^)\s]+)\)")
+_MARKDOWN_SPAN_RE = re.compile(r"!?\[[^\]]*\]\([^)]+\)")
+_SENTENCE_STOP_RE = re.compile(
+    r"(?:\u1362(?:[\"”’'»\)\]]+)?|(?<![0-9])\.(?:[\"”’'»\)\]]+)?(?=\s|$))"
+)
 _SLUG_STRIP_RE = re.compile(r"[^a-z0-9]+")
 _PAGE_MARKER_RE = re.compile(r"<!--\s*page\s+(\d+)\s*-->")
 _EDGE_PAGE_NUM_RE = re.compile(
@@ -255,6 +264,104 @@ class ChapterBuilder:
         tail = cleaned[-max_chars:]
         cut = tail.find(" ")
         return tail[cut + 1 :].strip() if 0 <= cut < 60 else tail.strip()
+
+    @classmethod
+    def split_oversized_chapter(
+        cls,
+        title: str,
+        body_markdown: str,
+        language: str,
+        *,
+        target_chars: int = CHAPTER_SPLIT_TARGET_CHARS,
+        max_chars: int = CHAPTER_SPLIT_MAX_CHARS,
+    ) -> list[tuple[str, str]]:
+        """
+        Split a finalized chapter above `max_chars` into readable sequential parts
+        cut at sentence full stops (`.` or Ethiopic `።`) after `target_chars`.
+        """
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError("Chapter title must be a non-empty string.")
+        if not isinstance(body_markdown, str):
+            raise ValueError("body_markdown must be a string.")
+        if not isinstance(language, str) or not language.strip():
+            raise ValueError("language must be a non-empty string.")
+        if target_chars <= 0 or max_chars <= target_chars:
+            raise ValueError(
+                "Invalid chapter split bounds: require 0 < target_chars < max_chars."
+            )
+
+        clean_title = title.strip()
+        remaining = body_markdown.strip()
+        if not remaining:
+            return []
+        if len(remaining) <= max_chars:
+            return [(clean_title[:200], remaining)]
+
+        part_label = cls._resolve_part_label(language, f"{clean_title}\n{remaining[:4000]}")
+        chunks: list[str] = []
+        while len(remaining) > max_chars:
+            cut = cls._find_sentence_split_cut(remaining, target_chars=target_chars)
+            piece = remaining[:cut].strip()
+            if piece:
+                chunks.append(piece)
+            next_remaining = remaining[cut:].lstrip()
+            if len(next_remaining) >= len(remaining):
+                raise RuntimeError("Chapter split failed to advance remaining text.")
+            remaining = next_remaining
+
+        if remaining:
+            chunks.append(remaining)
+
+        if len(chunks) == 1:
+            return [(clean_title[:200], chunks[0])]
+        return [
+            (cls._format_part_title(clean_title, part_label, idx), chunk)
+            for idx, chunk in enumerate(chunks, start=1)
+        ]
+
+    @staticmethod
+    def _resolve_part_label(language: str, sample_text: str) -> str:
+        normalized = language.strip().lower()
+        if normalized in {"am", "amh", "amharic"}:
+            return "ክፍል"
+        if normalized in {"en", "eng", "english"}:
+            return "Part"
+        if normalized == "mixed":
+            detected = detect_primary_language(sample_text)
+            return "ክፍል" if detected.mode == LANGUAGE_AMHARIC else "Part"
+        raise ValueError(f"Unsupported language for chapter splitting: {language!r}")
+
+    @staticmethod
+    def _format_part_title(
+        base_title: str,
+        part_label: str,
+        part_no: int,
+        max_len: int = 200,
+    ) -> str:
+        suffix = f" - {part_label} {part_no}"
+        allowed_base = max(1, max_len - len(suffix))
+        trimmed_base = base_title[:allowed_base].rstrip()
+        return f"{trimmed_base}{suffix}"[:max_len]
+
+    @staticmethod
+    def _find_sentence_split_cut(text: str, *, target_chars: int) -> int:
+        protected_spans = [
+            (m.start(), m.end()) for m in _MARKDOWN_SPAN_RE.finditer(text)
+        ]
+
+        def _in_protected_span(pos: int) -> bool:
+            return any(start <= pos < end for start, end in protected_spans)
+
+        for match in _SENTENCE_STOP_RE.finditer(text, pos=target_chars):
+            if not _in_protected_span(match.start()):
+                return match.end()
+
+        for boundary_re in (re.compile(r"\n\s*\n"), re.compile(r"\n"), re.compile(r"\s+")):
+            for match in boundary_re.finditer(text, pos=target_chars):
+                if not any(start < match.start() < end for start, end in protected_spans):
+                    return match.start()
+
+        return min(target_chars, len(text))
 
     @staticmethod
     def rewrite_asset_urls(

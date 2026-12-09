@@ -70,6 +70,7 @@ class PdfJobRepository:
             "stage_message": row["stage_message"],
             "progress_percent": int(row["progress_percent"]),
             "error_message": row["error_message"],
+            "translate_to_amharic": bool(row["translate_to_amharic"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -141,7 +142,10 @@ class PdfJobRepository:
         file_size_bytes: int,
         pdf_sha256: Optional[str] = None,
         is_admin: bool = False,
+        translate_to_amharic: bool = False,
     ) -> dict[str, Any]:
+        if not isinstance(translate_to_amharic, bool):
+            raise PdfJobValidationError("translate_to_amharic must be a boolean.")
         self.validate_upload_request(owner_username, file_size_bytes, is_admin=is_admin)
         if not pdf_b2_key or not pdf_b2_key.strip():
             raise PdfJobValidationError("pdf_b2_key is required.")
@@ -152,8 +156,9 @@ class PdfJobRepository:
                 """
                 INSERT INTO pdf_jobs (
                     job_id, owner_username, pdf_b2_key, pdf_sha256,
-                    file_size_bytes, status, stage_message, progress_percent
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    file_size_bytes, status, stage_message, progress_percent,
+                    translate_to_amharic
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     job_id,
@@ -164,6 +169,7 @@ class PdfJobRepository:
                     JobStatus.UPLOADING,
                     "Waiting for PDF upload",
                     0,
+                    1 if translate_to_amharic else 0,
                 ),
             )
             cur.close()
