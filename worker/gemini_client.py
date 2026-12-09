@@ -49,6 +49,8 @@ MAX_QUOTA_COOLDOWN_SECONDS = 86_400
 TRANSIENT_COOLDOWN_SECONDS = 20
 UNSUPPORTED_MODEL_COOLDOWN_SECONDS = 86_400
 INVALID_KEY_COOLDOWN_SECONDS = 3_600
+MAX_RETRY_WINDOW_SECONDS = 30 * 60
+CANCEL_POLL_SLEEP_SLICE_SECONDS = 5.0
 
 logger = logging.getLogger(__name__)
 
@@ -290,6 +292,7 @@ class GeminiConfig:
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
     diagnostics_enabled: bool = False
     api_key_names: tuple[str, ...] = ()
+    max_retry_window_seconds: float = MAX_RETRY_WINDOW_SECONDS
 
     @classmethod
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "GeminiConfig":
@@ -494,6 +497,37 @@ class GeminiKeyPool:
         with self._lock:
             return self._labels.get(key, "unknown_key_slot")
 
+    def seconds_until_next_available(self, models: Sequence[str]) -> Optional[float]:
+        """Return seconds until at least one key becomes usable on any of `models`, or None if all globally disabled."""
+        with self._lock:
+            now = self._clock()
+            shortest_wait: Optional[float] = None
+            for api_key in self._keys:
+                fp = self._fingerprints[api_key]
+                global_entry = self._global_disabled.get(fp)
+                global_wait = 0.0
+                if global_entry is not None:
+                    if global_entry["until"] <= now:
+                        del self._global_disabled[fp]
+                    else:
+                        global_wait = global_entry["until"] - now
+
+                for model_name in models:
+                    cooldown = self._cooldowns.get((fp, model_name))
+                    model_wait = 0.0
+                    if cooldown is not None:
+                        if cooldown["until"] <= now:
+                            del self._cooldowns[(fp, model_name)]
+                        else:
+                            model_wait = cooldown["until"] - now
+
+                    wait = max(global_wait, model_wait)
+                    if wait <= 0.0:
+                        return 0.0
+                    if shortest_wait is None or wait < shortest_wait:
+                        shortest_wait = wait
+            return shortest_wait
+
 
 class GeminiFormatter:
     """Calls Gemini to extract metadata, detect/select chapters, and structure OCR markdown."""
@@ -506,6 +540,7 @@ class GeminiFormatter:
         urlopen_fn: Callable[..., object] = urlopen,
         clock_fn: Callable[[], float] = time.monotonic,
         shuffle_fn: Callable[[list[Any]], None] = random.shuffle,
+        sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
         self._config = config or GeminiConfig.from_env()
         self._pool = GeminiKeyPool(
@@ -516,7 +551,9 @@ class GeminiFormatter:
         )
         self._urlopen = urlopen_fn
         self._clock = clock_fn
+        self._sleep = sleep_fn
         self._retry_observer: Optional[Callable[[dict[str, object]], None]] = None
+        self._cancel_check: Optional[Callable[[], None]] = None
         self._language_mode = LANGUAGE_MIXED
         self._source_mode = "mixed"
         self._translate_to_amharic = False
@@ -530,6 +567,10 @@ class GeminiFormatter:
     ) -> None:
         """Set an optional observer for transient retries; never receives prompts or API keys."""
         self._retry_observer = observer
+
+    def set_cancel_check(self, cancel_check: Optional[Callable[[], None]]) -> None:
+        """Set an optional callback invoked between cooldown slices to abort on user cancellation."""
+        self._cancel_check = cancel_check
 
     def set_prompt_context(
         self,
@@ -710,63 +751,114 @@ class GeminiFormatter:
         body = json.dumps(payload_obj).encode("utf-8")
 
         primary_model = self._config.model
-        healthy, cooled_down = self._pool.partition_keys(primary_model)
-        if healthy:
-            text, primary_failures = self._run_model_attempts(
-                model_name=primary_model,
-                body=body,
-                healthy=healthy,
-                cooled_down=cooled_down,
-                request_label=request_label,
-                semantic_attempt=semantic_attempt,
-            )
-            if text is not None:
-                return text
-        else:
-            primary_failures = list(cooled_down)
-
         fallback_model = self._config.fallback_model
-        if (
-            fallback_model
-            and fallback_model != primary_model
-            and self._should_use_fallback(primary_failures)
-        ):
+        active_models = (
+            [primary_model, fallback_model]
+            if fallback_model and fallback_model != primary_model
+            else [primary_model]
+        )
+        deadline = self._clock() + max(0.0, self._config.max_retry_window_seconds)
+
+        while True:
+            if self._cancel_check is not None:
+                self._cancel_check()
+
+            healthy, cooled_down = self._pool.partition_keys(primary_model)
+            if healthy:
+                text, primary_failures = self._run_model_attempts(
+                    model_name=primary_model,
+                    body=body,
+                    healthy=healthy,
+                    cooled_down=cooled_down,
+                    request_label=request_label,
+                    semantic_attempt=semantic_attempt,
+                )
+                if text is not None:
+                    return text
+            else:
+                primary_failures = list(cooled_down)
+
+            if not self._should_use_fallback(primary_failures):
+                raise _build_aggregated_failure(primary_model, primary_failures)
+
+            last_model = primary_model
+            last_failures = primary_failures
+
+            if fallback_model and fallback_model != primary_model:
+                logger.warning(
+                    "Primary model %s exhausted across all healthy keys (%d failures/cooldowns); switching to fallback model %s for request=%s.",
+                    primary_model,
+                    len(primary_failures),
+                    fallback_model,
+                    request_label,
+                )
+                if self._retry_observer is not None:
+                    self._retry_observer({
+                        "event_type": "gemini_model_fallback",
+                        "provider": self.provider,
+                        "model": fallback_model,
+                        "primary_model": primary_model,
+                        "fallback_model": fallback_model,
+                        "request_label": request_label,
+                        "semantic_attempt": semantic_attempt,
+                        "primary_failures": len(primary_failures),
+                    })
+
+                fb_healthy, fb_cooled = self._pool.partition_keys(fallback_model)
+                if fb_healthy:
+                    fb_text, fb_failures = self._run_model_attempts(
+                        model_name=fallback_model,
+                        body=body,
+                        healthy=fb_healthy,
+                        cooled_down=fb_cooled,
+                        request_label=request_label,
+                        semantic_attempt=semantic_attempt,
+                    )
+                    if fb_text is not None:
+                        return fb_text
+                else:
+                    fb_failures = list(fb_cooled)
+
+                if not self._should_use_fallback(fb_failures):
+                    raise _build_aggregated_failure(fallback_model, fb_failures)
+
+                last_model = fallback_model
+                last_failures = fb_failures
+
+            remaining_budget = deadline - self._clock()
+            wait_seconds = self._pool.seconds_until_next_available(active_models)
+            if wait_seconds is None or remaining_budget <= 0 or wait_seconds > remaining_budget:
+                raise _build_aggregated_failure(last_model, last_failures)
+
             logger.warning(
-                "Primary model %s exhausted across all healthy keys (%d failures/cooldowns); switching to fallback model %s for request=%s.",
-                primary_model,
-                len(primary_failures),
-                fallback_model,
+                "All keys exhausted across %s; waiting %.1fs for shortest cooldown before next cycle (remaining_budget=%.1fs, request=%s).",
+                ", ".join(active_models),
+                wait_seconds,
+                remaining_budget,
                 request_label,
             )
             if self._retry_observer is not None:
                 self._retry_observer({
-                    "event_type": "gemini_model_fallback",
+                    "event_type": "gemini_cooldown_wait",
                     "provider": self.provider,
-                    "model": fallback_model,
-                    "primary_model": primary_model,
-                    "fallback_model": fallback_model,
+                    "model": last_model,
                     "request_label": request_label,
                     "semantic_attempt": semantic_attempt,
-                    "primary_failures": len(primary_failures),
+                    "wait_seconds": round(wait_seconds, 1),
+                    "remaining_budget_seconds": round(remaining_budget, 1),
                 })
 
-            fb_healthy, fb_cooled = self._pool.partition_keys(fallback_model)
-            if not fb_healthy:
-                raise _build_aggregated_failure(fallback_model, fb_cooled)
+            self._wait_with_cancel_check(wait_seconds)
 
-            fb_text, fb_failures = self._run_model_attempts(
-                model_name=fallback_model,
-                body=body,
-                healthy=fb_healthy,
-                cooled_down=fb_cooled,
-                request_label=request_label,
-                semantic_attempt=semantic_attempt,
-            )
-            if fb_text is not None:
-                return fb_text
-            raise _build_aggregated_failure(fallback_model, fb_failures)
-
-        raise _build_aggregated_failure(primary_model, primary_failures)
+    def _wait_with_cancel_check(self, total_seconds: float) -> None:
+        end_at = self._clock() + max(0.0, total_seconds)
+        while True:
+            if self._cancel_check is not None:
+                self._cancel_check()
+            remaining = end_at - self._clock()
+            if remaining <= 0:
+                return
+            self._sleep(min(remaining, CANCEL_POLL_SLEEP_SLICE_SECONDS))
 
     def _parse_success_response(
         self,

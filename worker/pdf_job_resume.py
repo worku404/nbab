@@ -342,7 +342,11 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
             (
                 f"{provider_name} request had a temporary issue; retrying"
                 if event_type in {"gemini_api_retry", "ai_api_retry"}
-                else f"{provider_name} request attempts were exhausted"
+                else (
+                    f"{provider_name} keys are cooling down; waiting before next cycle"
+                    if event_type == "gemini_cooldown_wait"
+                    else f"{provider_name} request attempts were exhausted"
+                )
             ),
             {
                 "provider": provider,
@@ -367,6 +371,8 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
 
     if hasattr(processor._formatter, "set_retry_observer"):
         processor._formatter.set_retry_observer(observe_provider_retry)
+    if hasattr(processor._formatter, "set_cancel_check"):
+        processor._formatter.set_cancel_check(lambda: processor._ensure_not_cancelled(job_id))
     _emit_event(
         processor,
         job_id,
