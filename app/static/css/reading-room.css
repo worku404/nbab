@@ -1142,12 +1142,46 @@ html[lang="am"] .upload-eyebrow {
 .upload-form-actions {
     margin-top: 1.15rem;
     display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
     gap: 0.7rem;
 }
 
 .upload-submit-btn {
-    flex: 1;
+    flex: 1 1 210px;
     min-height: 48px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.3;
+    padding: 0.55rem 1rem;
+}
+
+.upload-translate-btn {
+    border: 1px solid color-mix(in srgb, var(--gilt) 55%, var(--rule-strong));
+    background: color-mix(in srgb, var(--gilt) 10%, var(--paper-raised));
+    color: var(--ink);
+    gap: 0.55rem;
+}
+
+.upload-translate-btn:hover:not(:disabled) {
+    border-color: var(--gilt);
+    background: color-mix(in srgb, var(--gilt) 18%, var(--paper-raised));
+    color: var(--ink);
+}
+
+.upload-new-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.16rem 0.5rem;
+    border-radius: var(--radius-pill);
+    background: var(--gilt);
+    color: #161310;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1.1;
+    flex-shrink: 0;
 }
 
 .upload-alert {
@@ -1725,6 +1759,9 @@ html[lang="am"] .upload-eyebrow {
     .quota-item { padding: 0.75rem; }
     .quota-value { font-size: 0.9rem; }
     .upload-card { padding: 1.15rem; }
+    .upload-form-actions { flex-direction: column; }
+    .upload-form-actions .upload-submit-btn,
+    .upload-form-actions #upload-clear-btn { width: 100%; flex: 0 0 auto; min-height: 48px; }
 
     /* Reader & Editor Mobile Drawer + Bottom Dock */
     .sidebar {
