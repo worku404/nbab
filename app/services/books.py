@@ -248,36 +248,25 @@ class BookService:
         return None
 
     def get_total_seconds(self, book: dict[str, Any], lang: str = 'am') -> int:
-        """Returns precomputed reading time in seconds for the language (or primary available)."""
+        """Return the reading time for exactly the requested language."""
         stats = book.get('stats', {})
-        if lang in stats and stats[lang].get('total_seconds', 0) > 0:
-            return int(stats[lang]['total_seconds'])
-        for available_lang in book.get('languages', []):
-            if available_lang in stats and stats[available_lang].get('total_seconds', 0) > 0:
-                return int(stats[available_lang]['total_seconds'])
-        return 0
+        return int(stats.get(lang, {}).get('total_seconds') or 0)
 
     def get_chapter_count(self, book: dict[str, Any], lang: str = 'am') -> int:
-        """Returns total navigable chapter count for progress tracking."""
+        """Return the available chapter count for exactly the requested language."""
         stats = book.get('stats', {})
-        if lang in stats:
-            return int(stats[lang].get('total_chapters') or stats[lang].get('chapter_count') or 0)
-        for available_lang in book.get('languages', []):
-            if available_lang in stats:
-                return int(stats[available_lang].get('total_chapters') or stats[available_lang].get('chapter_count') or 0)
-        return 0
+        language_stats = stats.get(lang, {})
+        return int(language_stats.get('total_chapters') or language_stats.get('chapter_count') or 0)
 
     def resolve_content_lang(self, book: dict[str, Any], requested_lang: str) -> tuple[str, bool]:
         """
-        Resolves the active language for content.
-        Returns (resolved_lang, is_exact_match).
-        If a book only exists in one language, returns that language with is_exact_match=False
-        so the UI can display an explicit notice rather than silently failing.
+        Validate the requested language without silently substituting another one.
+        Returns (requested_lang, is_exact_match); unavailable languages remain explicit.
         """
         languages = book.get('languages', [])
         if requested_lang in languages:
             return requested_lang, True
-        return languages[0], False
+        return requested_lang, False
 
     def get_chapters_sidebar(
         self, slug: str, viewer_username: Optional[str] = None, is_admin: bool = False
@@ -351,14 +340,19 @@ class BookService:
         except (ValueError, TypeError):
             return None
 
-        resolved_lang, exact_lang = self.resolve_content_lang(book, lang)
+        requested_lang = (lang or "am").strip().lower()
+        if requested_lang not in book.get("languages", []):
+            return None
+        resolved_lang, exact_lang = self.resolve_content_lang(book, requested_lang)
 
         if book.get('source') == 'database' and self.book_repository is not None:
-            db_ch = self.book_repository.get_chapter(slug, chapter_id)
+            db_ch = self.book_repository.get_chapter(
+                slug, chapter_id, language=resolved_lang
+            )
             if not db_ch:
                 return None
             ch_lang = db_ch['language']
-            exact = (ch_lang == lang)
+            exact = (ch_lang == resolved_lang)
             label_prefix = (
                 book.get('chapter_label_en', 'Chapter')
                 if ch_lang == 'en'

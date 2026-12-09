@@ -159,6 +159,7 @@
         const authorEl = document.getElementById('edit-author');
         const descEl = document.getElementById('edit-description');
         const chapterArticle = document.getElementById('chapter-editor');
+        const selectedContentLanguage = chapterArticle?.dataset.language || shell.dataset.contentLanguage || 'am';
         const chapterTitleEl = document.getElementById('edit-chapter-title');
         const chapterBodyEl = document.getElementById('edit-chapter-body');
         const eyebrowEl = document.getElementById('chapter-eyebrow-label');
@@ -347,7 +348,11 @@
                         {
                             method: 'PUT',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ title: chTitle, body_markdown: chMarkdown }),
+                            body: JSON.stringify({
+                                title: chTitle,
+                                body_markdown: chMarkdown,
+                                language: selectedContentLanguage,
+                            }),
                         }
                     );
                     const chData = await chResp.json();
@@ -369,7 +374,7 @@
                         {
                             method: 'PUT',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ title }),
+                            body: JSON.stringify({ title, language: input.dataset.language }),
                         }
                     );
                     const data = await response.json();
@@ -445,7 +450,8 @@
                     const data = await resp.json();
                     if (!resp.ok) throw new Error(data.error || 'Could not delete chapter.');
                     clearDirty();
-                    window.location.href = '/books/' + encodeURIComponent(slug) + '/edit';
+                    window.location.href = '/books/' + encodeURIComponent(slug) + '/edit?lang='
+                        + encodeURIComponent(selectedContentLanguage);
                 } catch (err) {
                     notify(err.message, 'error');
                     setBusy(delChapterBtn, false);

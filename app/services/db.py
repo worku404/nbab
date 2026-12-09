@@ -600,6 +600,58 @@ class DatabaseService:
                 "INSERT INTO schema_migrations (name) VALUES ('v6_pdf_jobs_translate_to_amharic')"
             )
 
+        cursor.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = 'v7_bilingual_book_chapters'"
+        )
+        if cursor.fetchone() is None:
+            if self.is_postgres():
+                cursor.execute("""
+                    ALTER TABLE book_chapters
+                    DROP CONSTRAINT IF EXISTS book_chapters_pkey
+                """)
+                cursor.execute("""
+                    ALTER TABLE book_chapters
+                    ADD CONSTRAINT book_chapters_pkey
+                    PRIMARY KEY (book_slug, chapter_id, language)
+                """)
+            else:
+                cursor.execute("DROP TABLE IF EXISTS book_chapters_v7")
+                cursor.execute("""
+                    CREATE TABLE book_chapters_v7 (
+                        book_slug TEXT NOT NULL,
+                        chapter_id INTEGER NOT NULL,
+                        language TEXT NOT NULL DEFAULT 'am',
+                        title TEXT NOT NULL,
+                        body_markdown TEXT NOT NULL,
+                        body_html TEXT NOT NULL,
+                        word_count INTEGER NOT NULL DEFAULT 0,
+                        reading_seconds INTEGER NOT NULL DEFAULT 0,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        review_note TEXT NOT NULL DEFAULT '',
+                        PRIMARY KEY (book_slug, chapter_id, language),
+                        FOREIGN KEY (book_slug) REFERENCES books(slug) ON DELETE CASCADE
+                    )
+                """)
+                cursor.execute("""
+                    INSERT INTO book_chapters_v7 (
+                        book_slug, chapter_id, language, title, body_markdown,
+                        body_html, word_count, reading_seconds, updated_at, review_note
+                    )
+                    SELECT book_slug, chapter_id, language, title, body_markdown,
+                           body_html, word_count, reading_seconds, updated_at, review_note
+                    FROM book_chapters
+                """)
+                cursor.execute("DROP TABLE book_chapters")
+                cursor.execute("ALTER TABLE book_chapters_v7 RENAME TO book_chapters")
+
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_book_chapters_language
+                ON book_chapters (book_slug, language, chapter_id)
+            """)
+            cursor.execute(
+                "INSERT INTO schema_migrations (name) VALUES ('v7_bilingual_book_chapters')"
+            )
+
         conn.commit()
         cursor.close()
 

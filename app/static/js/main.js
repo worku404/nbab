@@ -98,6 +98,10 @@ document.addEventListener('DOMContentLoaded', () => {
     let username = "";
     let isDbAvailable = true;
     let currentLang = localStorage.getItem('lang') || 'am';
+    const availableLanguages = new Set(
+        ((readerViewport && readerViewport.dataset.availableLanguages) || 'am,en')
+            .split(',').map((lang) => lang.trim()).filter(Boolean)
+    );
 
     const strings = () => UI[currentLang] || UI.am;
 
@@ -222,6 +226,48 @@ document.addEventListener('DOMContentLoaded', () => {
     const fontIncBtn = document.getElementById('font-inc-btn');
     const fontReadout = document.getElementById('font-size-readout');
     const swatchButtons = Array.from(document.querySelectorAll('[data-set-theme]'));
+    const appearanceResetBtn = document.getElementById('appearance-reset');
+    const appearanceSettingButtons = Array.from(document.querySelectorAll('[data-appearance-setting]'));
+    const APPEARANCE_DEFAULTS = {
+        font: 'serif',
+        lineHeight: 'standard',
+        paragraphSpacing: 'standard',
+        width: 'standard'
+    };
+    const APPEARANCE_SETTINGS = {
+        font: { key: 'nebab_reader_font_family', attribute: 'readerFont', values: ['serif', 'sans'] },
+        lineHeight: { key: 'nebab_reader_line_height', attribute: 'readerLineHeight', values: ['compact', 'standard', 'spacious'] },
+        paragraphSpacing: { key: 'nebab_reader_paragraph_spacing', attribute: 'readerParagraphSpacing', values: ['compact', 'standard', 'spacious'] },
+        width: { key: 'nebab_reader_width', attribute: 'readerWidth', values: ['narrow', 'standard', 'wide'] }
+    };
+    const APPEARANCE_TEXT = {
+        en: {
+            toggle: 'Reading appearance', settings: 'Reading settings', paper: 'Paper surface',
+            linen: 'Linen', branna: 'Branna', ink: 'Ink', font: 'Typeface', serif: 'Serif',
+            sans: 'Sans-serif', lineHeight: 'Line height', paragraphSpacing: 'Paragraph spacing',
+            compact: 'Compact', standard: 'Standard', spacious: 'Spacious', readingWidth: 'Reading width',
+            narrow: 'Narrow', wide: 'Wide', textSize: 'Text size', decreaseSize: 'Decrease text size',
+            increaseSize: 'Increase text size', reset: 'Reset appearance',
+            defaults: 'Defaults: system theme, Serif, 100% text size, standard line height, paragraph spacing, and width.',
+            previousNext: 'Prev / Next'
+        },
+        am: {
+            toggle: 'የንባብ ገጽታ', settings: 'የንባብ ቅንብሮች', paper: 'የወረቀት ገጽታ',
+            linen: 'ሊነን', branna: 'ብራና', ink: 'ቀለም', font: 'የፊደል ቅርጽ', serif: 'ሰሪፍ',
+            sans: 'ሳንስ-ሰሪፍ', lineHeight: 'የመስመር ርቀት', paragraphSpacing: 'የአንቀጽ ክፍተት',
+            compact: 'ጥቅጥቅ ያለ', standard: 'መደበኛ', spacious: 'ሰፊ', readingWidth: 'የንባብ ስፋት',
+            narrow: 'ጠባብ', wide: 'ሰፊ', textSize: 'የጽሑፍ መጠን', decreaseSize: 'የጽሑፍ መጠን ቀንስ',
+            increaseSize: 'የጽሑፍ መጠን ጨምር', reset: 'የገጽታ ቅንብሮችን ወደ ነባሪ መመለስ',
+            defaults: 'ነባሪዎች፦ የስርዓቱ ገጽታ፣ ሰሪፍ፣ 100% የጽሑፍ መጠን፣ መደበኛ የመስመር፣ የአንቀጽና የንባብ ስፋት።',
+            previousNext: 'ቀዳሚ / ቀጣይ'
+        }
+    };
+    const appearanceValues = {};
+    Object.entries(APPEARANCE_SETTINGS).forEach(([name, setting]) => {
+        const saved = localStorage.getItem(setting.key);
+        appearanceValues[name] = setting.values.includes(saved) ? saved : APPEARANCE_DEFAULTS[name];
+        document.documentElement.dataset[setting.attribute] = appearanceValues[name];
+    });
 
     function applyFontSize() {
         const rem = FONT_SIZES[fontIdx] + 'rem';
@@ -232,14 +278,45 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function syncThemeSwatches(theme) {
         swatchButtons.forEach((btn) => {
-            btn.classList.toggle('active', btn.dataset.setTheme === theme);
+            const selected = btn.dataset.setTheme === theme;
+            btn.classList.toggle('active', selected);
+            btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
         });
     }
 
-    function setTheme(theme) {
+    function syncAppearanceSettings() {
+        appearanceSettingButtons.forEach((btn) => {
+            const selected = appearanceValues[btn.dataset.appearanceSetting] === btn.dataset.value;
+            btn.classList.toggle('active', selected);
+            btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+        });
+    }
+
+    function setAppearanceSetting(name, value) {
+        const setting = APPEARANCE_SETTINGS[name];
+        if (!setting || !setting.values.includes(value)) return;
+        appearanceValues[name] = value;
+        document.documentElement.dataset[setting.attribute] = value;
+        localStorage.setItem(setting.key, value);
+        syncAppearanceSettings();
+    }
+
+    function updateAppearanceLanguage() {
+        const text = APPEARANCE_TEXT[currentLang] || APPEARANCE_TEXT.am;
+        document.querySelectorAll('[data-appearance-i18n]').forEach((element) => {
+            const value = text[element.dataset.appearanceI18n];
+            if (value) element.textContent = value;
+        });
+        document.querySelectorAll('[data-appearance-i18n-aria]').forEach((element) => {
+            const value = text[element.dataset.appearanceI18nAria];
+            if (value) element.setAttribute('aria-label', value);
+        });
+    }
+
+    function setTheme(theme, persist = true) {
         const safe = (theme === 'dark' || theme === 'sepia') ? theme : 'light';
         document.documentElement.setAttribute('data-theme', safe);
-        localStorage.setItem('theme', safe);
+        if (persist) localStorage.setItem('theme', safe);
         if (moonIcon && sunIcon) {
             moonIcon.style.display = safe === 'dark' ? 'none' : 'block';
             sunIcon.style.display = safe === 'dark' ? 'block' : 'none';
@@ -255,7 +332,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (stored === 'light' || stored === 'dark' || stored === 'sepia') {
             setTheme(stored);
         } else {
-            setTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+            setTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', false);
         }
     }
 
@@ -284,6 +361,20 @@ document.addEventListener('DOMContentLoaded', () => {
     swatchButtons.forEach((btn) => {
         btn.addEventListener('click', () => setTheme(btn.dataset.setTheme));
     });
+    appearanceSettingButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+            setAppearanceSetting(btn.dataset.appearanceSetting, btn.dataset.value);
+        });
+    });
+    if (appearanceResetBtn) {
+        appearanceResetBtn.addEventListener('click', () => {
+            Object.entries(APPEARANCE_DEFAULTS).forEach(([name, value]) => setAppearanceSetting(name, value));
+            localStorage.removeItem('theme');
+            setTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', false);
+            fontIdx = 2;
+            applyFontSize();
+        });
+    }
     if (fontDecBtn) {
         fontDecBtn.addEventListener('click', () => {
             fontIdx = Math.max(0, fontIdx - 1);
@@ -297,6 +388,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
     applyFontSize();
+    syncAppearanceSettings();
 
     // --- Sidebar Chapter Quick-Filter ---
     const sidebarFilter = document.getElementById('sidebar-chapter-filter');
@@ -318,7 +410,14 @@ document.addEventListener('DOMContentLoaded', () => {
     enhanceInitialContent();
 
     function toggleLanguage() {
-        currentLang = currentLang === 'en' ? 'am' : 'en';
+        const nextLang = currentLang === 'en' ? 'am' : 'en';
+        if (!availableLanguages.has(nextLang)) {
+            showToast(nextLang === 'en'
+                ? 'English is not available for this book.'
+                : 'አማርኛ ለዚህ መጽሐፍ አይገኝም።');
+            return;
+        }
+        currentLang = nextLang;
         localStorage.setItem('lang', currentLang);
         document.cookie = `lang=${currentLang}; path=/; max-age=31536000; SameSite=Lax`;
         updateLanguageUI();
@@ -335,6 +434,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function updateLanguageUI() {
+        updateAppearanceLanguage();
         if (currentLang === 'en') {
             if (langBtnText) langBtnText.textContent = 'ወደ አማርኛ ቀይር (Switch to Amharic)';
             if (langBtn) langBtn.setAttribute('title', 'ወደ አማርኛ ቀይር (Switch to Amharic)');

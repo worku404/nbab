@@ -24,8 +24,19 @@
                 document.documentElement.setAttribute('data-theme', t);
                 var l = localStorage.getItem('lang');
                 if (l === 'am' || l === 'en') document.documentElement.setAttribute('lang', l);
+                var root = document.documentElement;
                 var fs = localStorage.getItem('nebab_reader_font_size');
-                if (fs) document.documentElement.style.setProperty('--reader-font-size', fs);
+                if (fs) root.style.setProperty('--reader-font-size', fs);
+                var settings = [
+                    ['nebab_reader_font_family', 'readerFont', ['serif', 'sans'], 'serif'],
+                    ['nebab_reader_line_height', 'readerLineHeight', ['compact', 'standard', 'spacious'], 'standard'],
+                    ['nebab_reader_paragraph_spacing', 'readerParagraphSpacing', ['compact', 'standard', 'spacious'], 'standard'],
+                    ['nebab_reader_width', 'readerWidth', ['narrow', 'standard', 'wide'], 'standard']
+                ];
+                settings.forEach(function (setting) {
+                    var saved = localStorage.getItem(setting[0]);
+                    root.dataset[setting[1]] = setting[2].indexOf(saved) !== -1 ? saved : setting[3];
+                });
             } catch (e) { }
         })();
     </script>
@@ -168,32 +179,59 @@
                     <div class="appearance-wrap" id="appearance-wrap">
                         <button type="button" class="icon-btn appearance-btn" id="appearance-toggle"
                             aria-haspopup="true" aria-expanded="false" aria-controls="appearance-popover"
-                            title="Reading appearance (Font & Paper)">Aa</button>
-                        <div class="appearance-popover hidden" id="appearance-popover" role="dialog" aria-label="Reading settings">
-                            <div class="appearance-group">
-                                <span class="appearance-label">Paper Surface</span>
+                            aria-label="Reading appearance" title="Reading appearance" data-appearance-i18n-aria="toggle">Aa</button>
+                        <div class="appearance-popover hidden" id="appearance-popover" role="dialog" aria-label="Reading settings" data-appearance-i18n-aria="settings">
+                            <div class="appearance-group" role="group" aria-labelledby="appearance-paper-label">
+                                <span class="appearance-label" id="appearance-paper-label" data-appearance-i18n="paper">Paper surface</span>
                                 <div class="theme-swatches">
-                                    <button type="button" class="theme-swatch-btn" data-set-theme="light">
-                                        <span class="swatch-dot swatch-dot--light"></span>Linen
-                                    </button>
-                                    <button type="button" class="theme-swatch-btn" data-set-theme="sepia">
-                                        <span class="swatch-dot swatch-dot--sepia"></span>Branna
-                                    </button>
-                                    <button type="button" class="theme-swatch-btn" data-set-theme="dark">
-                                        <span class="swatch-dot swatch-dot--dark"></span>Ink
-                                    </button>
+                                    <button type="button" class="theme-swatch-btn" data-set-theme="light" aria-pressed="false"><span class="swatch-dot swatch-dot--light" aria-hidden="true"></span><span data-appearance-i18n="linen">Linen</span></button>
+                                    <button type="button" class="theme-swatch-btn" data-set-theme="sepia" aria-pressed="false"><span class="swatch-dot swatch-dot--sepia" aria-hidden="true"></span><span data-appearance-i18n="branna">Branna</span></button>
+                                    <button type="button" class="theme-swatch-btn" data-set-theme="dark" aria-pressed="false"><span class="swatch-dot swatch-dot--dark" aria-hidden="true"></span><span data-appearance-i18n="ink">Ink</span></button>
                                 </div>
                             </div>
-                            <div class="appearance-group">
-                                <span class="appearance-label">Text Size</span>
+                            <div class="appearance-group" role="group" aria-labelledby="appearance-font-label">
+                                <span class="appearance-label" id="appearance-font-label" data-appearance-i18n="font">Typeface</span>
+                                <div class="appearance-options appearance-options--two">
+                                    <button type="button" class="appearance-option" data-appearance-setting="font" data-value="serif" aria-pressed="false" data-appearance-i18n="serif">Serif</button>
+                                    <button type="button" class="appearance-option" data-appearance-setting="font" data-value="sans" aria-pressed="false" data-appearance-i18n="sans">Sans-serif</button>
+                                </div>
+                            </div>
+                            <div class="appearance-group" role="group" aria-labelledby="appearance-line-height-label">
+                                <span class="appearance-label" id="appearance-line-height-label" data-appearance-i18n="lineHeight">Line height</span>
+                                <div class="appearance-options">
+                                    <button type="button" class="appearance-option" data-appearance-setting="lineHeight" data-value="compact" aria-pressed="false" data-appearance-i18n="compact">Compact</button>
+                                    <button type="button" class="appearance-option" data-appearance-setting="lineHeight" data-value="standard" aria-pressed="false" data-appearance-i18n="standard">Standard</button>
+                                    <button type="button" class="appearance-option" data-appearance-setting="lineHeight" data-value="spacious" aria-pressed="false" data-appearance-i18n="spacious">Spacious</button>
+                                </div>
+                            </div>
+                            <div class="appearance-group" role="group" aria-labelledby="appearance-paragraph-label">
+                                <span class="appearance-label" id="appearance-paragraph-label" data-appearance-i18n="paragraphSpacing">Paragraph spacing</span>
+                                <div class="appearance-options">
+                                    <button type="button" class="appearance-option" data-appearance-setting="paragraphSpacing" data-value="compact" aria-pressed="false" data-appearance-i18n="compact">Compact</button>
+                                    <button type="button" class="appearance-option" data-appearance-setting="paragraphSpacing" data-value="standard" aria-pressed="false" data-appearance-i18n="standard">Standard</button>
+                                    <button type="button" class="appearance-option" data-appearance-setting="paragraphSpacing" data-value="spacious" aria-pressed="false" data-appearance-i18n="spacious">Spacious</button>
+                                </div>
+                            </div>
+                            <div class="appearance-group" role="group" aria-labelledby="appearance-width-label">
+                                <span class="appearance-label" id="appearance-width-label" data-appearance-i18n="readingWidth">Reading width</span>
+                                <div class="appearance-options">
+                                    <button type="button" class="appearance-option" data-appearance-setting="width" data-value="narrow" aria-pressed="false" data-appearance-i18n="narrow">Narrow</button>
+                                    <button type="button" class="appearance-option" data-appearance-setting="width" data-value="standard" aria-pressed="false" data-appearance-i18n="standard">Standard</button>
+                                    <button type="button" class="appearance-option" data-appearance-setting="width" data-value="wide" aria-pressed="false" data-appearance-i18n="wide">Wide</button>
+                                </div>
+                            </div>
+                            <div class="appearance-group" role="group" aria-labelledby="appearance-size-label">
+                                <span class="appearance-label" id="appearance-size-label" data-appearance-i18n="textSize">Text size</span>
                                 <div class="size-stepper">
-                                    <button type="button" class="size-step-btn" id="font-dec-btn" aria-label="Decrease text size">A−</button>
+                                    <button type="button" class="size-step-btn" id="font-dec-btn" aria-label="Decrease text size" data-appearance-i18n-aria="decreaseSize">A−</button>
                                     <span class="size-step-value" id="font-size-readout">100%</span>
-                                    <button type="button" class="size-step-btn" id="font-inc-btn" aria-label="Increase text size">A+</button>
+                                    <button type="button" class="size-step-btn" id="font-inc-btn" aria-label="Increase text size" data-appearance-i18n-aria="increaseSize">A+</button>
                                 </div>
                             </div>
+                            <p class="appearance-defaults" data-appearance-i18n="defaults">Defaults: system theme, Serif, 100% text size, standard spacing and width.</p>
+                            <button type="button" class="appearance-reset" id="appearance-reset" data-appearance-i18n="reset">Reset appearance</button>
                             <div class="kbd-hint">
-                                <span>Prev / Next</span>
+                                <span data-appearance-i18n="previousNext">Prev / Next</span>
                                 <span><kbd>←</kbd> <kbd>→</kbd></span>
                             </div>
                         </div>
@@ -234,6 +272,7 @@
                 data-law-id="{{ active_section.id }}"
                 data-book-slug="{{ book.slug }}"
                 data-book-format="{{ book.format }}"
+                data-available-languages="{{ book.languages | join(',') }}"
                 data-has-audio="{{ 'true' if book.has_audio else 'false' }}"
                 data-total-chapters="{{ book.total_chapters }}"
                 data-chapter-label-am="{{ book.chapter_label_am }}"
@@ -296,7 +335,9 @@
                     </div>
 
                     <div class="lang-fallback-notice" id="lang-fallback-notice" {% if active_section.exact_language %}hidden{% endif %}>
-                        English translation is not available for this book yet — displaying the Amharic text.
+                        <span data-am="ይህ ምዕራፍ በአማርኛ አይገኝም። ከሚገኙ ቋንቋዎች አንዱን ይምረጡ።" data-en="This chapter is not available in English. Choose one of the available languages.">
+                            {{ 'This chapter is not available in English. Choose one of the available languages.' if ui_lang == 'en' else 'ይህ ምዕራፍ በአማርኛ አይገኝም። ከሚገኙ ቋንቋዎች አንዱን ይምረጡ።' }}
+                        </span>
                     </div>
 
                     <div class="reader-body {% if active_section.format == 'markdown' %}markdown-body{% endif %} {% if not active_section.body %}coming-soon{% endif %}" id="view-law-body">
@@ -306,6 +347,10 @@
                         {% for paragraph in active_section.body.split('\n\n') %}
                         <p>{{ paragraph }}</p>
                         {% endfor %}
+                        {% elif active_section.language_unavailable %}
+                        {{ 'This language is not available for this book.' if ui_lang == 'en' else 'ይህ ቋንቋ ለዚህ መጽሐፍ አይገኝም።' }}
+                        {% elif active_section.chapter_version_missing %}
+                        {{ 'This chapter has no saved version in this language yet.' if ui_lang == 'en' else 'ይህ ምዕራፍ በዚህ ቋንቋ ገና አልተቀመጠም።' }}
                         {% else %}
                         ይህ ክፍል ገና አልተተረጎመም። በቅርቡ ይደርሳል! (This chapter has not been translated yet. Coming soon!)
                         {% endif %}

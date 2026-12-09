@@ -134,16 +134,20 @@ class DatabaseBookRepository:
             )
         return clean
 
-    @staticmethod
-    def _row_to_book_dict(row: Any) -> dict[str, Any]:
+    def _row_to_book_dict(self, row: Any) -> dict[str, Any]:
         raw_languages = json.loads(row["languages_json"] or '["am"]')
         languages = [_normalize_lang(code) for code in raw_languages if str(code).strip()] or ["am"]
-        lang = languages[0]
-        total_chapters = int(row["chapter_count"])
-        total_words = int(row["word_count"])
-        total_secs = int(row["total_seconds"])
         slug = row["slug"]
         cover_key = row["cover_key"]
+        stats = self._get_language_stats(slug)
+        if not stats:
+            lang = languages[0]
+            stats[lang] = {
+                "chapter_count": int(row["chapter_count"]),
+                "total_chapters": int(row["chapter_count"]),
+                "word_count": int(row["word_count"]),
+                "total_seconds": int(row["total_seconds"]),
+            }
 
         return {
             "slug": slug,
@@ -164,16 +168,33 @@ class DatabaseBookRepository:
             "chapter_label_am": row["chapter_label_am"],
             "status": row["status"],
             "rejection_reason": row["rejection_reason"],
-            "stats": {
-                lang: {
-                    "chapter_count": total_chapters,
-                    "total_chapters": total_chapters,
-                    "word_count": total_words,
-                    "total_seconds": total_secs,
-                }
-            },
+            "stats": stats,
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
+        }
+
+    def _get_language_stats(self, book_slug: str) -> dict[str, dict[str, int]]:
+        cur = self.db_service.execute(
+            """
+            SELECT language, COUNT(DISTINCT chapter_id) AS chapter_count,
+                   COALESCE(SUM(word_count), 0) AS word_count,
+                   COALESCE(SUM(reading_seconds), 0) AS total_seconds
+            FROM book_chapters
+            WHERE book_slug = ?
+            GROUP BY language
+            """,
+            (self._clean_slug(book_slug),),
+        )
+        rows = cur.fetchall()
+        cur.close()
+        return {
+            _normalize_lang(row["language"]): {
+                "chapter_count": int(row["chapter_count"]),
+                "total_chapters": int(row["chapter_count"]),
+                "word_count": int(row["word_count"]),
+                "total_seconds": int(row["total_seconds"]),
+            }
+            for row in rows
         }
 
     def create_book(
@@ -292,14 +313,18 @@ class DatabaseBookRepository:
     ) -> None:
         clean_slug = self._clean_slug(book_slug)
         default_lang = _normalize_lang(book_default_lang)
-        seen_ids: set[int] = set()
+        seen_chapters: set[tuple[int, str]] = set()
         for ch in chapters:
             cid = int(ch["id"])
-            if cid in seen_ids:
-                raise BookRepositoryError(f"Duplicate chapter id {cid}.", code="DUPLICATE_CHAPTER")
-            seen_ids.add(cid)
-
             lang = _normalize_lang(ch.get("language"), default=default_lang)
+            identity = (cid, lang)
+            if identity in seen_chapters:
+                raise BookRepositoryError(
+                    f"Duplicate chapter id {cid} for language '{lang}'.",
+                    code="DUPLICATE_CHAPTER",
+                )
+            seen_chapters.add(identity)
+
             title = (ch.get("title") or "").strip()
             if not title:
                 raise BookRepositoryError(f"Chapter {cid} missing title.", code="INVALID_CHAPTER")
@@ -313,8 +338,7 @@ class DatabaseBookRepository:
 
             conflict_clause = (
                 """
-                ON CONFLICT (book_slug, chapter_id) DO UPDATE SET
-                    language = excluded.language,
+                ON CONFLICT (book_slug, chapter_id, language) DO UPDATE SET
                     title = excluded.title,
                     body_markdown = excluded.body_markdown,
                     body_html = excluded.body_html,
@@ -456,16 +480,24 @@ class DatabaseBookRepository:
 
     def _recalculate_totals(self, book_slug: str) -> None:
         clean_slug = self._clean_slug(book_slug)
+        book_cur = self.db_service.execute(
+            "SELECT languages_json FROM books WHERE slug = ?", (clean_slug,)
+        )
+        book_row = book_cur.fetchone()
+        book_cur.close()
+        languages = json.loads(book_row["languages_json"] or '["am"]') if book_row else ["am"]
+        primary_lang = _normalize_lang(languages[0] if languages else "am")
+
         cur = self.db_service.execute(
             """
             SELECT
-                COUNT(*) AS cnt,
-                COALESCE(SUM(word_count), 0) AS words,
-                COALESCE(SUM(reading_seconds), 0) AS secs
+                COUNT(DISTINCT chapter_id) AS cnt,
+                COALESCE(SUM(CASE WHEN language = ? THEN word_count ELSE 0 END), 0) AS words,
+                COALESCE(SUM(CASE WHEN language = ? THEN reading_seconds ELSE 0 END), 0) AS secs
             FROM book_chapters
             WHERE book_slug = ?
             """,
-            (clean_slug,),
+            (primary_lang, primary_lang, clean_slug),
         )
         agg = cur.fetchone()
         cur.close()
@@ -489,7 +521,12 @@ class DatabaseBookRepository:
         if not book:
             return []
         cur = self.db_service.execute(
-            "SELECT chapter_id, language, title, review_note FROM book_chapters WHERE book_slug = ? ORDER BY chapter_id ASC",
+            """
+            SELECT chapter_id, language, title, review_note
+            FROM book_chapters
+            WHERE book_slug = ?
+            ORDER BY chapter_id ASC, language ASC
+            """,
             (clean_slug,),
         )
         rows = cur.fetchall()
@@ -497,27 +534,40 @@ class DatabaseBookRepository:
 
         label_am = book.get("chapter_label_am", "ምዕራፍ")
         label_en = book.get("chapter_label_en", "Chapter")
-        items: list[dict[str, Any]] = []
+        items_by_id: dict[int, dict[str, Any]] = {}
         for row in rows:
             cid = int(row["chapter_id"])
             lang = _normalize_lang(row["language"])
-            title = row["title"]
-            items.append({
+            item = items_by_id.setdefault(cid, {
                 "id": cid,
                 "language": lang,
+                "languages": [],
                 "label": f"{label_am} {cid}",
                 "label_en": f"{label_en} {cid}",
-                "title": title if lang == "am" else "",
-                "title_en": title if lang != "am" else "",
-                "needs_review": bool((row["review_note"] or "").strip()),
+                "title": "",
+                "title_en": "",
+                "needs_review": False,
             })
-        return items
+            if lang not in item["languages"]:
+                item["languages"].append(lang)
+            if lang == "am":
+                item["title"] = row["title"]
+            elif lang == "en":
+                item["title_en"] = row["title"]
+            item["needs_review"] = item["needs_review"] or bool((row["review_note"] or "").strip())
+        return list(items_by_id.values())
 
-    def get_chapter(self, book_slug: str, chapter_id: int) -> Optional[dict[str, Any]]:
+    def get_chapter(
+        self, book_slug: str, chapter_id: int, language: Optional[str] = None
+    ) -> Optional[dict[str, Any]]:
         clean_slug = self._clean_slug(book_slug)
+        book = self.get_book(clean_slug)
+        if not book:
+            return None
+        lang = _normalize_lang(language, default=book["languages"][0])
         cur = self.db_service.execute(
-            "SELECT * FROM book_chapters WHERE book_slug = ? AND chapter_id = ?",
-            (clean_slug, chapter_id),
+            "SELECT * FROM book_chapters WHERE book_slug = ? AND chapter_id = ? AND language = ?",
+            (clean_slug, chapter_id, lang),
         )
         row = cur.fetchone()
         cur.close()
@@ -596,6 +646,7 @@ class DatabaseBookRepository:
         body_markdown: str,
         is_admin: bool = False,
         clear_review_note: bool = True,
+        language: Optional[str] = None,
     ) -> dict[str, Any]:
         clean_slug = self._clean_slug(book_slug)
         book = self.get_book(clean_slug)
@@ -603,6 +654,7 @@ class DatabaseBookRepository:
             raise BookNotFoundError(f"Book '{book_slug}' not found.")
         if not BookAccessPolicy.can_edit(book, actor_username, is_admin=is_admin):
             raise BookAccessError("You do not have permission to edit this book.")
+        lang = _normalize_lang(language, default=book["languages"][0])
         if not title or not title.strip():
             raise BookRepositoryError("Chapter title cannot be empty.", code="INVALID_CHAPTER")
         if body_markdown is None or not body_markdown.strip():
@@ -618,9 +670,9 @@ class DatabaseBookRepository:
                 UPDATE book_chapters
                 SET title = ?, body_markdown = ?, body_html = ?, word_count = ?,
                     reading_seconds = ?{note_sql}, updated_at = CURRENT_TIMESTAMP
-                WHERE book_slug = ? AND chapter_id = ?
+                WHERE book_slug = ? AND chapter_id = ? AND language = ?
                 """,
-                (title.strip(), body_markdown, body_html, wc, secs, clean_slug, chapter_id),
+                (title.strip(), body_markdown, body_html, wc, secs, clean_slug, chapter_id, lang),
             )
             if cur.rowcount == 0:
                 cur.close()
@@ -635,7 +687,7 @@ class DatabaseBookRepository:
             self.db_service.rollback()
             raise BookRepositoryError(f"Failed updating chapter {chapter_id}: {exc}") from exc
 
-        updated = self.get_chapter(clean_slug, chapter_id)
+        updated = self.get_chapter(clean_slug, chapter_id, language=lang)
         assert updated is not None
         return updated
 
@@ -646,6 +698,7 @@ class DatabaseBookRepository:
         actor_username: str,
         title: str,
         is_admin: bool = False,
+        language: Optional[str] = None,
     ) -> dict[str, Any]:
         clean_slug = self._clean_slug(book_slug)
         book = self.get_book(clean_slug)
@@ -653,13 +706,14 @@ class DatabaseBookRepository:
             raise BookNotFoundError(f"Book '{book_slug}' not found.")
         if not BookAccessPolicy.can_edit(book, actor_username, is_admin=is_admin):
             raise BookAccessError("You do not have permission to edit this book.")
+        lang = _normalize_lang(language, default=book["languages"][0])
         clean_title = str(title or "").strip()
         if not clean_title:
             raise BookRepositoryError("Chapter title cannot be empty.", code="INVALID_CHAPTER")
         try:
             cur = self.db_service.execute(
-                "UPDATE book_chapters SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE book_slug = ? AND chapter_id = ?",
-                (clean_title, clean_slug, chapter_id),
+                "UPDATE book_chapters SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE book_slug = ? AND chapter_id = ? AND language = ?",
+                (clean_title, clean_slug, chapter_id, lang),
             )
             if cur.rowcount == 0:
                 cur.close()
@@ -672,7 +726,7 @@ class DatabaseBookRepository:
         except Exception as exc:
             self.db_service.rollback()
             raise BookRepositoryError(f"Failed updating chapter {chapter_id} title: {exc}") from exc
-        updated = self.get_chapter(clean_slug, chapter_id)
+        updated = self.get_chapter(clean_slug, chapter_id, language=lang)
         assert updated is not None
         return updated
 

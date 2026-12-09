@@ -44,7 +44,8 @@
          data-author-en="{{ book.author_en }}"
          data-author-am="{{ book.author_am }}"
          data-desc-en="{{ book.description_en }}"
-         data-desc-am="{{ book.description_am }}">
+         data-desc-am="{{ book.description_am }}"
+         data-content-language="{{ selected_language }}">
 
         <aside class="sidebar" id="sidebar" aria-label="Chapters navigation">
             <div class="sidebar-header">
@@ -73,24 +74,29 @@
             <nav class="sidebar-nav" aria-label="Chapters">
                 <ol class="law-list">
                     {% for ch in chapters_sidebar %}
+                    {% set chapter_title = ch.title if selected_language == 'am' else ch.title_en %}
+                    {% set chapter_version_available = selected_language in ch.languages %}
                     <li class="draft-sidebar-item">
-                        <a href="{{ url_for('main.draft_editor_page', slug=book.slug, chapter=ch.id) }}"
-                           class="sidebar-link {% if selected_chapter and selected_chapter.id == ch.id %}active{% endif %}"
+                        <a href="{{ url_for('main.draft_editor_page', slug=book.slug, chapter=ch.id, lang=selected_language) }}"
+                           class="sidebar-link {% if selected_chapter_id == ch.id %}active{% endif %}"
                            data-chapter-id="{{ ch.id }}"
-                           data-title-language="{{ ch.language }}"
+                           data-title-language="{{ selected_language }}"
                            data-title-am="{{ ch.title }}"
                            data-title-en="{{ ch.title_en }}"
-                           {% if selected_chapter and selected_chapter.id == ch.id %}aria-current="page"{% endif %}>
+                           {% if selected_chapter_id == ch.id %}aria-current="page"{% endif %}>
                             <span class="law-number">{{ ch.id }}</span>
-                            <span class="law-name">{{ ch.title or ch.title_en }}</span>
+                            <span class="law-name">{{ chapter_title or ('Unavailable' if ui_lang == 'en' else 'አይገኝም') }}</span>
                             {% if ch.needs_review %}<span class="boundary-review-dot" title="Chapter boundary needs review" aria-label="Chapter boundary needs review">!</span>{% endif %}
                             <span class="law-dot filled" title="Draft chapter"></span>
                         </a>
+                        {% if chapter_version_available %}
                         <input class="draft-sidebar-title-input" data-chapter-id="{{ ch.id }}"
-                               data-saved-title="{{ ch.title or ch.title_en }}"
-                               aria-label="Edit chapter {{ ch.id }} heading" value="{{ ch.title or ch.title_en }}" hidden>
+                               data-language="{{ selected_language }}"
+                               data-saved-title="{{ chapter_title }}"
+                               aria-label="Edit chapter {{ ch.id }} heading" value="{{ chapter_title }}" hidden>
                         <button type="button" class="draft-sidebar-title-toggle" data-chapter-id="{{ ch.id }}"
                                 aria-label="Edit chapter {{ ch.id }} heading" title="Edit heading">Edit</button>
+                        {% endif %}
                     </li>
                     {% endfor %}
                 </ol>
@@ -266,8 +272,27 @@
                         </div>
                     </section>
 
+                    <nav class="editor-language-switch" aria-label="Chapter language">
+                        {% for language in ['am', 'en'] %}
+                            {% if language in book.languages %}
+                            <a href="{{ url_for('main.draft_editor_page', slug=book.slug, chapter=selected_chapter_id or '', lang=language) }}"
+                               class="editor-language-option {% if selected_language == language %}active{% endif %}"
+                               {% if selected_language == language %}aria-current="page"{% endif %}>
+                                {{ 'Amharic / አማርኛ' if language == 'am' else 'English' }}
+                            </a>
+                            {% else %}
+                            <span class="editor-language-option unavailable" aria-disabled="true" title="{{ 'Unavailable for this book' if ui_lang == 'en' else 'ለዚህ መጽሐፍ አይገኝም' }}">
+                                {{ 'Amharic / አማርኛ' if language == 'am' else 'English' }}
+                                <small>{{ 'Unavailable' if ui_lang == 'en' else 'አይገኝም' }}</small>
+                            </span>
+                            {% endif %}
+                        {% endfor %}
+                    </nav>
+
                     {% if selected_chapter %}
-                    <article class="law-article" id="chapter-editor" data-chapter-id="{{ selected_chapter.id }}">
+                    <article class="law-article" id="chapter-editor"
+                             data-chapter-id="{{ selected_chapter.id }}"
+                             data-language="{{ selected_language }}">
                         <header class="law-header">
                             <span class="law-eyebrow" id="chapter-eyebrow-label">{{ selected_chapter.title }}</span>
                             {% if selected_chapter.review_note %}
@@ -313,6 +338,16 @@
                         </div>
                         {% endif %}
                     </article>
+                    {% elif chapters_sidebar %}
+                    <div class="upload-card" role="status">
+                        <p class="upload-card-desc">
+                            {% if not selected_language_available %}
+                                {{ 'This language is not available for this book.' if ui_lang == 'en' else 'ይህ ቋንቋ ለዚህ መጽሐፍ አይገኝም።' }}
+                            {% else %}
+                                {{ 'This chapter has no saved version in the selected language.' if ui_lang == 'en' else 'ይህ ምዕራፍ በተመረጠው ቋንቋ አልተቀመጠም።' }}
+                            {% endif %}
+                        </p>
+                    </div>
                     {% else %}
                     <div class="upload-card">
                         <p class="upload-card-desc">No chapters remain in this draft.</p>

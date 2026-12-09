@@ -209,3 +209,91 @@ def test_pdf_job_quotas_and_lifecycle(app):
         for idx in range(3):
             adm_job = jobs.create_job("boss_admin", f"uploads/adm-{idx}.pdf", 1024, is_admin=True)
             assert adm_job["status"] == JobStatus.UPLOADING
+
+
+def test_database_chapters_store_and_edit_each_language_independently(app):
+    with app.app_context():
+        app.user_service.create_user("bilingual_author", "pass")
+        repo = app.book_repository
+        repo.create_book(
+            slug="bilingual-draft",
+            owner_username="bilingual_author",
+            title_en="Bilingual Draft",
+            title_am="ሁለት ቋንቋ ረቂቅ",
+            languages=["en", "am"],
+        )
+        repo.upsert_chapters("bilingual-draft", [
+            {"id": 1, "language": "en", "title": "Opening", "body_markdown": "English body."},
+            {"id": 1, "language": "am", "title": "መግቢያ", "body_markdown": "የአማርኛ አካል።"},
+        ])
+
+        english = repo.get_chapter("bilingual-draft", 1, language="en")
+        amharic = repo.get_chapter("bilingual-draft", 1, language="am")
+        assert english["title"] == "Opening"
+        assert amharic["title"] == "መግቢያ"
+        assert repo.get_chapter("bilingual-draft", 1, language="fr") is None
+
+        sidebar = repo.get_chapters_sidebar("bilingual-draft")
+        assert len(sidebar) == 1
+        assert sidebar[0]["languages"] == ["am", "en"]
+        assert sidebar[0]["title"] == "መግቢያ"
+        assert sidebar[0]["title_en"] == "Opening"
+
+        stats = repo.get_book("bilingual-draft")["stats"]
+        assert stats["en"]["chapter_count"] == 1
+        assert stats["am"]["chapter_count"] == 1
+
+        updated = repo.update_chapter(
+            "bilingual-draft", 1, "bilingual_author", "Start", "Updated English body.",
+            language="en",
+        )
+        assert updated["title"] == "Start"
+        assert repo.get_chapter("bilingual-draft", 1, language="am")["title"] == "መግቢያ"
+
+        repo.delete_chapter("bilingual-draft", 1, "bilingual_author")
+        assert repo.get_chapter("bilingual-draft", 1, language="en") is None
+        assert repo.get_chapter("bilingual-draft", 1, language="am") is None
+
+
+def test_editor_preserves_and_edits_the_selected_chapter_language(app, client):
+    with app.app_context():
+        app.user_service.create_user("editor_author", "pass")
+        repo = app.book_repository
+        repo.create_book(
+            slug="editor-bilingual",
+            owner_username="editor_author",
+            title_en="Editor Book",
+            title_am="የአርታዒ መጽሐፍ",
+            languages=["en", "am"],
+        )
+        repo.upsert_chapters("editor-bilingual", [
+            {"id": 1, "language": "en", "title": "English heading", "body_markdown": "English body."},
+            {"id": 1, "language": "am", "title": "የአማርኛ ርዕስ", "body_markdown": "የአማርኛ አካል።"},
+            {"id": 2, "language": "am", "title": "ሁለተኛ ምዕራፍ", "body_markdown": "የሁለተኛ ምዕራፍ ይዘት።"},
+        ])
+
+    login = client.post("/api/auth/login", json={"username": "editor_author", "password": "pass"})
+    assert login.status_code == 200
+
+    english_page = client.get("/books/editor-bilingual/edit?chapter=1&lang=en")
+    assert english_page.status_code == 200
+    assert b'data-language="en"' in english_page.data
+    assert b"English body." in english_page.data
+    assert b"English heading" in english_page.data
+
+    missing_translation = client.get("/books/editor-bilingual/edit?chapter=2&lang=en")
+    assert missing_translation.status_code == 200
+    assert b"This chapter has no saved version in the selected language." in missing_translation.data
+
+    invalid_language = client.get("/books/editor-bilingual/edit?chapter=1&lang=fr")
+    assert invalid_language.status_code == 200
+    assert "ይህ ቋንቋ ለዚህ መጽሐፍ አይገኝም።".encode() in invalid_language.data
+
+    saved = client.put(
+        "/api/books/editor-bilingual/chapters/1",
+        json={"title": "Edited English", "body_markdown": "Edited English body.", "language": "en"},
+    )
+    assert saved.status_code == 200
+    with app.app_context():
+        assert app.book_repository.get_chapter("editor-bilingual", 1, language="en")["title"] == "Edited English"
+        assert app.book_repository.get_chapter("editor-bilingual", 1, language="am")["title"] == "የአማርኛ ርዕስ"

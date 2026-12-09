@@ -385,10 +385,25 @@ def read_book(slug):
         slug, chapter_id, lang=ui_lang, viewer_username=username, is_admin=is_admin
     )
     if not active_section:
-        chapter_id = sections[0]['id'] if sections else 1
-        active_section = current_app.book_service.get_chapter(
-            slug, chapter_id, lang=ui_lang, viewer_username=username, is_admin=is_admin
+        language_unavailable = ui_lang not in book.get('languages', [])
+        chapter_version_missing = not language_unavailable
+        label_prefix = book.get(
+            'chapter_label_en' if ui_lang == 'en' else 'chapter_label_am',
+            'Chapter' if ui_lang == 'en' else 'ምዕራፍ',
         )
+        active_section = {
+            'id': chapter_id,
+            'label': f'{label_prefix} {chapter_id}',
+            'title': '',
+            'body': '',
+            'body_html': '',
+            'format': book.get('format', 'markdown'),
+            'language': ui_lang,
+            'exact_language': not language_unavailable,
+            'language_unavailable': language_unavailable,
+            'chapter_version_missing': chapter_version_missing,
+            'reading_seconds': 0,
+        }
 
     completed_laws = []
     if username and db_available:
@@ -440,11 +455,24 @@ def _chapter_json_payload(slug: str, chapter_id: int, lang: str):
     if not book:
         return jsonify({'error': 'Book not found'}), 404
 
+    requested_lang = (lang or 'am').strip().lower()
     chapter = current_app.book_service.get_chapter(
-        slug, chapter_id, lang=lang, viewer_username=username, is_admin=is_admin
+        slug, chapter_id, lang=requested_lang, viewer_username=username, is_admin=is_admin
     )
     if not chapter:
-        return jsonify({'error': 'Section not found'}), 404
+        chapter_ids = {
+            int(item['id'])
+            for item in current_app.book_service.get_chapters_sidebar(
+                slug, viewer_username=username, is_admin=is_admin
+            )
+        }
+        if requested_lang not in book.get('languages', []) or chapter_id in chapter_ids:
+            return jsonify({
+                'error': f"Chapter {chapter_id} is not available in '{requested_lang}'.",
+                'code': 'LANGUAGE_UNAVAILABLE',
+                'available_languages': book.get('languages', []),
+            }), 404
+        return jsonify({'error': 'Chapter not found.', 'code': 'CHAPTER_NOT_FOUND'}), 404
     if db_available and username:
         likes_count = current_app.likes_service.get_likes(chapter_id, book_slug=slug)
         has_liked = current_app.likes_service.has_liked(username, chapter_id, book_slug=slug)
@@ -778,9 +806,10 @@ def presign_pdf_upload():
         if not _SHA256_RE.match(pdf_sha256):
             return jsonify({'error': 'sha256 must be a 64-character hex digest.'}), 400
 
-    raw_translate = data.get('translate_to_amharic', False)
-    if not isinstance(raw_translate, bool):
-        return jsonify({'error': 'translate_to_amharic must be a boolean.'}), 400
+    if data.get('translate_to_amharic') not in (None, False):
+        return jsonify({
+            'error': 'Translation is selected automatically from the PDF language.'
+        }), 400
 
     pdf_b2_key = f"uploads/{username}/{uuid.uuid4().hex}.pdf"
 
@@ -791,7 +820,6 @@ def presign_pdf_upload():
             file_size_bytes=raw_size,
             pdf_sha256=pdf_sha256,
             is_admin=is_admin,
-            translate_to_amharic=raw_translate,
         )
     except PdfJobValidationError as exc:
         return jsonify({'error': str(exc)}), 400
@@ -1264,14 +1292,31 @@ def draft_editor_page(slug):
         abort(404)
 
     chapters_sidebar = current_app.book_repository.get_chapters_sidebar(slug)
+    available_languages = book.get('languages', ['am'])
+    requested_language = request.args.get('lang')
+    if requested_language is None:
+        selected_language = ui_lang if ui_lang in available_languages else available_languages[0]
+    else:
+        selected_language = requested_language.strip().lower().replace('_', '-').split('-')[0]
+        selected_language = {
+            'amh': 'am', 'amharic': 'am', 'eng': 'en', 'english': 'en',
+        }.get(selected_language, selected_language)
+    selected_language_available = selected_language in available_languages
+
     raw_chapter = request.args.get('chapter')
+    selected_chapter_id = None
     selected_chapter = None
     if chapters_sidebar:
+        chapter_ids = [int(ch['id']) for ch in chapters_sidebar]
         try:
-            target_id = int(raw_chapter) if raw_chapter else int(chapters_sidebar[0]['id'])
+            candidate_id = int(raw_chapter) if raw_chapter else chapter_ids[0]
         except (ValueError, TypeError):
-            target_id = int(chapters_sidebar[0]['id'])
-        selected_chapter = current_app.book_repository.get_chapter(slug, target_id)
+            candidate_id = chapter_ids[0]
+        selected_chapter_id = candidate_id if candidate_id in chapter_ids else chapter_ids[0]
+        if selected_language_available:
+            selected_chapter = current_app.book_repository.get_chapter(
+                slug, selected_chapter_id, language=selected_language
+            )
 
     secs_am = current_app.book_service.get_total_seconds(book, 'am')
     secs_en = current_app.book_service.get_total_seconds(book, 'en')
@@ -1290,6 +1335,9 @@ def draft_editor_page(slug):
         total_chapters=len(chapters_sidebar),
         chapters_sidebar=chapters_sidebar,
         selected_chapter=selected_chapter,
+        selected_chapter_id=selected_chapter_id,
+        selected_language=selected_language,
+        selected_language_available=selected_language_available,
     )
 
 
@@ -1343,6 +1391,8 @@ def update_book_chapter_api(slug, chapter_id):
     if not isinstance(data, dict):
         return jsonify({'error': 'JSON request body is required.'}), 400
 
+    language = str(data.get('language') or request.args.get('lang') or '').strip().lower() or None
+
     if 'body_markdown' not in data:
         try:
             updated = current_app.book_repository.update_chapter_title(
@@ -1351,6 +1401,7 @@ def update_book_chapter_api(slug, chapter_id):
                 actor_username=username,
                 title=data.get('title', ''),
                 is_admin=is_admin,
+                language=language,
             )
         except BookNotFoundError as exc:
             return jsonify({'error': str(exc)}), 404
@@ -1371,6 +1422,7 @@ def update_book_chapter_api(slug, chapter_id):
             title=title,
             body_markdown=body_markdown,
             is_admin=is_admin,
+            language=language,
         )
     except BookNotFoundError as exc:
         return jsonify({'error': str(exc)}), 404
