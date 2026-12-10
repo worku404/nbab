@@ -1000,20 +1000,26 @@ document.addEventListener("DOMContentLoaded", () => {
     const nextId = adjacentSidebarChapterId(currentLawId, 1);
     if (prevLawBtn) {
       prevLawBtn.disabled = previousId === null;
-      if (prevLawHint) prevLawHint.textContent = s.prev;
-      if (prevLawTarget)
-        prevLawTarget.textContent = s.label(previousId ?? currentLawId);
+      if (prevLawHint && prevLawHint.textContent !== s.prev)
+        prevLawHint.textContent = s.prev;
+      const label = s.label(previousId ?? currentLawId);
+      if (prevLawTarget && prevLawTarget.textContent !== label)
+        prevLawTarget.textContent = label;
     }
     if (nextLawBtn) {
       nextLawBtn.disabled = nextId === null;
-      if (nextLawHint) nextLawHint.textContent = s.next;
-      if (nextLawTarget)
-        nextLawTarget.textContent = s.label(nextId ?? currentLawId);
+      if (nextLawHint && nextLawHint.textContent !== s.next)
+        nextLawHint.textContent = s.next;
+      const label = s.label(nextId ?? currentLawId);
+      if (nextLawTarget && nextLawTarget.textContent !== label)
+        nextLawTarget.textContent = label;
     }
     if (pagerStatus) {
       const done = completedLaws.has(currentLawId);
+      const statusText = done ? s.lawComplete(currentLawId) : "";
       pagerStatus.hidden = !done;
-      pagerStatus.textContent = done ? s.lawComplete(currentLawId) : "";
+      if (pagerStatus.textContent !== statusText)
+        pagerStatus.textContent = statusText;
     }
   }
 
@@ -1981,7 +1987,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   updateProgressUI();
   syncSidebarCompletion();
-  updateReadProgress();
 
   let toastTimeout;
   function showToast(message) {
@@ -1991,5 +1996,18 @@ document.addEventListener("DOMContentLoaded", () => {
     toastTimeout = setTimeout(() => toast.classList.remove("show"), 3500);
   }
 
-  loadLaw(currentLawId, false);
+  const initialChapter = readerChapters.querySelector(".reader-chapter");
+  if (
+    initialChapter &&
+    readerViewport.dataset.renderedLanguage === currentLang
+  ) {
+    currentLawId = Number(initialChapter.dataset.chapterId);
+    if (window.requestIdleCallback) {
+      window.requestIdleCallback(() => appendNextChapters(), { timeout: 1200 });
+    } else {
+      window.setTimeout(() => appendNextChapters(), 250);
+    }
+  } else {
+    loadLaw(currentLawId, false);
+  }
 });

@@ -82,6 +82,20 @@ def test_books_catalog_pagination_and_details(client):
     assert missing.status_code == 404
 
 
+def test_reader_renders_initial_chapter_and_pager_server_side(client):
+    response = client.get('/books/the-48-laws-of-power/read?chapter=2&lang=en')
+    assert response.status_code == 200
+    html = response.data.decode('utf-8')
+    assert 'data-rendered-language="en"' in html
+    previous_target_start = html.index('id="prev-law-target"')
+    previous_target_end = html.index('</span>', previous_target_start)
+    next_target_start = html.index('id="next-law-target"')
+    next_target_end = html.index('</span>', next_target_start)
+    assert html[previous_target_start:previous_target_end].endswith('1')
+    assert html[next_target_start:next_target_end].endswith('3')
+    assert 'fonts.googleapis.com' not in html
+
+
 def test_enrollment_continue_recent_and_book_likes_flow(client):
     # Unauthenticated book like fails with 401
     unauth_like = client.post('/api/books/how-to-win-friends-and-influence-people/like')

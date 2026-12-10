@@ -75,23 +75,18 @@
             })();
         </script>
 
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-        <link
-            href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Menbere:wght@400;500;600;700&family=Noto+Serif+Ethiopic:wght@400;500;600;700&display=swap"
-            rel="stylesheet"
-        />
 
         <link
             rel="stylesheet"
-            href="{{ url_for('static', filename='css/style.css', v='3.7.0') }}"
+            href="{{ url_for('static', filename='css/style.css', v='4.1.0') }}"
         />
         <link
             rel="stylesheet"
             href="{{ url_for('static', filename='css/reading-room.css', v='3.7.0') }}"
         />
         <script
-            src="{{ url_for('static', filename='js/theme.js', v='3.8.0') }}"
+            defer
+            src="{{ url_for('static', filename='js/theme.js', v='3.9.0') }}"
             data-theme-css-base="{{ url_for('static', filename='css/themes') }}"
             data-version="3.7.0"
         ></script>
@@ -274,7 +269,8 @@
                                 id="sidebar-law-{{ sec.id }}"
                                 data-title-am="{{ sec.title }}"
                                 data-title-en="{{ sec.title_en }}"
-                                {% if sec.id == active_section.id %}aria-current="page"{% endif %}
+                                {% if sec.id == active_section.id %}aria-current="page"
+                                {% endif %}
                             >
                                 <span class="law-number">{{ sec.id }}</span>
                                 {% if sec.title or sec.title_en %}
@@ -720,6 +716,7 @@
                     id="reader-viewport"
                     tabindex="-1"
                     data-law-id="{{ active_section.id }}"
+                    data-rendered-language="{{ ui_lang }}"
                     data-book-slug="{{ book.slug }}"
                     data-book-format="{{ book.format }}"
                     data-available-languages="{{ book.languages | join(',') }}"
@@ -812,13 +809,7 @@
                                         type="button"
                                         class="reader-more-item"
                                         id="audio-btn"
-                                        {%
-                                        if
-                                        not
-                                        active_section.body
-                                        %}disabled{%
-                                        endif
-                                        %}
+                                        {% if not active_section.body %}disabled{% endif %}
                                         aria-label="Listen aloud"
                                         title="{% if active_section.body %}Listen to this chapter aloud{% else %}Audio reader unavailable for coming soon sections{% endif %}"
                                     >
@@ -970,12 +961,7 @@
                                 <div
                                     class="lang-fallback-notice"
                                     id="lang-fallback-notice"
-                                    {%
-                                    if
-                                    active_section.exact_language
-                                    %}hidden{%
-                                    endif
-                                    %}
+                                    {% if active_section.exact_language %}hidden{% endif %}
                                 >
                                     <span
                                         data-am="ይህ ምዕራፍ በአማርኛ አይገኝም። በሌላ ቋንቋ ያለው ይዘት አይታይም።"
@@ -1003,12 +989,10 @@
                                     active_section.body %} {% for paragraph in
                                     active_section.body.split('\n\n') %}
                                     <p>{{ paragraph }}</p>
-                                    {% endfor %} {% elif
-                                    active_section.language_unavailable %} {{
+                                    {% endfor %} {% elif active_section.language_unavailable %} {{
                                     'This language is not available for this
                                     book.' if ui_lang == 'en' else 'ይህ ቋንቋ ለዚህ
-                                    መጽሐፍ አይገኝም።' }} {% elif
-                                    active_section.chapter_version_missing %} {{
+                                    መጽሐፍ አይገኝም።' }} {% elif active_section.chapter_version_missing %} {{
                                     'This chapter has no saved version in this
                                     language yet.' if ui_lang == 'en' else 'ይህ
                                     ምዕራፍ በዚህ ቋንቋ ገና አልተቀመጠም።' }} {% else %} ይህ
@@ -1019,6 +1003,8 @@
                             </section>
                         </div>
 
+                        {% set pager_chapter_label = book.chapter_label_en if ui_lang == 'en' else book.chapter_label_am %}
+                        {% set active_chapter_completed = active_section.id in completed_laws %}
                         <nav
                             class="law-pager"
                             id="law-pager"
@@ -1027,34 +1013,26 @@
                             <p
                                 class="pager-status"
                                 id="pager-status"
-                                hidden
-                            ></p>
+                                {% if not active_chapter_completed %}hidden{% endif %}
+                            >{% if active_chapter_completed %}{{ pager_chapter_label }} {{ active_section.id }} {{ 'complete' if ui_lang == 'en' else 'ተጠናቋል' }}{% endif %}</p>
                             <div class="pager-row">
                                 <button
                                     type="button"
                                     class="pager-btn pager-prev"
                                     id="prev-law-btn"
+                                    {% if not previous_chapter_id %}disabled{% endif %}
                                 >
-                                    <span class="pager-hint" id="prev-law-hint"
-                                        >ቀዳሚ</span
-                                    >
-                                    <span
-                                        class="pager-target"
-                                        id="prev-law-target"
-                                    ></span>
+                                    <span class="pager-hint" id="prev-law-hint">{{ 'Previous' if ui_lang == 'en' else 'ቀዳሚ' }}</span>
+                                    <span class="pager-target" id="prev-law-target">{{ pager_chapter_label }} {{ previous_chapter_id or active_section.id }}</span>
                                 </button>
                                 <button
                                     type="button"
                                     class="pager-btn pager-next"
                                     id="next-law-btn"
+                                    {% if not next_chapter_id %}disabled{% endif %}
                                 >
-                                    <span class="pager-hint" id="next-law-hint"
-                                        >ቀጣይ</span
-                                    >
-                                    <span
-                                        class="pager-target"
-                                        id="next-law-target"
-                                    ></span>
+                                    <span class="pager-hint" id="next-law-hint">{{ 'Next' if ui_lang == 'en' else 'ቀጣይ' }}</span>
+                                    <span class="pager-target" id="next-law-target">{{ pager_chapter_label }} {{ next_chapter_id or active_section.id }}</span>
                                 </button>
                             </div>
                         </nav>
@@ -1218,6 +1196,6 @@
             </div>
         </div>
 
-        <script src="{{ url_for('static', filename='js/main.js', v='3.7.0') }}"></script>
+        <script defer src="{{ url_for('static', filename='js/main.js', v='3.8.0') }}"></script>
     </body>
 </html>

@@ -59,13 +59,10 @@
     /* Subtle tactile paper grain (pure inline SVG, zero external request) */
     --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E");
 
-    /* Typography — Fraunces + Noto Serif Ethiopic (Display), Literata (Reading), Menbere (UI) */
-    --font-display: "Fraunces", "Noto Serif Ethiopic", Georgia, serif;
-    --font-read:
-        "Literata", "Noto Serif Ethiopic", Georgia, "Times New Roman", serif;
-    --font-ui:
-        "Menbere", "Instrument Sans", "Noto Sans Ethiopic", system-ui,
-        -apple-system, sans-serif;
+    /* Native stacks avoid large external font downloads; Ethiopic falls back per OS. */
+    --font-display: Georgia, "Times New Roman", serif;
+    --font-read: Georgia, "Times New Roman", serif;
+    --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
 
     /* Dynamic reader controls (overridden by JS appearance popover) */
     --reader-font-size: 1.14rem;
