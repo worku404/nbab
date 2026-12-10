@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, cast
 
@@ -7,15 +8,21 @@ import pytest
 
 from app.services.pdf_jobs import JobStatus, PdfJobError
 from worker.chapter_accumulator import ChunkValidationError, ClosedChapter
+from worker.chapter_contract import ChapterPart, calculate_source_hash
+from worker.chapter_validation import validate_translation_response
+from worker.formatter_errors import FormatterAlignmentError
 from worker.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
 from worker.gemini_client import GeminiConfig
-from worker.groq_client import GroqConfig
-from worker.pdf_pipeline import ExtractedBook, PdfExtractor, PdfJobProcessor
-from worker.pdf_job_resume import (
-    _normalize_pending_source_segment_indices,
-    _structured_segment_indices,
-    _validate_segment_alignment,
+from worker.groq_client import (
+    DEFAULT_MAX_RETRY_WINDOW_SECONDS,
+    GroqConfig,
+    GroqConfigError,
+    GroqFormatter,
+    GroqRateLimitError,
+    GroqRetryWindowExceededError,
 )
+from worker.pdf_pipeline import ExtractedBook, PdfExtractor, PdfJobProcessor
+from worker.pdf_job_resume import _structured_segment_indices, _validate_segment_alignment
 from worker.toc_detector import TocDetectionResult, TocEntry
 
 
@@ -147,14 +154,12 @@ class AmharicFormatter:
     def translate_toc_titles(self, entries: list[TocEntry]) -> dict[int, str]:
         return {1: "የመጀመሪያ ምዕራፍ"}
 
-    def process_structured_chunk(
+    def translate_chapter_part(
         self,
-        chunk_md: str,
-        open_index: int | None,
-        window_entries: list[TocEntry],
-        chunk_index: int,
-        total_chunks: int,
-        **kwargs: Any,
+        part: ChapterPart,
+        *,
+        request_attempt: int = 1,
+        retry_reason: str | None = None,
     ) -> dict[str, Any]:
         self.calls += 1
         assert self.translate_mode is True
@@ -162,14 +167,10 @@ class AmharicFormatter:
             self.fail_first_call = False
             raise RuntimeError("translation provider unavailable for this attempt")
         return {
-            "segments": [
-                {
-                    "chapter_index": 1,
-                    "title": "First Chapter",
-                    "source_start": "First Chapter",
-                    "markdown": "የአማርኛ የምዕራፍ ይዘት በቂ ቃላት ያሉት ነው።",
-                }
-            ]
+            "part_id": part.part_id,
+            "source_hash": part.source_hash,
+            "title_am": "የመጀመሪያ ምዕራፍ",
+            "translation": "የአማርኛ የምዕራፍ ይዘት በቂ ቃላት ያሉት ነው።",
         }
 
 
@@ -211,6 +212,29 @@ def test_bilingual_worker_checkpoints_source_and_retries_only_translation(app) -
         assert amharic.calls == 1
         failed = app.pdf_job_repository.get_job(job["job_id"])
         assert failed["status"] == JobStatus.FAILED
+        pending_book = app.book_repository.get_book(failed["book_slug"])
+        assert pending_book is not None
+        pending_english = app.book_repository.get_chapter(
+            failed["book_slug"], 1, language="en"
+        )
+        assert pending_english is not None
+        assert app.book_repository.get_chapter(
+            failed["book_slug"], 1, language="am"
+        ) is None
+        pending_sidebar = app.book_repository.get_chapters_sidebar(failed["book_slug"])
+        assert pending_sidebar[0]["languages"] == ["en"]
+
+        _, checkpoint_key = processor._artifact_keys(job["job_id"])
+        legacy_checkpoint = json.loads(storage.objects[checkpoint_key])
+        legacy_checkpoint["version"] = 2
+        legacy_checkpoint["next_chapter_id"] = 1
+        legacy_checkpoint["translation_accumulator"] = {}
+        legacy_checkpoint["pending_source_chunk"].pop("translation_parts")
+        storage.upload_bytes(
+            checkpoint_key,
+            json.dumps(legacy_checkpoint).encode("utf-8"),
+            "application/json",
+        )
 
         app.pdf_job_repository.update_job(
             job["job_id"],
@@ -239,6 +263,64 @@ def test_provider_clients_share_the_default_request_timeout() -> None:
 
     assert gemini.timeout_seconds == DEFAULT_API_TIMEOUT_SECONDS
     assert groq.timeout_seconds == DEFAULT_API_TIMEOUT_SECONDS
+    assert groq.max_retry_window_seconds == DEFAULT_MAX_RETRY_WINDOW_SECONDS
+    configured = GroqConfig.from_env(
+        {
+            "GROQ_API_KEY": "test-groq-key",
+            "GROQ_MAX_RETRY_WINDOW_SECONDS": "90",
+        }
+    )
+    assert configured.max_retry_window_seconds == 90
+    with pytest.raises(GroqConfigError, match="GROQ_MAX_RETRY_WINDOW_SECONDS"):
+        GroqConfig.from_env(
+            {
+                "GROQ_API_KEY": "test-groq-key",
+                "GROQ_MAX_RETRY_WINDOW_SECONDS": "0",
+            }
+        )
+
+
+def test_groq_retry_window_caps_attempt_time_and_total_retry_time(monkeypatch) -> None:
+    class FakeClock:
+        def __init__(self) -> None:
+            self.now = 0.0
+
+        def __call__(self) -> float:
+            return self.now
+
+        def sleep(self, seconds: float) -> None:
+            self.now += seconds
+
+    clock = FakeClock()
+    formatter = GroqFormatter(
+        config=GroqConfig(
+            api_keys=("test-groq-key",),
+            api_key_names=("GROQ_API_KEY",),
+            timeout_seconds=120,
+            max_retry_window_seconds=5,
+        ),
+        sleep_fn=clock.sleep,
+        backoff_seconds=(2,),
+        clock_fn=clock,
+    )
+    request_timeouts: list[float] = []
+    calls = 0
+
+    def fail_request(api_key: str, prompt: str, **kwargs: Any) -> str:
+        nonlocal calls
+        calls += 1
+        timeout_seconds = float(kwargs["timeout_seconds"])
+        request_timeouts.append(timeout_seconds)
+        clock.now += 1 if calls == 1 else timeout_seconds
+        raise GroqRateLimitError("Groq API request timed out.")
+
+    monkeypatch.setattr(formatter, "_call_api", fail_request)
+
+    with pytest.raises(GroqRetryWindowExceededError, match="retry window of 5 seconds"):
+        formatter.generate_text("test prompt", request_label="test_retry_window")
+
+    assert request_timeouts == [5.0, 2.0]
+    assert clock.now == 5.0
 
 
 def test_bilingual_segment_alignment_ignores_blank_chapter_content() -> None:
@@ -261,29 +343,34 @@ def test_bilingual_segment_alignment_ignores_blank_chapter_content() -> None:
         _validate_segment_alignment(_structured_segment_indices(translated), source_indices)
 
 
-def test_old_pending_source_checkpoint_ignores_unaccepted_segment_ids() -> None:
-    pending_source_chunk = {"segment_indices": [1, 2, 3]}
-    english_closed = [
-        ClosedChapter(
-            title="First Chapter",
-            start_page=1,
-            end_page=2,
-            markdown="English source chapter content.",
-            chapter_index=1,
-        )
-    ]
+def test_bilingual_processor_requires_groq_source_and_gemini_translation(app) -> None:
+    class GeminiSourceFormatter(EnglishFormatter):
+        provider = "google"
 
-    assert _normalize_pending_source_segment_indices(
-        pending_source_chunk, english_closed, source_open_index=2
-    ) == [1, 2]
-
-
-def test_bilingual_chunk_rejects_different_chapter_identities() -> None:
-    with pytest.raises(ChunkValidationError, match="do not match"):
-        _validate_segment_alignment([1, 3], [1, 2])
+    with app.app_context():
+        with pytest.raises(ValueError, match="Groq to structure.*Gemini to translate"):
+            PdfJobProcessor(
+                job_repo=app.pdf_job_repository,
+                book_repo=app.book_repository,
+                storage=cast(Any, MemoryStorage()),
+                extractor=cast(Any, StaticExtractor("")),
+                formatter=cast(Any, GeminiSourceFormatter()),
+                translation_formatter=cast(Any, AmharicFormatter()),
+            )
 
 
-def test_bilingual_persistence_rejects_different_source_page_ranges(app) -> None:
+def test_oversized_bilingual_chapter_parts_are_split_from_english_source(app) -> None:
+    body = " ".join(
+        (letter * 2100) + "."
+        for letter in ("A", "B", "C")
+    )
+    chapter = ClosedChapter(
+        title="Long Chapter",
+        start_page=1,
+        end_page=3,
+        markdown=body,
+        chapter_index=1,
+    )
     with app.app_context():
         processor = PdfJobProcessor(
             job_repo=app.pdf_job_repository,
@@ -293,32 +380,147 @@ def test_bilingual_persistence_rejects_different_source_page_ranges(app) -> None
             formatter=cast(Any, EnglishFormatter()),
             translation_formatter=cast(Any, AmharicFormatter()),
         )
-        english = ClosedChapter(
-            title="First Chapter",
-            start_page=1,
-            end_page=2,
-            markdown="English source chapter content.",
-            review_note="",
-            chapter_index=1,
-        )
-        amharic = ClosedChapter(
-            title="First Chapter",
-            start_page=1,
-            end_page=3,
-            markdown="የአማርኛ ምዕራፍ ይዘት።",
-            review_note="",
-            chapter_index=1,
+        parts, next_chapter_id = processor._build_bilingual_translation_parts(
+            job_id="split-job",
+            slug="split-book",
+            chapters=[chapter],
+            filename_map={},
+            start_chapter_id=1,
         )
 
-        with pytest.raises(PdfJobError, match="different source page ranges"):
-            processor._persist_bilingual_chapters(
-                slug="unused",
-                english_chapters=[english],
-                amharic_chapters=[amharic],
-                filename_map={},
-                start_chapter_id=1,
-                translated_titles={1: "የመጀመሪያ ምዕራፍ"},
-            )
+    assert len(parts) == 3
+    assert next_chapter_id == 4
+    assert [part.part_index for part in parts] == [1, 2, 3]
+    assert [part.chapter_id for part in parts] == [1, 2, 3]
+    assert [part.title_en for part in parts] == [
+        "Long Chapter - Part 1",
+        "Long Chapter - Part 2",
+        "Long Chapter - Part 3",
+    ]
+    assert all(part.part_count == 3 and part.source_markdown for part in parts)
+
+
+def test_translation_validator_rejects_a_different_canonical_part() -> None:
+    source_markdown = "English source chapter content."
+    source_hash = calculate_source_hash(
+        source_chapter_index=1,
+        part_index=1,
+        source_markdown=source_markdown,
+    )
+    part = ChapterPart(
+        job_id="job-1",
+        chapter_id=1,
+        source_chapter_index=1,
+        part_index=1,
+        part_count=1,
+        title_en="First Chapter",
+        source_markdown=source_markdown,
+        source_hash=source_hash,
+        start_page=1,
+        end_page=1,
+    )
+
+    assert validate_translation_response(
+        part,
+        {
+            "part_id": part.part_id,
+            "source_hash": part.source_hash,
+            "title_am": "የመጀመሪያ ምዕራፍ",
+            "translation": "የአማርኛ ይዘት።",
+        },
+    ) == ("የመጀመሪያ ምዕራፍ", "የአማርኛ ይዘት።")
+    with pytest.raises(FormatterAlignmentError, match="part ID"):
+        validate_translation_response(
+            part,
+            {
+                "part_id": "another-part",
+                "source_hash": part.source_hash,
+                "title_am": "የመጀመሪያ ምዕራፍ",
+                "translation": "የአማርኛ ይዘት።",
+            },
+        )
+
+
+def test_bilingual_chunk_rejects_different_chapter_identities() -> None:
+    with pytest.raises(ChunkValidationError, match="do not match"):
+        _validate_segment_alignment([1, 3], [1, 2])
+
+
+
+def test_legacy_bilingual_checkpoint_version_is_still_loadable(app) -> None:
+    storage = MemoryStorage()
+    checkpoint = {
+        "version": 2,
+        "job_id": "legacy-job",
+        "source_sha256": "a" * 64,
+        "artifact_key": "artifact",
+        "next_chunk_index": 0,
+        "total_chunks": 1,
+        "next_chapter_id": 1,
+        "previous_tail": "",
+        "accumulator": {},
+        "translation_accumulator": {},
+        "pending_source_chunk": None,
+    }
+    storage.upload_bytes(
+        "legacy-checkpoint",
+        json.dumps(checkpoint).encode("utf-8"),
+        "application/json",
+    )
+    processor = PdfJobProcessor(
+        job_repo=app.pdf_job_repository,
+        book_repo=app.book_repository,
+        storage=cast(Any, storage),
+        extractor=cast(Any, StaticExtractor("")),
+        formatter=cast(Any, EnglishFormatter()),
+        translation_formatter=cast(Any, AmharicFormatter()),
+    )
+
+    assert processor._load_checkpoint(
+        "legacy-checkpoint", "legacy-job", None, bilingual=True
+    )["version"] == 2
+
+
+def test_job_status_marks_english_only_chapters_translation_pending(app, client) -> None:
+    with app.app_context():
+        app.user_service.create_user("pending_author", "pass")
+        app.book_repository.create_book(
+            slug="pending-translation-book",
+            owner_username="pending_author",
+            title_en="Pending Book",
+            title_am="የጥበቃ መጽሐፍ",
+            languages=["en", "am"],
+        )
+        app.book_repository.upsert_appended_chapters(
+            "pending-translation-book",
+            [
+                {
+                    "id": 1,
+                    "language": "en",
+                    "title": "First Chapter",
+                    "body_markdown": "English chapter content.",
+                }
+            ],
+        )
+        job = app.pdf_job_repository.create_job(
+            "pending_author", "uploads/pending/source.pdf", 1024
+        )
+        app.pdf_job_repository.update_job(
+            job["job_id"],
+            status=JobStatus.FAILED,
+            book_slug="pending-translation-book",
+        )
+
+    login = client.post(
+        "/api/auth/login", json={"username": "pending_author", "password": "pass"}
+    )
+    assert login.status_code == 200
+    response = client.get(f"/api/jobs/{job['job_id']}")
+
+    assert response.status_code == 200
+    chapter = response.get_json()["ready_chapter_list"][0]
+    assert chapter["languages"] == ["en"]
+    assert chapter["translation_pending"] is True
 
 
 def test_old_checkpoint_reports_bilingual_rebuild_requirement(app) -> None:

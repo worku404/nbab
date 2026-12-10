@@ -37,6 +37,7 @@ DEFAULT_GROQ_API_BASE_URL = "https://api.groq.com"
 DEFAULT_TIMEOUT_SECONDS = DEFAULT_API_TIMEOUT_SECONDS
 DEFAULT_MAX_COMPLETION_TOKENS = 8192
 DEFAULT_BACKOFF_SECONDS = (2.0, 4.0, 8.0, 16.0)
+DEFAULT_MAX_RETRY_WINDOW_SECONDS = 10 * 60
 MAX_RETRY_AFTER_SECONDS = 60.0
 PAGE_HINT_SLACK_PAGES = 3
 
@@ -50,10 +51,10 @@ _KEY_ENV_NAMES = (
     "GROQ_API4_KEY",
     "GROQ_API5_KEY",
     "GROQ_API6_KEY",
-    # "GROQ_API7_KEY",
-    # "GROQ_API8_KEY",
-    # "GROQ_API9_KEY",
-    # "GROQ_API10_KEY",
+    "GROQ_API7_KEY",
+    "GROQ_API8_KEY",
+    "GROQ_API9_KEY",
+    "GROQ_API10_KEY",
     # "GROQ_API11_KEY",
     # "GROQ_API12_KEY",
 )
@@ -82,6 +83,10 @@ class GroqRateLimitError(GroqError):
     def __init__(self, message: str, diagnostics: Optional[Mapping[str, object]] = None) -> None:
         super().__init__(message)
         self.diagnostics = dict(diagnostics or {})
+
+
+class GroqRetryWindowExceededError(GroqRateLimitError):
+    """The configured total retry window for a Groq request was exhausted."""
 
 
 class GroqKeyRejectedError(GroqError):
@@ -121,6 +126,8 @@ def _safe_text(value: object, limit: int = 320) -> str:
 
 
 def _failure_kind(exc: Exception) -> str:
+    if isinstance(exc, GroqRetryWindowExceededError):
+        return "retry_window_exhausted"
     if isinstance(exc, GroqTruncatedResponseError):
         return "max_tokens"
     if isinstance(exc, GroqKeyRejectedError):
@@ -287,6 +294,7 @@ class GroqConfig:
     model: str = DEFAULT_GROQ_MODEL
     api_base_url: str = DEFAULT_GROQ_API_BASE_URL
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS
+    max_retry_window_seconds: int = DEFAULT_MAX_RETRY_WINDOW_SECONDS
     max_completion_tokens: int = DEFAULT_MAX_COMPLETION_TOKENS
     diagnostics_enabled: bool = False
 
@@ -308,8 +316,17 @@ class GroqConfig:
         if not model:
             raise GroqConfigError("GROQ_MODEL cannot be empty.")
         timeout_raw = (source.get("GROQ_TIMEOUT_SECONDS") or "").strip()
+        retry_window_raw = (source.get("GROQ_MAX_RETRY_WINDOW_SECONDS") or "").strip()
         token_raw = (source.get("GROQ_MAX_COMPLETION_TOKENS") or "").strip()
         timeout = int(timeout_raw) if timeout_raw.isdigit() else DEFAULT_TIMEOUT_SECONDS
+        if retry_window_raw:
+            if not retry_window_raw.isdigit() or int(retry_window_raw) <= 0:
+                raise GroqConfigError(
+                    f"Invalid GROQ_MAX_RETRY_WINDOW_SECONDS: {retry_window_raw!r}"
+                )
+            max_retry_window = int(retry_window_raw)
+        else:
+            max_retry_window = DEFAULT_MAX_RETRY_WINDOW_SECONDS
         max_tokens = int(token_raw) if token_raw.isdigit() else DEFAULT_MAX_COMPLETION_TOKENS
         api_base_url = (source.get("GROQ_API_BASE_URL") or DEFAULT_GROQ_API_BASE_URL).strip()
         api_base_url = api_base_url.rstrip("/")
@@ -330,6 +347,7 @@ class GroqConfig:
             model=model,
             api_base_url=api_base_url,
             timeout_seconds=max(15, timeout),
+            max_retry_window_seconds=max_retry_window,
             max_completion_tokens=max(1024, max_tokens),
             diagnostics_enabled=diagnostics,
         )
@@ -377,6 +395,7 @@ class GroqFormatter:
         config: Optional[GroqConfig] = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         backoff_seconds: tuple[float, ...] = DEFAULT_BACKOFF_SECONDS,
+        clock_fn: Callable[[], float] = time.monotonic,
     ) -> None:
         self._config = config or GroqConfig.from_env()
         self._pool = _GroqKeyPool(self._config.api_keys, self._config.api_key_names)
@@ -401,6 +420,7 @@ class GroqFormatter:
             raise GroqConfigError(f"Could not initialize the Groq SDK: {_safe_text(exc)}") from exc
         self._sleep = sleep_fn
         self._backoff_seconds = backoff_seconds
+        self._clock = clock_fn
         self._retry_observer: Optional[Callable[[dict[str, object]], None]] = None
         self._language_mode = LANGUAGE_MIXED
         self._source_mode = "mixed"
@@ -446,17 +466,28 @@ class GroqFormatter:
         rounds = len(self._backoff_seconds) + 1
         initial_key_count = self._pool.size
         max_api_attempts = initial_key_count * rounds
+        retry_window_seconds = self._config.max_retry_window_seconds
+        retry_deadline = self._clock() + retry_window_seconds
         api_attempt = 0
         last_error: Optional[Exception] = None
         last_key_slot = "unknown_key_slot"
+        retry_window_exhausted = False
         for round_index in range(rounds):
+            if self._clock() >= retry_deadline:
+                retry_window_exhausted = True
+                break
             keys_to_try = self._pool.size
             for _ in range(keys_to_try):
+                remaining_seconds = retry_deadline - self._clock()
+                if remaining_seconds <= 0:
+                    retry_window_exhausted = True
+                    break
                 api_key = self._pool.next_key()
                 key_slot = self._pool.label_for(api_key)
                 last_key_slot = key_slot
                 api_attempt += 1
-                started_at = time.monotonic()
+                started_at = self._clock()
+                request_timeout = min(float(self._config.timeout_seconds), remaining_seconds)
                 try:
                     return self._call_api(
                         api_key,
@@ -467,6 +498,7 @@ class GroqFormatter:
                         semantic_attempt=semantic_attempt,
                         api_attempt=api_attempt,
                         started_at=started_at,
+                        timeout_seconds=request_timeout,
                     )
                 except GroqKeyRejectedError as exc:
                     last_error = exc
@@ -538,7 +570,7 @@ class GroqFormatter:
                         rounds,
                         api_attempt,
                         max_api_attempts,
-                        round((time.monotonic() - started_at) * 1000),
+                        round((self._clock() - started_at) * 1000),
                         exc.diagnostics.get("http_status", "unavailable"),
                         _failure_kind(exc),
                         cause,
@@ -556,13 +588,35 @@ class GroqFormatter:
                         )
                     raise
 
+            if retry_window_exhausted:
+                break
             if round_index < len(self._backoff_seconds):
                 if self._pool.size == 0:
                     break
                 delay = self._backoff_seconds[round_index]
                 if isinstance(last_error, GroqRateLimitError):
                     delay = max(delay, _retry_after_seconds(last_error.diagnostics) or 0.0)
-                self._sleep(min(MAX_RETRY_AFTER_SECONDS, delay))
+                remaining_seconds = retry_deadline - self._clock()
+                if remaining_seconds <= 0:
+                    retry_window_exhausted = True
+                    break
+                self._sleep(min(MAX_RETRY_AFTER_SECONDS, delay, remaining_seconds))
+
+        if last_error is not None and self._clock() >= retry_deadline:
+            retry_window_exhausted = True
+        previous_error = last_error
+        retry_window_error: Optional[GroqRetryWindowExceededError] = None
+        if retry_window_exhausted:
+            retry_window_error = GroqRetryWindowExceededError(
+                f"Groq retry window of {retry_window_seconds} seconds expired for {request_label}.",
+                {
+                    "retry_window_seconds": retry_window_seconds,
+                    "elapsed_seconds": round(self._clock() - (retry_deadline - retry_window_seconds), 2),
+                    "api_attempts": api_attempt,
+                    "last_provider_error": _safe_text(previous_error) if previous_error else "",
+                },
+            )
+            last_error = retry_window_error
 
         if self._retry_observer is not None and last_error is not None:
             diagnostics = getattr(last_error, "diagnostics", {})
@@ -590,6 +644,8 @@ class GroqFormatter:
                 })
             except Exception:
                 logger.exception("AI final-failure observer failed.")
+        if retry_window_error is not None:
+            raise retry_window_error from previous_error
         raise GroqError(
             f"All Groq API keys failed or were rate-limited: {_safe_text(last_error)}"
         ) from last_error
@@ -604,6 +660,7 @@ class GroqFormatter:
         semantic_attempt: int,
         api_attempt: int,
         started_at: Optional[float],
+        timeout_seconds: float,
     ) -> str:
         body: dict[str, Any] = {
             "model": self._config.model,
@@ -620,7 +677,10 @@ class GroqFormatter:
                     "schema": response_schema,
                 },
             }
-        client = self._client.with_options(api_key=api_key)
+        client = self._client.with_options(
+            api_key=api_key,
+            timeout=timeout_seconds,
+        )
         try:
             raw_response = client.chat.completions.with_raw_response.create(**body)
             headers = raw_response.headers

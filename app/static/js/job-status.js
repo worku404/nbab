@@ -1068,15 +1068,37 @@
         if (!slug || chapter.id == null) return;
         const item = document.createElement("li");
         const link = document.createElement("a");
-        link.href = `/books/${encodeURIComponent(slug)}/edit?chapter=${encodeURIComponent(chapter.id)}`;
+        const availableLanguages = Array.isArray(chapter.languages)
+          ? chapter.languages
+          : [];
+        const targetLanguage = availableLanguages.includes(language())
+          ? language()
+          : availableLanguages.includes("en")
+            ? "en"
+            : availableLanguages[0] || language();
+        link.href = `/books/${encodeURIComponent(slug)}/edit?chapter=${encodeURIComponent(chapter.id)}&lang=${encodeURIComponent(targetLanguage)}`;
         const title = document.createElement("span");
         title.className = "job-ready-title";
         title.textContent = chapter.title || `Chapter ${chapter.id}`;
         const action = document.createElement("span");
         action.className = "job-ready-link-action";
-        action.textContent = language() === "am" ? "ገምግም →" : "Review →";
+        action.textContent =
+          chapter.translation_pending && language() === "am"
+            ? "Review English →"
+            : language() === "am"
+              ? "ገምግም →"
+              : "Review →";
         link.append(title, action);
         item.append(link);
+        if (chapter.translation_pending) {
+          const pending = document.createElement("span");
+          pending.className = "job-ready-review-note";
+          pending.textContent =
+            language() === "am"
+              ? "የአማርኛ ትርጉም በመጠባበቅ ላይ"
+              : "Amharic translation pending";
+          item.append(pending);
+        }
         if (chapter.needs_review) {
           const note = document.createElement("span");
           note.className = "job-ready-review-note";
@@ -1091,10 +1113,20 @@
         nodes["job-ready-list"].children.length > 0,
       );
       if (nodes["job-ready-list"].children.length && slug) {
-        const firstChapterId =
-          chapters.find((chapter) => chapter.id != null)?.id || 1;
+        const firstReadyChapter = chapters.find(
+          (chapter) => chapter.id != null,
+        );
+        const firstChapterId = firstReadyChapter?.id || 1;
+        const previewLanguages = Array.isArray(firstReadyChapter?.languages)
+          ? firstReadyChapter.languages
+          : [];
+        const previewLanguage = previewLanguages.includes(language())
+          ? language()
+          : previewLanguages.includes("en")
+            ? "en"
+            : previewLanguages[0] || language();
         nodes["job-preview-button"].href =
-          `/books/${encodeURIComponent(slug)}/edit?chapter=${encodeURIComponent(firstChapterId)}`;
+          `/books/${encodeURIComponent(slug)}/edit?chapter=${encodeURIComponent(firstChapterId)}&lang=${encodeURIComponent(previewLanguage)}`;
       }
     }
 

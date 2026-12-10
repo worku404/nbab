@@ -14,6 +14,7 @@ from worker.language_detection import (
     LANGUAGE_ENGLISH,
     LANGUAGE_MIXED,
 )
+from worker.chapter_contract import ChapterPart
 
 
 METADATA_SCHEMA: dict = {
@@ -73,6 +74,17 @@ STRUCTURED_CHUNK_SCHEMA: dict = {
         }
     },
     "required": ["segments"],
+}
+
+TRANSLATION_PART_SCHEMA: dict = {
+    "type": "OBJECT",
+    "properties": {
+        "part_id": {"type": "STRING"},
+        "source_hash": {"type": "STRING"},
+        "title_am": {"type": "STRING"},
+        "translation": {"type": "STRING"},
+    },
+    "required": ["part_id", "source_hash", "title_am", "translation"],
 }
 
 TRANSLATED_TOC_TITLES_SCHEMA: dict = {
@@ -379,6 +391,46 @@ def heading_selection_prompt(
 ) -> str:
     sys_msg, user_msg = heading_selection_messages(candidates, total_pages, language_mode, source_mode)
     return f"{sys_msg}\n\n{user_msg}"
+
+
+def amharic_translation_part_messages(
+    part: ChapterPart,
+    *,
+    retry_reason: Optional[str] = None,
+) -> tuple[str, str]:
+    system_instruction = (
+        "Translate finalized English source text into fluent, faithful Amharic. "
+        "The supplied part identity and boundaries are authoritative: do not classify, merge, "
+        "or split chapters or parts. Translate title_en into a concise, faithful Amharic chapter "
+        "title. Do not summarize or omit body content. Preserve Markdown structure, code, URLs, "
+        "and image tags. Return only the requested JSON object, copy part_id and source_hash "
+        "exactly, and put only the Amharic body translation in translation."
+    )
+    retry_block = (
+        f"\nThe previous response failed validation: {retry_reason}\n"
+        "Correct that exact issue and keep the same part_id and source_hash.\n"
+        if retry_reason
+        else ""
+    )
+    payload = json.dumps(
+        {
+            "part_id": part.part_id,
+            "source_hash": part.source_hash,
+            "title_en": part.title_en,
+            "part_index": part.part_index,
+            "part_count": part.part_count,
+            "source_text": part.source_markdown,
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    user_prompt = (
+        "Translate title_en and source_text in this finalized chapter part. Return title_am and translation.\n"
+        + retry_block
+        + "\nSOURCE PART JSON:\n"
+        + payload
+    )
+    return system_instruction, user_prompt
 
 
 def structured_chunk_messages(

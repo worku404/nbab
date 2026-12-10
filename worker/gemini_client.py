@@ -28,9 +28,13 @@ from worker.formatter_settings import (
     PAGE_HINT_SLACK_PAGES,
 )
 from worker.language_detection import LANGUAGE_MIXED, SUPPORTED_LANGUAGE_MODES
+from worker.chapter_contract import ChapterPart
+
 from worker.prompts import (
     METADATA_SCHEMA,
     STRUCTURED_CHUNK_SCHEMA,
+    TRANSLATION_PART_SCHEMA,
+    amharic_translation_part_messages,
     TOC_EXTRACTION_SCHEMA,
     TRANSLATED_TOC_TITLES_SCHEMA,
     heading_selection_messages,
@@ -1049,6 +1053,37 @@ class GeminiFormatter:
                 f"Gemini TOC translation omitted chapter indices: {missing}"
             )
         return translated
+
+    def translate_chapter_part(
+        self,
+        part: ChapterPart,
+        *,
+        request_attempt: int = 1,
+        retry_reason: Optional[str] = None,
+    ) -> dict[str, Any]:
+        system_instruction, user_prompt = amharic_translation_part_messages(
+            part, retry_reason=retry_reason
+        )
+        raw = self.generate_text(
+            user_prompt,
+            temperature=0.0 if request_attempt > 1 else 0.1,
+            response_schema=TRANSLATION_PART_SCHEMA,
+            request_label=f"chapter_part_translation={part.part_id}",
+            semantic_attempt=request_attempt,
+            system_instruction=system_instruction,
+        )
+        cleaned = _strip_json_fences(raw)
+        try:
+            parsed = json.loads(cleaned)
+        except json.JSONDecodeError as exc:
+            raise GeminiMalformedResponseError(
+                f"Gemini returned invalid chapter-part translation JSON: {exc}"
+            ) from exc
+        if not isinstance(parsed, dict):
+            raise GeminiMalformedResponseError(
+                "Gemini chapter-part translation response must be a JSON object."
+            )
+        return parsed
 
     def process_structured_chunk(
         self,

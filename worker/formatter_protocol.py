@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional, Protocol, Sequence
 if TYPE_CHECKING:
     from worker.toc_detector import TocEntry
 
+from worker.chapter_contract import ChapterPart
 
 class TextFormatter(Protocol):
     """Methods the PDF pipeline requires from a language-model provider."""
@@ -60,3 +61,11 @@ class TranslationFormatter(TextFormatter, Protocol):
     ) -> None: ...
 
     def translate_toc_titles(self, entries: Sequence["TocEntry"]) -> dict[int, str]: ...
+
+    def translate_chapter_part(
+        self,
+        part: ChapterPart,
+        *,
+        request_attempt: int = 1,
+        retry_reason: Optional[str] = None,
+    ) -> dict[str, Any]: ...

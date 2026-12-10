@@ -11,3 +11,7 @@ class FormatterMalformedResponseError(FormatterError):
 
 class FormatterTruncatedResponseError(FormatterMalformedResponseError):
     """The provider stopped before completing a structured response."""
+
+
+class FormatterAlignmentError(FormatterMalformedResponseError):
+    """The provider returned a translation that does not match its source part."""

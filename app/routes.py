@@ -1034,10 +1034,13 @@ def job_status_page(job_id):
         for chapter in sidebar:
             chapter_id = int(chapter['id'])
             title = (chapter.get('title') if use_amharic else chapter.get('title_en')) or chapter.get('title') or chapter.get('title_en') or f"Chapter {chapter_id}"
+            languages = list(chapter.get('languages') or [])
             by_id[chapter_id] = {
                 'id': chapter_id,
                 'title': title,
                 'needs_review': bool(chapter.get('needs_review')),
+                'languages': languages,
+                'translation_pending': 'en' in languages and 'am' not in languages,
             }
         ready_chapter_list = list(by_id.values())
         ready_chapters = len(ready_chapter_list)
@@ -1074,10 +1077,13 @@ def get_job_status(job_id):
         for chapter in sidebar:
             chapter_id = int(chapter['id'])
             title = (chapter.get('title') if use_amharic else chapter.get('title_en')) or chapter.get('title') or chapter.get('title_en') or f"Chapter {chapter_id}"
+            languages = list(chapter.get('languages') or [])
             by_id[chapter_id] = {
                 'id': chapter_id,
                 'title': title,
                 'needs_review': bool(chapter.get('needs_review')),
+                'languages': languages,
+                'translation_pending': 'en' in languages and 'am' not in languages,
             }
         ready_chapter_list = list(by_id.values())
     ready_chapters = len(ready_chapter_list)

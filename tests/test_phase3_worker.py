@@ -91,6 +91,9 @@ class FakeExtractor(PdfExtractor):
         pdf_path: Path,
         work_dir: Path,
         formatter: GeminiFormatter,
+        language_callback: Optional[Callable[[str, str], None]] = None,
+        preview_progress_callback: Optional[Callable[[int, int], None]] = None,
+        require_english_only: bool = False,
     ) -> TocDetectionResult:
         if isinstance(self._result, Exception):
             raise self._result
@@ -1331,8 +1334,7 @@ def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
         payload = json.loads(req.data.decode("utf-8"))
         sys_parts = payload.get("systemInstruction", {}).get("parts", [])
         sys_text = " ".join(p.get("text", "") for p in sys_parts)
-        prompt = payload["contents"][0]["parts"][0]["text"]
-        if "Return ONLY valid JSON" in f"{sys_text}\n{prompt}":
+        if "Prepare accurate display metadata" in sys_text:
             text = json.dumps(
                 {
                     "title_en": "Power Notes",
@@ -1511,7 +1513,8 @@ def test_sequential_streaming_and_subheading_regression(tmp_path, monkeypatch):
                 }
 
             def process_structured_chunk(
-                self, chunk_md, open_index, window_entries, chunk_index, total_chunks, retry_reason=None, temperature=0.1
+                self, chunk_md, open_index, window_entries, chunk_index, total_chunks,
+                retry_reason=None, temperature=0.1, **kwargs
             ):
                 self.calls.append((chunk_index, open_index, [e.index for e in window_entries]))
                 if chunk_index == 0:
@@ -1527,27 +1530,35 @@ def test_sequential_streaming_and_subheading_regression(tmp_path, monkeypatch):
                             }
                         ]
                     }
-                # Mid-job before chapter 2 starts: nothing persisted yet (or Ch 1 persisted only once Ch 2 starts).
-                mid_job_chapter_counts.append(len(app.book_repository.get_chapters_sidebar("streamed-book")))
-                # Chunk 1 contains Chapter 1 continuation starting with "Consider it war..." + ALL-CAPS subheading "REDISCOVER CURIOSITY—OPENNESS"
-                # followed by Chapter 2 on page 4!
-                parts = chunk_md.split("Chapter 2: Quiet Patience")
-                ch1_cont = parts[0].strip()
-                ch2_body = parts[1].strip()
+                if chunk_index == 1:
+                    # The second processing chunk continues chapter 1 only.
+                    mid_job_chapter_counts.append(
+                        len(app.book_repository.get_chapters_sidebar("streamed-book"))
+                    )
+                    return {
+                        "segments": [
+                            {
+                                "chapter_index": 1,
+                                "title": "",
+                                "source_start": "",
+                                "markdown": chunk_md.replace(
+                                    "REDISCOVER CURIOSITY—OPENNESS",
+                                    "### Rediscover Curiosity—Openness",
+                                ),
+                            }
+                        ]
+                    }
+
+                # The final processing chunk starts chapter 2 and closes chapter 1.
+                ch2_body = chunk_md.split("Chapter 2: Quiet Patience", 1)[1].strip()
                 return {
                     "segments": [
-                        {
-                            "chapter_index": 1,
-                            "title": "",
-                            "source_start": "",
-                            "markdown": ch1_cont.replace("REDISCOVER CURIOSITY—OPENNESS", "### Rediscover Curiosity—Openness"),
-                        },
                         {
                             "chapter_index": 2,
                             "title": "Quiet Patience",
                             "source_start": "Calmness is an anchor. Calmness is an anchor.",
                             "markdown": ch2_body,
-                        },
+                        }
                     ]
                 }
 
@@ -1577,10 +1588,25 @@ def test_sequential_streaming_and_subheading_regression(tmp_path, monkeypatch):
         assert spy.calls[1][1] == 1
 
         chapters = app.book_repository.get_chapters_sidebar("streamed-book")
-        assert len(chapters) == 2
-        ch1 = app.book_repository.get_chapter("streamed-book", 1)
-        ch2 = app.book_repository.get_chapter("streamed-book", 2)
-        assert ch1["title"] == "Know Strategy"
-        assert "Consider it war against confusion" in ch1["body"]
-        assert "### Rediscover Curiosity—Openness" in ch1["body"]
-        assert ch2["title"] == "Quiet Patience"
+        chapter_rows = [
+            app.book_repository.get_chapter(
+                "streamed-book", int(chapter["id"]), language="en"
+            )
+            for chapter in chapters
+        ]
+        chapter_rows = [chapter for chapter in chapter_rows if chapter]
+        ch1_parts = [
+            chapter for chapter in chapter_rows
+            if chapter["title"].startswith("Know Strategy")
+        ]
+        ch2_parts = [
+            chapter for chapter in chapter_rows
+            if chapter["title"].startswith("Quiet Patience")
+        ]
+        assert ch1_parts and ch2_parts
+        assert len(ch1_parts) + len(ch2_parts) == len(chapter_rows)
+        ch1_content = "\n".join(chapter["body"] for chapter in ch1_parts)
+        assert "Consider it war against confusion" in ch1_content
+        assert "### Rediscover Curiosity—Openness" in ch1_content
+        ch2_content = "\n".join(chapter["body"] for chapter in ch2_parts)
+        assert "Calmness is an anchor" in ch2_content
