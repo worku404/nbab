@@ -1,0 +1,48 @@
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #14110F;
+    --paper-raised: #1C1815;
+    --paper-sunk: #26201C;
+    --paper-tint: #181411;
+    --spine: #100E0C;
+    --ink: #e4ddd0;
+    --ink-soft: #C4B9AA;
+    --ink-faint: #9a8f80;
+    --ink-muted: #AEA293;
+    --ink-heading: #ebcfae;
+    --ink-bold: #f2e9da;
+    --ink-italic: #D9C1A7;
+    --rule: #2E2721;
+    --rule-strong: #433930;
+    --lapis: #E46B4F;
+    --lapis-strong: #F08268;
+    --on-lapis: #180B08;
+    --lapis-wash: rgba(228, 107, 79, 0.14);
+    --lapis-ring: rgba(228, 107, 79, 0.30);
+    --gilt: #DFB35B;
+    --gilt-wash: rgba(223, 179, 91, 0.15);
+    --on-gilt: #1C1507;
+    --sage: #6EC494;
+    --sage-wash: rgba(110, 196, 148, 0.14);
+    --heart: #F0738A;
+    --heart-wash: rgba(240, 115, 138, 0.14);
+    --danger: #F97A70;
+    --danger-wash: rgba(249, 122, 112, 0.12);
+    --reader-link: #F08B70;
+    --reader-code-bg: #211A16;
+    --reader-code-ink: #F3EBDD;
+    --reader-code-border: #46362B;
+    --reader-background-image: none;
+    --scrim: rgba(0, 0, 0, 0.68);
+    --shadow-card: 0 4px 16px -6px rgba(0, 0, 0, 0.45);
+    --shadow-float: 0 22px 48px -16px rgba(0, 0, 0, 0.72), 0 4px 14px rgba(0, 0, 0, 0.38);
+    --shadow-book: 8px 14px 28px -8px rgba(0, 0, 0, 0.65);
+    --shadow-press: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+/* ---------- Reading comfort: line height & spacing ---------- */
+:root[data-theme="dark"] body.reader-page .main-content {
+    line-height: 1.75;
+    letter-spacing: 0.005em;
+    text-rendering: optimizeLegibility;
+}

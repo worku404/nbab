@@ -13,6 +13,7 @@ from app.services.dispatcher import (
 )
 from app.services.pdf_jobs import JobStatus, PdfJobRepository
 from app.services.storage import B2S3Config, B2StorageService
+from worker.run_job import _record_worker_startup_failure
 
 
 class FakeS3Error(Exception):
@@ -43,6 +44,9 @@ class FakeDispatcher(JobDispatcher):
 
     def dispatch_pdf_job(self, job_id: str) -> None:
         self.dispatched_job_ids.append(job_id)
+
+    def cancel_pdf_job(self, job_id: str) -> bool:
+        return True
 
 
 @pytest.fixture()
@@ -146,7 +150,82 @@ def test_github_actions_dispatcher_sends_request_and_handles_http_error():
         failing_dispatcher.dispatch_pdf_job("job-123")
 
 
-def test_upload_page_renders_for_guest_and_user(phase2_app):
+def test_github_actions_dispatcher_cancels_matching_pdf_workflow():
+    requests = []
+
+    class FakeResp:
+        def __init__(self, status, body=b""):
+            self.status = status
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return self.body
+
+    def fake_urlopen(req, timeout):
+        requests.append((req, timeout))
+        if req.get_method() == "GET":
+            return FakeResp(200, json.dumps({
+                "workflow_runs": [{
+                    "id": 123,
+                    "display_title": "PDF processing job job-123",
+                    "status": "in_progress",
+                }]
+            }).encode("utf-8"))
+        return FakeResp(202)
+
+    dispatcher = GitHubActionsDispatcher(
+        config_loader=lambda: GitHubActionsConfig(token="ghp_test", repo="owner/repo"),
+        urlopen_fn=fake_urlopen,
+    )
+
+    assert dispatcher.cancel_pdf_job("job-123") is True
+    assert [request.get_method() for request, _ in requests] == ["GET", "POST"]
+    assert requests[0][0].full_url.endswith("/actions/workflows/process-pdf.yml/runs?branch=main&per_page=100")
+    assert requests[1][0].full_url.endswith("/actions/runs/123/cancel")
+    assert all(timeout == dispatcher.REQUEST_TIMEOUT_SECONDS for _, timeout in requests)
+
+
+def test_worker_startup_failure_updates_job_status_and_cancellation(phase2_app):
+    app, _, _ = phase2_app
+    client = app.test_client()
+    _login(client, "alice")
+
+    failed_job_id = client.post(
+        "/api/uploads/presign",
+        json={"filename": "missing-groq.pdf", "file_size_bytes": 1024, "content_type": "application/pdf"},
+    ).get_json()["job_id"]
+    with app.app_context():
+        app.pdf_job_repository.update_job(failed_job_id, status=JobStatus.QUEUED)
+        _record_worker_startup_failure(
+            app, failed_job_id, RuntimeError("Missing Groq API keys.")
+        )
+        failed_job = app.pdf_job_repository.get_job(failed_job_id)
+        failed_events = app.pdf_job_repository.list_events(failed_job_id)
+
+    cancelled_job_id = client.post(
+        "/api/uploads/presign",
+        json={"filename": "cancelled.pdf", "file_size_bytes": 1024, "content_type": "application/pdf"},
+    ).get_json()["job_id"]
+    with app.app_context():
+        app.pdf_job_repository.update_job(cancelled_job_id, status=JobStatus.CANCELLING)
+        _record_worker_startup_failure(
+            app, cancelled_job_id, RuntimeError("Worker stopped during startup.")
+        )
+        cancelled_job = app.pdf_job_repository.get_job(cancelled_job_id)
+
+    assert failed_job["status"] == JobStatus.FAILED
+    assert failed_job["error_message"] == "Missing Groq API keys."
+    assert failed_events[-1]["event_type"] == "job_failed"
+    assert cancelled_job["status"] == JobStatus.CANCELLED
+
+
+def test_upload_page_renders_for_guest_and_user(phase2_app, monkeypatch):
     app, _, _ = phase2_app
     client = app.test_client()
 
@@ -154,11 +233,22 @@ def test_upload_page_renders_for_guest_and_user(phase2_app):
     assert guest_resp.status_code == 200
     assert b"Sign in to upload" in guest_resp.data
 
+    requested_limits = []
+    list_user_jobs = app.pdf_job_repository.list_user_jobs
+
+    def record_list_user_jobs(owner_username, limit=10):
+        requested_limits.append(limit)
+        return list_user_jobs(owner_username, limit=limit)
+
+    monkeypatch.setattr(app.pdf_job_repository, "list_user_jobs", record_list_user_jobs)
     _login(client, "alice")
     user_resp = client.get("/upload")
     assert user_resp.status_code == 200
     assert b"pdf-upload-form" in user_resp.data
+    assert b"Automatic Amharic translation" in user_resp.data
+    assert b"Private by default" in user_resp.data
     assert b"2 / 2" in user_resp.data
+    assert requested_limits == [10]
 
 
 def test_presign_validation_and_quota(phase2_app):
@@ -337,8 +427,8 @@ def test_cancel_active_job_unblocks_user_and_enforces_ownership(phase2_app):
     assert bob.post(f"/api/jobs/{job_id}/cancel").status_code == 404
 
     cancel_resp = alice.post(f"/api/jobs/{job_id}/cancel")
-    assert cancel_resp.status_code == 200
-    assert cancel_resp.get_json()["status"] == "failed"
+    assert cancel_resp.status_code == 202
+    assert cancel_resp.get_json()["status"] == "cancelled"
 
     # Cancelling again returns 409
     assert alice.post(f"/api/jobs/{job_id}/cancel").status_code == 409
@@ -349,6 +439,51 @@ def test_cancel_active_job_unblocks_user_and_enforces_ownership(phase2_app):
         json={"filename": "next.pdf", "file_size_bytes": 1024, "content_type": "application/pdf"},
     )
     assert next_resp.status_code == 200
+
+
+def test_cancel_retries_existing_cancelling_job(phase2_app):
+    app, _, _ = phase2_app
+    client = app.test_client()
+    _login(client, "alice")
+    job_id = client.post(
+        "/api/uploads/presign",
+        json={"filename": "stuck-cancel.pdf", "file_size_bytes": 1024, "content_type": "application/pdf"},
+    ).get_json()["job_id"]
+
+    with app.app_context():
+        app.pdf_job_repository.update_job(
+            job_id,
+            status=JobStatus.CANCELLING,
+            stage_message="Cancellation requested",
+        )
+
+    response = client.post(f"/api/jobs/{job_id}/cancel")
+
+    assert response.status_code == 202
+    assert response.get_json()["status"] == JobStatus.CANCELLED
+    assert response.get_json()["cancellation_complete"] is True
+
+
+def test_cancel_failure_is_reported_and_job_is_failed(phase2_app):
+    app, _, _ = phase2_app
+    client = app.test_client()
+    _login(client, "alice")
+    job_id = client.post(
+        "/api/uploads/presign",
+        json={"filename": "cancel-error.pdf", "file_size_bytes": 1024, "content_type": "application/pdf"},
+    ).get_json()["job_id"]
+
+    def fail_cancel(_job_id):
+        raise DispatcherError("GitHub Actions cancellation failed with HTTP 403.")
+
+    app.job_dispatcher.cancel_pdf_job = fail_cancel
+    response = client.post(f"/api/jobs/{job_id}/cancel")
+
+    assert response.status_code == 503
+    assert "HTTP 403" in response.get_json()["error"]
+    with app.app_context():
+        job = app.pdf_job_repository.get_job(job_id)
+    assert job["status"] == JobStatus.FAILED
 
 
 def test_retry_failed_job_reuses_b2_object_and_dispatches(phase2_app):

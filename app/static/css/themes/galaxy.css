@@ -1,0 +1,145 @@
+:root[data-theme="galaxy"] {
+    color-scheme: dark;
+    --paper: #080d1e;
+    --paper-raised: #11182b;
+    --paper-sunk: #1b2540;
+    --paper-tint: #121b31;
+    --spine: #070b18;
+    --ink: #d6dcf0;
+    --ink-soft: #a9b6dd;
+    --ink-faint: #95a3cf;
+    --ink-muted: #b6c1e4;
+    --ink-heading: #e6eaf8;
+    --ink-bold: #eaeefb;
+    --ink-italic: #c7d1f0;
+    --rule: #293553;
+    --rule-strong: #e9d8a6;
+    --lapis: #e9cd8c;
+    --lapis-strong: #f2dca4;
+    --on-lapis: #17182a;
+    --lapis-wash: rgba(244, 215, 142, 0.15);
+    --lapis-ring: rgba(244, 215, 142, 0.32);
+    --gilt: #e9cd8c;
+    --gilt-wash: rgba(244, 215, 142, 0.16);
+    --on-gilt: #1d1a11;
+    --sage: #83d3b3;
+    --sage-wash: rgba(131, 211, 179, 0.14);
+    --heart: #ff9cb9;
+    --heart-wash: rgba(255, 156, 185, 0.15);
+    --danger: #ff8a8a;
+    --danger-wash: rgba(255, 138, 138, 0.14);
+    --reader-link: #c8d3ff;
+    --reader-code-bg: #111a30;
+    --reader-code-ink: #d6dcf0;
+    --reader-code-border: #3d4b6d;
+    --reader-quote-bg: #111a30;
+    --reader-quote-text: #d6dcf0;
+    --reader-quote-rule: #3d4b6d;
+    --scrim: rgba(0, 0, 0, 0.76);
+    --shadow-card: 0 4px 16px -6px rgba(0, 0, 0, 0.5);
+    --shadow-float:
+        0 22px 48px -16px rgba(0, 0, 0, 0.76), 0 4px 14px rgba(0, 0, 0, 0.42);
+    --shadow-book: 8px 14px 28px -8px rgba(0, 0, 0, 0.68);
+    --shadow-press: 0 1px 2px rgba(0, 0, 0, 0.48);
+}
+
+/* ---------- Reading comfort: line height & spacing ---------- */
+:root[data-theme="galaxy"] body.reader-page .main-content {
+    line-height: 1.75;
+    letter-spacing: 0.005em;
+    text-rendering: optimizeLegibility;
+}
+
+/* ---------- Full-window responsive background (SVG) ----------
+   Files go in /static/images/themes/. `cover` fills the whole window at any
+   size; the desktop SVG is wide (2:1), the mobile SVG is tall (9:16). */
+:root[data-theme="galaxy"] {
+    --reader-bg-desktop: url("/static/images/themes/galaxy-desktop.svg");
+    --reader-bg-mobile: url("/static/images/themes/galaxy-mobile.svg");
+    --reader-background-image: var(--reader-bg-desktop);
+}
+
+@media (max-width: 767px), (max-aspect-ratio: 4 / 3) {
+    :root[data-theme="galaxy"] {
+        --reader-background-image: var(--reader-bg-mobile);
+    }
+}
+
+:root[data-theme="galaxy"] body.reader-page .main-content {
+    background-color: var(--paper);
+    background-image: var(--reader-background-image);
+    background-position: center center;
+    background-repeat: no-repeat;
+    background-size: cover;
+}
+
+/* ---------- Reader buttons ---------- */
+:root[data-theme="galaxy"] .reader-controls .control-btn {
+    background: rgba(8,13,30, 0.82);
+    color: #e3d4a2;
+    border: 1px solid rgba(233,216,166,.5);
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+:root[data-theme="galaxy"] .reader-controls .control-btn:hover:not(:disabled) {
+    background: rgba(233,216,166,.14);
+    color: #f3e6b8;
+}
+
+:root[data-theme="galaxy"] .reader-controls .control-btn:focus-visible {
+    outline: 2px solid var(--lapis);
+    outline-offset: 2px;
+}
+
+:root[data-theme="galaxy"] .reader-controls .control-btn:disabled {
+    opacity: 0.45;
+}
+
+:root[data-theme="galaxy"] .reader-controls .control-btn.liked {
+    color: #ffb0c7;
+    border-color: rgba(255,156,185,.55);
+    background: rgba(255,156,185,.12);
+}
+
+@media (max-width: 767px) {
+    :root[data-theme="galaxy"] .reader-controls {
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+
+    :root[data-theme="galaxy"] .reader-controls .control-btn {
+        background: rgba(8,13,30, 0.9);
+        box-shadow: none;
+    }
+}
+
+/* ---------- Top bar & language switch ---------- */
+:root[data-theme="galaxy"] .top-bar .icon-btn,
+:root[data-theme="galaxy"] .top-bar .logo-text,
+:root[data-theme="galaxy"] .lang-opt {
+    color: #a9b6dd;
+}
+
+:root[data-theme="galaxy"] .top-bar .icon-btn:hover {
+    color: #edf0ff;
+}
+
+:root[data-theme="galaxy"] .lang-header-btn {
+    border-color: #465578;
+    background: #11182b;
+}
+
+html[lang="am"][data-theme="galaxy"] .lang-opt[data-lang="am"],
+html[lang="en"][data-theme="galaxy"] .lang-opt[data-lang="en"] {
+    background: #273553;
+    color: #edf0ff;
+}

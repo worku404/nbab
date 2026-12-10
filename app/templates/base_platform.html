@@ -1,258 +1,658 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="{{ ui_lang or 'am' }}">
+    <head>
+        <meta charset="UTF-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+        />
+        <title>
+            {% block title %}መጻሕፍት | Nebab Reading Platform{% endblock %}
+        </title>
+        <meta
+            name="description"
+            content="{% block meta_desc %}Read curated books in Amharic and English with audio support and reading progress tracking.{% endblock %}"
+        />
+        <meta
+            name="theme-color"
+            content="#F7F3EB"
+            media="(prefers-color-scheme: light)"
+        />
+        <meta
+            name="theme-color"
+            content="#14110F"
+            media="(prefers-color-scheme: dark)"
+        />
+        <link
+            rel="icon"
+            type="image/svg+xml"
+            href="{{ url_for('static', filename='icons/favicon.svg') }}"
+        />
+        <link
+            rel="icon"
+            type="image/png"
+            sizes="32x32"
+            href="{{ url_for('static', filename='icons/favicon-32x32.png') }}"
+        />
+        <link
+            rel="apple-touch-icon"
+            sizes="180x180"
+            href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}"
+        />
+        <link
+            rel="manifest"
+            href="{{ url_for('static', filename='site.webmanifest') }}"
+        />
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>{% block title %}መጻሕፍት | Nebab Reading Platform{% endblock %}</title>
-    <meta name="description"
-        content="{% block meta_desc %}Read curated books in Amharic and English with audio support and reading progress tracking.{% endblock %}">
-    <meta name="theme-color" content="#F7F3EB" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#14110F" media="(prefers-color-scheme: dark)">
-    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/favicon.svg') }}">
-    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32x32.png') }}">
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
-    <link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}">
+        <script>
+            (function () {
+                try {
+                    var t = localStorage.getItem("theme");
+                    if (t !== "light" && t !== "dark" && t !== "sepia") {
+                        t = window.matchMedia("(prefers-color-scheme: dark)")
+                            .matches
+                            ? "dark"
+                            : "light";
+                    }
+                    document.documentElement.setAttribute("data-theme", t);
+                    var l = localStorage.getItem("lang");
+                    if (l === "am" || l === "en") {
+                        document.documentElement.setAttribute("lang", l);
+                    }
+                } catch (e) {}
+            })();
+        </script>
 
-    <script>
-        (function () {
-            try {
-                var t = localStorage.getItem('theme');
-                if (t !== 'light' && t !== 'dark' && t !== 'sepia') {
-                    t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-                }
-                document.documentElement.setAttribute('data-theme', t);
-                var l = localStorage.getItem('lang');
-                if (l === 'am' || l === 'en') {
-                    document.documentElement.setAttribute('lang', l);
-                }
-            } catch (e) { }
-        })();
-    </script>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link
+            href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Menbere:wght@400;500;600;700&family=Noto+Serif+Ethiopic:wght@400;500;600;700&display=swap"
+            rel="stylesheet"
+        />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Menbere:wght@400;500;600;700&family=Noto+Serif+Ethiopic:wght@400;500;600;700&display=swap" rel="stylesheet">
+        <link
+            rel="stylesheet"
+            href="{{ url_for('static', filename='css/style.css', v='3.1.0') }}"
+        />
+        <link
+            rel="stylesheet"
+            href="{{ url_for('static', filename='css/reading-room.css', v='3.2.0') }}"
+        />
+        {% block extra_head %}{% endblock %}
+    </head>
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='3.0.0') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/reading-room.css', v='3.0.0') }}">
-    {% block extra_head %}{% endblock %}
-</head>
+    <body
+        class="platform-page page-{{ request.endpoint|replace('.', '-') }}"
+        data-logged-in="{{ 'true' if nav_logged_in else 'false' }}"
+    >
+        <a class="skip-link" href="#platform-main">Skip to content</a>
 
-<body class="platform-page page-{{ request.endpoint|replace('.', '-') }}" data-logged-in="{{ 'true' if nav_logged_in else 'false' }}">
-    <a class="skip-link" href="#platform-main">Skip to content</a>
+        <header class="platform-header">
+            <div class="platform-header-inner">
+                <a href="/" class="platform-brand" aria-label="Home">
+                    <img
+                        src="{{ url_for('static', filename='icons/favicon.svg') }}"
+                        alt=""
+                        width="26"
+                        height="26"
+                        class="platform-brand-icon"
+                        aria-hidden="true"
+                    />
+                    <span
+                        class="platform-brand-name"
+                        data-am="ንባብ"
+                        data-en="Nebab"
+                        >ንባብ</span
+                    >
+                </a>
 
-    <header class="platform-header">
-        <div class="platform-header-inner">
-            <a href="/" class="platform-brand" aria-label="Home">
-                <img src="{{ url_for('static', filename='icons/favicon.svg') }}" alt="" width="26" height="26" class="platform-brand-icon" aria-hidden="true">
-                <span class="platform-brand-name" data-am="ንባብ" data-en="Nebab">ንባብ</span>
-            </a>
+                <nav class="platform-nav" aria-label="Primary navigation">
+                    <a
+                        href="/"
+                        class="nav-pill {% if request.endpoint == 'main.home' %}active{% endif %}"
+                        data-am="መነሻ"
+                        data-en="Home"
+                        >መነሻ</a
+                    >
+                    <a
+                        href="/books"
+                        class="nav-pill {% if request.endpoint in ('main.books_catalog', 'main.book_overview') %}active{% endif %}"
+                        data-am="መጻሕፍት"
+                        data-en="Books"
+                        >መጻሕፍት</a
+                    >
+                    <a
+                        href="/upload"
+                        class="nav-pill {% if request.endpoint in ('main.upload_page', 'main.job_status_page') %}active{% endif %}"
+                        data-am="ጫን"
+                        data-en="Upload"
+                        >ጫን</a
+                    >
+                    {% if nav_is_admin %}
+                    <a
+                        href="/admin/moderation"
+                        class="nav-pill {% if request.endpoint == 'main.admin_moderation_page' %}active{% endif %}"
+                        data-am="ግምገማ"
+                        data-en="Review"
+                        >ግምገማ</a
+                    >
+                    {% endif %}
+                </nav>
 
-            <nav class="platform-nav" aria-label="Primary navigation">
-                <a href="/" class="nav-pill {% if request.endpoint == 'main.home' %}active{% endif %}"
-                    data-am="መነሻ" data-en="Home">መነሻ</a>
-                <a href="/books" class="nav-pill {% if request.endpoint in ('main.books_catalog', 'main.book_overview') %}active{% endif %}"
-                    data-am="መጻሕፍት" data-en="Books">መጻሕፍት</a>
-                <a href="/upload" class="nav-pill {% if request.endpoint in ('main.upload_page', 'main.job_status_page') %}active{% endif %}"
-                    data-am="ጫን" data-en="Upload">ጫን</a>
-                {% if nav_is_admin %}
-                <a href="/admin/moderation" class="nav-pill {% if request.endpoint == 'main.admin_moderation_page' %}active{% endif %}"
-                    data-am="ግምገማ" data-en="Review">ግምገማ</a>
-                {% endif %}
-            </nav>
+                <div class="platform-actions">
+                    <button
+                        type="button"
+                        class="lang-header-btn"
+                        id="lang-btn"
+                        aria-label="Switch Language"
+                    >
+                        <span class="lang-opt" data-lang="am" aria-hidden="true"
+                            >አማ</span
+                        >
+                        <span class="lang-opt" data-lang="en" aria-hidden="true"
+                            >EN</span
+                        >
+                        <span class="visually-hidden" id="lang-btn-text"
+                            >EN</span
+                        >
+                    </button>
 
-            <div class="platform-actions">
-                <button type="button" class="lang-header-btn" id="lang-btn" aria-label="Switch Language">
-                    <span class="lang-opt" data-lang="am" aria-hidden="true">አማ</span>
-                    <span class="lang-opt" data-lang="en" aria-hidden="true">EN</span>
-                    <span class="visually-hidden" id="lang-btn-text">EN</span>
-                </button>
+                    <button
+                        type="button"
+                        class="icon-btn"
+                        id="theme-toggle"
+                        aria-label="Toggle Reading Mode"
+                        title="Toggle Light/Dark Theme"
+                    >
+                        <svg
+                            class="moon-icon"
+                            viewBox="0 0 24 24"
+                            width="19"
+                            height="19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                        >
+                            <path
+                                d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"
+                            ></path>
+                        </svg>
+                        <svg
+                            class="sun-icon"
+                            viewBox="0 0 24 24"
+                            width="19"
+                            height="19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            style="display: none"
+                        >
+                            <circle cx="12" cy="12" r="5"></circle>
+                            <line x1="12" y1="1" x2="12" y2="3"></line>
+                            <line x1="12" y1="21" x2="12" y2="23"></line>
+                            <line
+                                x1="4.22"
+                                y1="4.22"
+                                x2="5.64"
+                                y2="5.64"
+                            ></line>
+                            <line
+                                x1="18.36"
+                                y1="18.36"
+                                x2="19.78"
+                                y2="19.78"
+                            ></line>
+                            <line x1="1" y1="12" x2="3" y2="12"></line>
+                            <line x1="21" y1="12" x2="23" y2="12"></line>
+                            <line
+                                x1="4.22"
+                                y1="19.78"
+                                x2="5.64"
+                                y2="18.36"
+                            ></line>
+                            <line
+                                x1="18.36"
+                                y1="5.64"
+                                x2="19.78"
+                                y2="4.22"
+                            ></line>
+                        </svg>
+                    </button>
 
-                <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle Reading Mode"
-                    title="Toggle Light/Dark Theme">
-                    <svg class="moon-icon" viewBox="0 0 24 24" width="19" height="19" fill="none"
-                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-                    </svg>
-                    <svg class="sun-icon" viewBox="0 0 24 24" width="19" height="19" fill="none"
-                        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                        style="display:none;">
-                        <circle cx="12" cy="12" r="5"></circle>
-                        <line x1="12" y1="1" x2="12" y2="3"></line>
-                        <line x1="12" y1="21" x2="12" y2="23"></line>
-                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-                        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-                        <line x1="1" y1="12" x2="3" y2="12"></line>
-                        <line x1="21" y1="12" x2="23" y2="12"></line>
-                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-                        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
-                    </svg>
-                </button>
-
-                {% if username %}
-                <div class="account-menu-wrap" id="account-menu-wrap">
-                    <button type="button"
+                    {% if username %}
+                    <div class="account-menu-wrap" id="account-menu-wrap">
+                        <button
+                            type="button"
                             class="account-menu-trigger"
                             id="account-menu-btn"
                             aria-haspopup="menu"
                             aria-expanded="false"
-                            aria-controls="account-menu-dropdown">
-                        <span class="account-menu-name">{{ username }}</span>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <polyline points="6 9 12 15 18 9"></polyline>
-                        </svg>
-                    </button>
-                    <div class="account-menu-dropdown hidden" id="account-menu-dropdown" role="menu">
-                        <div class="account-menu-header">
-                            <strong class="account-menu-user">{{ username }}</strong>
+                            aria-controls="account-menu-dropdown"
+                        >
+                            <span class="account-menu-name"
+                                >{{ username }}</span
+                            >
+                            <svg
+                                width="14"
+                                height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                            >
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                        </button>
+                        <div
+                            class="account-menu-dropdown hidden"
+                            id="account-menu-dropdown"
+                            role="menu"
+                        >
+                            <div class="account-menu-header">
+                                <strong class="account-menu-user"
+                                    >{{ username }}</strong
+                                >
+                                {% if nav_is_admin %}
+                                <span
+                                    class="account-menu-role"
+                                    data-am="አስተዳዳሪ"
+                                    data-en="Admin"
+                                    >Admin</span
+                                >
+                                {% endif %}
+                            </div>
+                            <a
+                                href="/upload"
+                                class="account-menu-item"
+                                role="menuitem"
+                                data-am="PDF ጫን"
+                                data-en="Upload PDF"
+                                >Upload PDF</a
+                            >
                             {% if nav_is_admin %}
-                            <span class="account-menu-role" data-am="አስተዳዳሪ" data-en="Admin">Admin</span>
+                            <a
+                                href="/admin/moderation"
+                                class="account-menu-item"
+                                role="menuitem"
+                                data-am="ግምገማ"
+                                data-en="Moderation Queue"
+                                >Moderation Queue</a
+                            >
                             {% endif %}
+                            <div
+                                class="account-menu-divider"
+                                role="separator"
+                            ></div>
+                            <button
+                                type="button"
+                                class="account-menu-item account-menu-logout"
+                                id="platform-logout-btn"
+                                role="menuitem"
+                                data-am="ውጣ"
+                                data-en="Logout"
+                            >
+                                ውጣ
+                            </button>
                         </div>
-                        <a href="/upload" class="account-menu-item" role="menuitem" data-am="PDF ጫን" data-en="Upload PDF">Upload PDF</a>
-                        {% if nav_is_admin %}
-                        <a href="/admin/moderation" class="account-menu-item" role="menuitem" data-am="ግምገማ" data-en="Moderation Queue">Moderation Queue</a>
-                        {% endif %}
-                        <div class="account-menu-divider" role="separator"></div>
-                        <button type="button" class="account-menu-item account-menu-logout" id="platform-logout-btn" role="menuitem"
-                            data-am="ውጣ" data-en="Logout">ውጣ</button>
                     </div>
+                    {% elif db_available %}
+                    <button
+                        type="button"
+                        class="platform-login-btn"
+                        id="platform-login-btn"
+                        data-am="ይግቡ"
+                        data-en="Login"
+                    >
+                        ይግቡ
+                    </button>
+                    {% endif %}
                 </div>
-                {% elif db_available %}
-                <button type="button" class="platform-login-btn" id="platform-login-btn"
-                    data-am="ይግቡ" data-en="Login">ይግቡ</button>
-                {% endif %}
             </div>
-        </div>
-    </header>
+        </header>
 
-    <main id="platform-main" class="platform-main">
-        {% block content %}{% endblock %}
-    </main>
+        <main id="platform-main" class="platform-main">
+            {% block content %}{% endblock %}
+        </main>
 
-    <footer class="platform-footer">
-        <div class="platform-footer-inner">
-            <span class="platform-footer-links"><a href="https://workuwondoson.vercel.app" target="_blank" rel="noopener noreferrer">@worku404</a></span>
-            <div class="platform-footer-links">
-                <a href="/books" data-am="ሁሉም መጻሕፍት" data-en="All books">ሁሉም መጻሕፍት</a>
-                <a href="https://github.com/worku404" target="_blank" rel="noopener noreferrer">GitHub</a>
-                <a href="https://t.me/worku404" target="_blank" rel="noopener noreferrer">Telegram</a>
+        <footer class="platform-footer">
+            <div class="platform-footer-inner">
+                <span class="platform-footer-links"
+                    ><a
+                        href="https://workuwondoson.vercel.app"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        >@worku404</a
+                    ></span
+                >
+                <div class="platform-footer-links">
+                    <a href="/books" data-am="ሁሉም መጻሕፍት" data-en="All books"
+                        >ሁሉም መጻሕፍት</a
+                    >
+                    <a
+                        href="https://github.com/worku404"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        >GitHub</a
+                    >
+                    <a
+                        href="https://t.me/worku404"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        >Telegram</a
+                    >
+                </div>
             </div>
-        </div>
-    </footer>
+        </footer>
 
-    <div id="job-global-banner" class="job-global-banner hidden" role="status" aria-live="polite"></div>
+        <div
+            id="job-global-banner"
+            class="job-global-banner hidden"
+            role="status"
+            aria-live="polite"
+        ></div>
 
-    <nav class="bottom-nav" aria-label="Mobile navigation">
-        <a href="/" class="bottom-nav-item {% if request.endpoint == 'main.home' %}active{% endif %}">
-            <svg class="nav-icon-outline" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 10.5L12 3l9 7.5"/>
-                <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>
-            </svg>
-            <svg class="nav-icon-filled" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12.64 2.22a1 1 0 0 0-1.28 0l-9 7.5A1 1 0 0 0 3 11.5h1V20a2 2 0 0 0 2 2h3.5a.5.5 0 0 0 .5-.5v-6a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 .5.5v6a.5.5 0 0 0 .5.5H18a2 2 0 0 0 2-2v-8.5h1a1 1 0 0 0 .64-1.78l-9-7.5z"/>
-            </svg>
-            <span data-am="መነሻ" data-en="Home">መነሻ</span>
-        </a>
-        <a href="/books" class="bottom-nav-item {% if request.endpoint in ('main.books_catalog', 'main.book_overview') %}active{% endif %}">
-            <svg class="nav-icon-outline" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z"/>
-                <path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z"/>
-            </svg>
-            <svg class="nav-icon-filled" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M2 4a1 1 0 0 1 1-1h6a4 4 0 0 1 3 1.38A4 4 0 0 1 15 3h6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-7a2 2 0 0 0-1.6.8.5.5 0 0 1-.8 0A2 2 0 0 0 10 19H3a1 1 0 0 1-1-1V4z"/>
-            </svg>
-            <span data-am="መጻሕፍት" data-en="Books">መጻሕፍት</span>
-        </a>
-        <a href="/upload" class="bottom-nav-item {% if request.endpoint in ('main.upload_page', 'main.job_status_page') %}active{% endif %}">
-            <svg class="nav-icon-outline" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M16.5 19H7a4.5 4.5 0 0 1-.5-8.97A5.5 5.5 0 0 1 17.2 8.2 4 4 0 0 1 16.5 19z"/>
-                <polyline points="15 13 12 10 9 13"/>
-                <line x1="12" y1="10" x2="12" y2="16"/>
-            </svg>
-            <svg class="nav-icon-filled" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M17.2 8.2A5.5 5.5 0 0 0 6.5 10.03 4.5 4.5 0 0 0 7 19h9.5a4 4 0 0 0 .7-10.8zm-4.45 2.05l2.75 2.75a.75.75 0 1 1-1.06 1.06L12.75 12.37V16a.75.75 0 0 1-1.5 0v-3.63l-1.69 1.69a.75.75 0 1 1-1.06-1.06l2.75-2.75a.75.75 0 0 1 1.06 0z"/>
-            </svg>
-            <span data-am="ጫን" data-en="Upload">ጫን</span>
-        </a>
-        {% if nav_is_admin %}
-        <a href="/admin/moderation" class="bottom-nav-item {% if request.endpoint == 'main.admin_moderation_page' %}active{% endif %}">
-            <svg class="nav-icon-outline" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M9 11l3 3L22 4"/>
-                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-            </svg>
-            <svg class="nav-icon-filled" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M5 3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H5zm11.7 6.3l-5.5 5.5a1 1 0 0 1-1.4 0l-2.5-2.5a1 1 0 1 1 1.4-1.4l1.8 1.8 4.8-4.8a1 1 0 1 1 1.4 1.4z"/>
-            </svg>
-            <span data-am="ግምገማ" data-en="Review">ግምገማ</span>
-        </a>
-        {% endif %}
-    </nav>
-
-    <div id="toast-notification" class="toast" role="alert" aria-live="polite"></div>
-
-    <!-- Shared Auth Modal -->
-    <div class="modal-overlay" id="auth-modal" style="display: none;">
-        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
-            <button type="button" class="modal-close-btn" id="close-modal-btn" aria-label="Close modal">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                    <line x1="6" y1="6" x2="18" y2="18"></line>
+        <nav class="bottom-nav" aria-label="Mobile navigation">
+            <a
+                href="/"
+                class="bottom-nav-item {% if request.endpoint == 'main.home' %}active{% endif %}"
+            >
+                <svg
+                    class="nav-icon-outline"
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                >
+                    <path d="M3 10.5L12 3l9 7.5" />
+                    <path
+                        d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"
+                    />
                 </svg>
-            </button>
+                <svg
+                    class="nav-icon-filled"
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                >
+                    <path
+                        d="M12.64 2.22a1 1 0 0 0-1.28 0l-9 7.5A1 1 0 0 0 3 11.5h1V20a2 2 0 0 0 2 2h3.5a.5.5 0 0 0 .5-.5v-6a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 .5.5v6a.5.5 0 0 0 .5.5H18a2 2 0 0 0 2-2v-8.5h1a1 1 0 0 0 .64-1.78l-9-7.5z"
+                    />
+                </svg>
+                <span data-am="መነሻ" data-en="Home">መነሻ</span>
+            </a>
+            <a
+                href="/books"
+                class="bottom-nav-item {% if request.endpoint in ('main.books_catalog', 'main.book_overview') %}active{% endif %}"
+            >
+                <svg
+                    class="nav-icon-outline"
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                >
+                    <path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z" />
+                    <path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z" />
+                </svg>
+                <svg
+                    class="nav-icon-filled"
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                >
+                    <path
+                        d="M2 4a1 1 0 0 1 1-1h6a4 4 0 0 1 3 1.38A4 4 0 0 1 15 3h6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-7a2 2 0 0 0-1.6.8.5.5 0 0 1-.8 0A2 2 0 0 0 10 19H3a1 1 0 0 1-1-1V4z"
+                    />
+                </svg>
+                <span data-am="መጻሕፍት" data-en="Books">መጻሕፍት</span>
+            </a>
+            <a
+                href="/upload"
+                class="bottom-nav-item {% if request.endpoint in ('main.upload_page', 'main.job_status_page') %}active{% endif %}"
+            >
+                <svg
+                    class="nav-icon-outline"
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                >
+                    <path
+                        d="M16.5 19H7a4.5 4.5 0 0 1-.5-8.97A5.5 5.5 0 0 1 17.2 8.2 4 4 0 0 1 16.5 19z"
+                    />
+                    <polyline points="15 13 12 10 9 13" />
+                    <line x1="12" y1="10" x2="12" y2="16" />
+                </svg>
+                <svg
+                    class="nav-icon-filled"
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                >
+                    <path
+                        d="M17.2 8.2A5.5 5.5 0 0 0 6.5 10.03 4.5 4.5 0 0 0 7 19h9.5a4 4 0 0 0 .7-10.8zm-4.45 2.05l2.75 2.75a.75.75 0 1 1-1.06 1.06L12.75 12.37V16a.75.75 0 0 1-1.5 0v-3.63l-1.69 1.69a.75.75 0 1 1-1.06-1.06l2.75-2.75a.75.75 0 0 1 1.06 0z"
+                    />
+                </svg>
+                <span data-am="ጫን" data-en="Upload">ጫን</span>
+            </a>
+            {% if nav_is_admin %}
+            <a
+                href="/admin/moderation"
+                class="bottom-nav-item {% if request.endpoint == 'main.admin_moderation_page' %}active{% endif %}"
+            >
+                <svg
+                    class="nav-icon-outline"
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                >
+                    <path d="M9 11l3 3L22 4" />
+                    <path
+                        d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"
+                    />
+                </svg>
+                <svg
+                    class="nav-icon-filled"
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                >
+                    <path
+                        d="M5 3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H5zm11.7 6.3l-5.5 5.5a1 1 0 0 1-1.4 0l-2.5-2.5a1 1 0 1 1 1.4-1.4l1.8 1.8 4.8-4.8a1 1 0 1 1 1.4 1.4z"
+                    />
+                </svg>
+                <span data-am="ግምገማ" data-en="Review">ግምገማ</span>
+            </a>
+            {% endif %}
+        </nav>
 
-            <div class="modal-intro">
-                <h2 class="modal-title" id="auth-modal-title"
-                    data-am="እድገትዎን ለማስቀመጥ ይግቡ"
-                    data-en="Sign in to track your reading">እድገትዎን ለማስቀመጥ ይግቡ</h2>
-                <p class="modal-lede"
-                    data-am="የንባብ እድገትዎን እና ተወዳጅ መጻሕፍትዎን በሁሉም መሣሪያዎች ላይ ያስቀምጡ።"
-                    data-en="Keep your reading progress and likes synced on every device.">
-                    የንባብ እድገትዎን እና ተወዳጅ መጻሕፍትዎን በሁሉም መሣሪያዎች ላይ ያስቀምጡ።
-                </p>
+        <div
+            id="toast-notification"
+            class="toast"
+            role="alert"
+            aria-live="polite"
+        ></div>
+
+        <!-- Shared Auth Modal -->
+        <div class="modal-overlay" id="auth-modal" style="display: none">
+            <div
+                class="modal-card"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="auth-modal-title"
+            >
+                <button
+                    type="button"
+                    class="modal-close-btn"
+                    id="close-modal-btn"
+                    aria-label="Close modal"
+                >
+                    <svg
+                        viewBox="0 0 24 24"
+                        width="20"
+                        height="20"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                    >
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+
+                <div class="modal-intro">
+                    <h2
+                        class="modal-title"
+                        id="auth-modal-title"
+                        data-am="እድገትዎን ለማስቀመጥ ይግቡ"
+                        data-en="Sign in to track your reading"
+                    >
+                        እድገትዎን ለማስቀመጥ ይግቡ
+                    </h2>
+                    <p
+                        class="modal-lede"
+                        data-am="የንባብ እድገትዎን እና ተወዳጅ መጻሕፍትዎን በሁሉም መሣሪያዎች ላይ ያስቀምጡ።"
+                        data-en="Keep your reading progress and likes synced on every device."
+                    >
+                        የንባብ እድገትዎን እና ተወዳጅ መጻሕፍትዎን በሁሉም መሣሪያዎች ላይ ያስቀምጡ።
+                    </p>
+                </div>
+
+                <div class="modal-tabs" role="tablist">
+                    <button
+                        type="button"
+                        class="tab-btn active"
+                        id="tab-login-btn"
+                        role="tab"
+                    >
+                        ይግቡ (Login)
+                    </button>
+                    <button
+                        type="button"
+                        class="tab-btn"
+                        id="tab-register-btn"
+                        role="tab"
+                    >
+                        ይመዝገቡ (Register)
+                    </button>
+                </div>
+
+                <form id="login-form" class="auth-form active">
+                    <div class="form-group">
+                        <label for="login-username"
+                            >ተጠቃሚ ስም ወይም ኢሜይል (Username or Email)</label
+                        >
+                        <input
+                            type="text"
+                            id="login-username"
+                            name="username"
+                            required
+                            autocomplete="username"
+                            placeholder="Enter username or email"
+                        />
+                    </div>
+                    <div class="form-group">
+                        <label for="login-password">የይለፍ ቃል (Password)</label>
+                        <input
+                            type="password"
+                            id="login-password"
+                            name="password"
+                            required
+                            autocomplete="current-password"
+                            placeholder="Enter password"
+                        />
+                    </div>
+                    <div
+                        class="auth-error-msg"
+                        id="login-error-msg"
+                        role="alert"
+                        style="display: none"
+                    ></div>
+                    <button type="submit" class="submit-auth-btn">
+                        ይግቡ (Login)
+                    </button>
+                </form>
+
+                <form id="register-form" class="auth-form">
+                    <div class="form-group">
+                        <label for="register-username"
+                            >ተጠቃሚ ስም ወይም ኢሜይል (Username or Email)</label
+                        >
+                        <input
+                            type="text"
+                            id="register-username"
+                            name="username"
+                            required
+                            autocomplete="username"
+                            placeholder="Choose a username or email"
+                        />
+                    </div>
+                    <div class="form-group">
+                        <label for="register-password"
+                            >የይለፍ ቃል (Password)</label
+                        >
+                        <input
+                            type="password"
+                            id="register-password"
+                            name="password"
+                            required
+                            autocomplete="new-password"
+                            placeholder="Choose a password"
+                        />
+                    </div>
+                    <div
+                        class="auth-error-msg"
+                        id="register-error-msg"
+                        role="alert"
+                        style="display: none"
+                    ></div>
+                    <button type="submit" class="submit-auth-btn">
+                        ይመዝገቡ (Register)
+                    </button>
+                </form>
             </div>
-
-            <div class="modal-tabs" role="tablist">
-                <button type="button" class="tab-btn active" id="tab-login-btn" role="tab">ይግቡ (Login)</button>
-                <button type="button" class="tab-btn" id="tab-register-btn" role="tab">ይመዝገቡ (Register)</button>
-            </div>
-
-            <form id="login-form" class="auth-form active">
-                <div class="form-group">
-                    <label for="login-username">ተጠቃሚ ስም ወይም ኢሜይል (Username or Email)</label>
-                    <input type="text" id="login-username" name="username" required autocomplete="username"
-                        placeholder="Enter username or email">
-                </div>
-                <div class="form-group">
-                    <label for="login-password">የይለፍ ቃል (Password)</label>
-                    <input type="password" id="login-password" name="password" required autocomplete="current-password"
-                        placeholder="Enter password">
-                </div>
-                <div class="auth-error-msg" id="login-error-msg" role="alert" style="display: none;"></div>
-                <button type="submit" class="submit-auth-btn">ይግቡ (Login)</button>
-            </form>
-
-            <form id="register-form" class="auth-form">
-                <div class="form-group">
-                    <label for="register-username">ተጠቃሚ ስም ወይም ኢሜይል (Username or Email)</label>
-                    <input type="text" id="register-username" name="username" required autocomplete="username"
-                        placeholder="Choose a username or email">
-                </div>
-                <div class="form-group">
-                    <label for="register-password">የይለፍ ቃል (Password)</label>
-                    <input type="password" id="register-password" name="password" required autocomplete="new-password"
-                        placeholder="Choose a password">
-                </div>
-                <div class="auth-error-msg" id="register-error-msg" role="alert" style="display: none;"></div>
-                <button type="submit" class="submit-auth-btn">ይመዝገቡ (Register)</button>
-            </form>
         </div>
-    </div>
 
-    <script src="{{ url_for('static', filename='js/platform.js', v='3.0.0') }}"></script>
-    {% block scripts %}{% endblock %}
-</body>
-
+        <script src="{{ url_for('static', filename='js/platform.js', v='3.0.0') }}"></script>
+        {% block scripts %}{% endblock %}
+    </body>
 </html>

@@ -1,0 +1,145 @@
+:root[data-theme="anime"] {
+    color-scheme: dark;
+    --paper: #11151f;
+    --paper-raised: #1b202d;
+    --paper-sunk: #252b39;
+    --paper-tint: #1a202d;
+    --spine: #0c1019;
+    --ink: #e3e7f1;
+    --ink-soft: #c5ccda;
+    --ink-faint: #a2aabd;
+    --ink-muted: #b5bece;
+    --ink-heading: #f4e8d0;
+    --ink-bold: #f3f5fa;
+    --ink-italic: #d7dce7;
+    --rule: #343b4b;
+    --rule-strong: #796849;
+    --lapis: #e8c67a;
+    --lapis-strong: #f2d89e;
+    --on-lapis: #201a10;
+    --lapis-wash: rgba(232, 198, 122, 0.16);
+    --lapis-ring: rgba(232, 198, 122, 0.32);
+    --gilt: #e8c67a;
+    --gilt-wash: rgba(232, 198, 122, 0.15);
+    --on-gilt: #201a10;
+    --sage: #8fc7a2;
+    --sage-wash: rgba(143, 199, 162, 0.14);
+    --heart: #f08aa4;
+    --heart-wash: rgba(240, 138, 164, 0.15);
+    --danger: #f58a82;
+    --danger-wash: rgba(245, 138, 130, 0.14);
+    --reader-link: #b7ccff;
+    --reader-code-bg: #1b2230;
+    --reader-code-ink: #e3e7f1;
+    --reader-code-border: #485264;
+    --reader-quote-bg: #1b202d;
+    --reader-quote-text: #e3e7f1;
+    --reader-quote-rule: #465064;
+    --scrim: rgba(0, 0, 0, 0.76);
+    --shadow-card: 0 4px 16px -6px rgba(0, 0, 0, 0.5);
+    --shadow-float:
+        0 22px 48px -16px rgba(0, 0, 0, 0.76), 0 4px 14px rgba(0, 0, 0, 0.42);
+    --shadow-book: 8px 14px 28px -8px rgba(0, 0, 0, 0.68);
+    --shadow-press: 0 1px 2px rgba(0, 0, 0, 0.48);
+}
+
+/* ---------- Reading comfort: line height & spacing ---------- */
+:root[data-theme="anime"] body.reader-page .main-content {
+    line-height: 1.75;
+    letter-spacing: 0.005em;
+    text-rendering: optimizeLegibility;
+}
+
+/* ---------- Full-window responsive background (SVG) ----------
+   Files go in /static/images/themes/. `cover` fills the whole window at any
+   size; the desktop SVG is wide (2:1), the mobile SVG is tall (9:16). */
+:root[data-theme="anime"] {
+    --reader-bg-desktop: url("/static/images/themes/anime-desktop.svg");
+    --reader-bg-mobile: url("/static/images/themes/anime-mobile.svg");
+    --reader-background-image: var(--reader-bg-desktop);
+}
+
+@media (max-width: 767px), (max-aspect-ratio: 4 / 3) {
+    :root[data-theme="anime"] {
+        --reader-background-image: var(--reader-bg-mobile);
+    }
+}
+
+:root[data-theme="anime"] body.reader-page .main-content {
+    background-color: var(--paper);
+    background-image: var(--reader-background-image);
+    background-position: center center;
+    background-repeat: no-repeat;
+    background-size: cover;
+}
+
+/* ---------- Reader buttons ---------- */
+:root[data-theme="anime"] .reader-controls .control-btn {
+    background: rgba(17,21,31, 0.82);
+    color: #dcc58a;
+    border: 1px solid rgba(232,198,122,.5);
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+:root[data-theme="anime"] .reader-controls .control-btn:hover:not(:disabled) {
+    background: rgba(232,198,122,.14);
+    color: #f4e8c4;
+}
+
+:root[data-theme="anime"] .reader-controls .control-btn:focus-visible {
+    outline: 2px solid var(--lapis);
+    outline-offset: 2px;
+}
+
+:root[data-theme="anime"] .reader-controls .control-btn:disabled {
+    opacity: 0.45;
+}
+
+:root[data-theme="anime"] .reader-controls .control-btn.liked {
+    color: #ffb0c7;
+    border-color: rgba(240,138,164,.58);
+    background: rgba(240,138,164,.12);
+}
+
+@media (max-width: 767px) {
+    :root[data-theme="anime"] .reader-controls {
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+
+    :root[data-theme="anime"] .reader-controls .control-btn {
+        background: rgba(17,21,31, 0.9);
+        box-shadow: none;
+    }
+}
+
+/* ---------- Top bar & language switch ---------- */
+:root[data-theme="anime"] .top-bar .icon-btn,
+:root[data-theme="anime"] .top-bar .logo-text,
+:root[data-theme="anime"] .lang-opt {
+    color: #c5ccda;
+}
+
+:root[data-theme="anime"] .top-bar .icon-btn:hover {
+    color: #f4e8d0;
+}
+
+:root[data-theme="anime"] .lang-header-btn {
+    border-color: #485264;
+    background: #1b202d;
+}
+
+html[lang="am"][data-theme="anime"] .lang-opt[data-lang="am"],
+html[lang="en"][data-theme="anime"] .lang-opt[data-lang="en"] {
+    background: #343b4b;
+    color: #f4e8d0;
+}

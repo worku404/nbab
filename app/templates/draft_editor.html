@@ -1,372 +1,855 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="{{ ui_lang or 'am' }}">
+    <head>
+        <meta charset="UTF-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+        />
+        <title>Edit — {{ book.title_am }} | {{ book.title_en }}</title>
+        <meta
+            name="theme-color"
+            content="#F7F3EB"
+            media="(prefers-color-scheme: light)"
+        />
+        <meta
+            name="theme-color"
+            content="#14110F"
+            media="(prefers-color-scheme: dark)"
+        />
+        <link
+            rel="icon"
+            type="image/svg+xml"
+            href="{{ url_for('static', filename='icons/favicon.svg') }}"
+        />
+        <link
+            rel="icon"
+            type="image/png"
+            sizes="32x32"
+            href="{{ url_for('static', filename='icons/favicon-32x32.png') }}"
+        />
+        <link
+            rel="apple-touch-icon"
+            sizes="180x180"
+            href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}"
+        />
+        <link
+            rel="manifest"
+            href="{{ url_for('static', filename='site.webmanifest') }}"
+        />
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>Edit — {{ book.title_am }} | {{ book.title_en }}</title>
-    <meta name="theme-color" content="#F7F3EB" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#14110F" media="(prefers-color-scheme: dark)">
-    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/favicon.svg') }}">
-    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32x32.png') }}">
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
-    <link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}">
+        <script>
+            (function () {
+                try {
+                    var t = localStorage.getItem("theme");
+                    if (t !== "light" && t !== "dark" && t !== "sepia") {
+                        t = window.matchMedia("(prefers-color-scheme: dark)")
+                            .matches
+                            ? "dark"
+                            : "light";
+                    }
+                    document.documentElement.setAttribute("data-theme", t);
+                    var l = localStorage.getItem("lang");
+                    if (l === "am" || l === "en")
+                        document.documentElement.setAttribute("lang", l);
+                } catch (e) {}
+            })();
+        </script>
 
-    <script>
-        (function () {
-            try {
-                var t = localStorage.getItem('theme');
-                if (t !== 'light' && t !== 'dark' && t !== 'sepia') {
-                    t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-                }
-                document.documentElement.setAttribute('data-theme', t);
-                var l = localStorage.getItem('lang');
-                if (l === 'am' || l === 'en') document.documentElement.setAttribute('lang', l);
-            } catch (e) { }
-        })();
-    </script>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link
+            href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Menbere:wght@400;500;600;700&family=Noto+Serif+Ethiopic:wght@400;500;600;700&display=swap"
+            rel="stylesheet"
+        />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Menbere:wght@400;500;600;700&family=Noto+Serif+Ethiopic:wght@400;500;600;700&display=swap" rel="stylesheet">
+        <link
+            rel="stylesheet"
+            href="{{ url_for('static', filename='css/style.css', v='3.1.0') }}"
+        />
+        <link
+            rel="stylesheet"
+            href="{{ url_for('static', filename='css/reading-room.css', v='3.2.0') }}"
+        />
+    </head>
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='3.0.0') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/reading-room.css', v='3.0.0') }}">
-</head>
+    <body
+        class="draft-shell-page"
+        data-logged-in="{{ 'true' if nav_logged_in else 'false' }}"
+    >
+        <a class="skip-link" href="#editor-viewport">Skip to editor</a>
 
-<body class="draft-shell-page" data-logged-in="{{ 'true' if nav_logged_in else 'false' }}">
-    <a class="skip-link" href="#editor-viewport">Skip to editor</a>
-
-    <div class="app-container draft-shell"
-         data-slug="{{ book.slug }}"
-         data-title-en="{{ book.title_en }}"
-         data-title-am="{{ book.title_am }}"
-         data-author-en="{{ book.author_en }}"
-         data-author-am="{{ book.author_am }}"
-         data-desc-en="{{ book.description_en }}"
-         data-desc-am="{{ book.description_am }}"
-         data-content-language="{{ selected_language }}">
-
-        <aside class="sidebar" id="sidebar" aria-label="Chapters navigation">
-            <div class="sidebar-header">
-                <div class="sidebar-brand-row">
-                    <a href="/books/{{ book.slug }}" class="sidebar-brand sidebar-brand-link" title="Book overview">
-                        <h2>{{ book.title_en if ui_lang == 'en' else book.title_am }}</h2>
-                        <p>{{ book.title_am if ui_lang == 'en' else book.title_en }}</p>
-                    </a>
-                    <button type="button" class="icon-btn sidebar-close" id="sidebar-close" aria-label="Close menu">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="18" y1="6" x2="6" y2="18"></line>
-                            <line x1="6" y1="6" x2="18" y2="18"></line>
-                        </svg>
-                    </button>
-                </div>
-
-                <div class="user-progress-container">
-                    <div class="user-info">
-                        <span class="user-welcome">Welcome, <strong>{{ username }}</strong></span>
-                        <span class="job-status-pill status-{{ book.status }}" id="sidebar-status-pill">{{ book.status }}</span>
-                    </div>
-                </div>
-            </div>
-
-            <nav class="sidebar-nav" aria-label="Chapters">
-                <ol class="law-list">
-                    {% for ch in chapters_sidebar %}
-                    {% set chapter_title = ch.title if selected_language == 'am' else ch.title_en %}
-                    {% set chapter_version_available = selected_language in ch.languages %}
-                    <li class="draft-sidebar-item">
-                        <a href="{{ url_for('main.draft_editor_page', slug=book.slug, chapter=ch.id, lang=selected_language) }}"
-                           class="sidebar-link {% if selected_chapter_id == ch.id %}active{% endif %}"
-                           data-chapter-id="{{ ch.id }}"
-                           data-title-language="{{ selected_language }}"
-                           data-title-am="{{ ch.title }}"
-                           data-title-en="{{ ch.title_en }}"
-                           {% if selected_chapter_id == ch.id %}aria-current="page"{% endif %}>
-                            <span class="law-number">{{ ch.id }}</span>
-                            <span class="law-name">{{ chapter_title or ('Unavailable' if ui_lang == 'en' else 'አይገኝም') }}</span>
-                            {% if ch.needs_review %}<span class="boundary-review-dot" title="Chapter boundary needs review" aria-label="Chapter boundary needs review">!</span>{% endif %}
-                            <span class="law-dot filled" title="Draft chapter"></span>
+        <div
+            class="app-container draft-shell"
+            data-slug="{{ book.slug }}"
+            data-title-en="{{ book.title_en }}"
+            data-title-am="{{ book.title_am }}"
+            data-author-en="{{ book.author_en }}"
+            data-author-am="{{ book.author_am }}"
+            data-desc-en="{{ book.description_en }}"
+            data-desc-am="{{ book.description_am }}"
+            data-content-language="{{ selected_language }}"
+        >
+            <aside
+                class="sidebar"
+                id="sidebar"
+                aria-label="Chapters navigation"
+            >
+                <div class="sidebar-header">
+                    <div class="sidebar-brand-row">
+                        <a
+                            href="/books/{{ book.slug }}"
+                            class="sidebar-brand sidebar-brand-link"
+                            title="Book overview"
+                        >
+                            <h2>
+                                {{ book.title_en if ui_lang == 'en' else
+                                book.title_am }}
+                            </h2>
+                            <p>
+                                {{ book.title_am if ui_lang == 'en' else
+                                book.title_en }}
+                            </p>
                         </a>
-                        {% if chapter_version_available %}
-                        <input class="draft-sidebar-title-input" data-chapter-id="{{ ch.id }}"
-                               data-language="{{ selected_language }}"
-                               data-saved-title="{{ chapter_title }}"
-                               aria-label="Edit chapter {{ ch.id }} heading" value="{{ chapter_title }}" hidden>
-                        <button type="button" class="draft-sidebar-title-toggle" data-chapter-id="{{ ch.id }}"
-                                aria-label="Edit chapter {{ ch.id }} heading" title="Edit heading">Edit</button>
-                        {% endif %}
-                    </li>
-                    {% endfor %}
-                </ol>
-            </nav>
+                        <button
+                            type="button"
+                            class="icon-btn sidebar-close"
+                            id="sidebar-close"
+                            aria-label="Close menu"
+                        >
+                            <svg
+                                viewBox="0 0 24 24"
+                                width="20"
+                                height="20"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                            >
+                                <line x1="18" y1="6" x2="6" y2="18"></line>
+                                <line x1="6" y1="6" x2="18" y2="18"></line>
+                            </svg>
+                        </button>
+                    </div>
 
-            <footer class="sidebar-footer">
-                <a href="/books" class="sidebar-back-library" data-am="ሁሉም መጻሕፍት" data-en="All books">All books</a>
-                <div class="sidebar-social">
-                    <a href="https://github.com/worku404" target="_blank" rel="noopener noreferrer" class="icon-btn"
-                        aria-label="GitHub (@worku404)" title="GitHub">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path>
-                        </svg>
-                    </a>
-                    <a href="https://t.me/worku404" target="_blank" rel="noopener noreferrer" class="icon-btn"
-                        aria-label="Telegram (@worku404)" title="Telegram">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="22" y1="2" x2="11" y2="13"></line>
-                            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-                        </svg>
-                    </a>
-                </div>
-            </footer>
-        </aside>
-
-        <div class="main-content">
-            <header class="top-bar">
-                <div class="left-bar-controls">
-                    <button type="button" class="icon-btn" id="sidebar-toggle" aria-label="Toggle Sidebar" title="Toggle Sidebar">
-                        <svg class="sidebar-chevron-close" viewBox="0 0 24 24" width="20" height="20" fill="none"
-                            stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
-                            <polyline points="11 17 6 12 11 7"></polyline>
-                            <polyline points="18 17 13 12 18 7"></polyline>
-                        </svg>
-                        <svg class="sidebar-chevron-open" viewBox="0 0 24 24" width="20" height="20" fill="none"
-                            stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
-                            <line x1="4" y1="7" x2="20" y2="7"></line>
-                            <line x1="4" y1="12" x2="16" y2="12"></line>
-                            <line x1="4" y1="17" x2="12" y2="17"></line>
-                        </svg>
-                    </button>
-                    <a href="/" class="icon-btn home-nav-btn" aria-label="Home" title="Home">
-                        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-                            <polyline points="9 22 9 12 15 12 15 22"></polyline>
-                        </svg>
-                    </a>
-                    <span class="logo-text" data-am="{{ book.title_am }}" data-en="{{ book.title_en }}">{{ book.title_en if ui_lang == 'en' else book.title_am }}</span>
-                </div>
-
-                <div class="right-bar-controls">
-                    <button type="button" class="lang-header-btn" id="lang-btn" aria-label="Switch Language">
-                        <span class="lang-opt" data-lang="am" aria-hidden="true">አማ</span>
-                        <span class="lang-opt" data-lang="en" aria-hidden="true">EN</span>
-                        <span class="visually-hidden" id="lang-btn-text">EN</span>
-                    </button>
-
-                    <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle Reading Mode" title="Toggle Light/Dark Theme">
-                        <svg class="moon-icon" viewBox="0 0 24 24" width="19" height="19" fill="none"
-                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-                        </svg>
-                        <svg class="sun-icon" viewBox="0 0 24 24" width="19" height="19" fill="none"
-                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
-                            <circle cx="12" cy="12" r="5"></circle>
-                            <line x1="12" y1="1" x2="12" y2="3"></line>
-                            <line x1="12" y1="21" x2="12" y2="23"></line>
-                            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-                            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-                            <line x1="1" y1="12" x2="3" y2="12"></line>
-                            <line x1="21" y1="12" x2="23" y2="12"></line>
-                            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-                            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
-                        </svg>
-                    </button>
-                </div>
-            </header>
-
-            <main class="reader-viewport" id="editor-viewport">
-                <div class="draft-editor-wrap">
-                    {% if book.status == 'rejected' and book.rejection_reason %}
-                    <div class="upload-alert upload-alert-error" role="alert">
-                        <div>
-                            <strong data-am="ተቀባይነት አላገኘም" data-en="Changes requested">
-                                {{ 'Changes requested' if ui_lang == 'en' else 'ተቀባይነት አላገኘም' }}
-                            </strong>
-                            <p class="upload-alert-sub">{{ book.rejection_reason }}</p>
+                    <div class="user-progress-container">
+                        <div class="user-info">
+                            <span class="user-welcome"
+                                >Welcome, <strong>{{ username }}</strong></span
+                            >
+                            <span
+                                class="job-status-pill status-{{ book.status }}"
+                                id="sidebar-status-pill"
+                                >{{ book.status }}</span
+                            >
                         </div>
                     </div>
-                    {% endif %}
+                </div>
 
-                    <section class="book-hero" aria-label="Editable book metadata">
-                        <div class="book-hero-cover">
-                            {% if cover_url %}
-                            <img id="draft-cover-image" src="{{ cover_url }}" alt="{{ book.title_en }}" width="260" height="336">
-                            {% else %}
-                            <div class="draft-cover-placeholder" id="draft-cover-placeholder">No Cover</div>
-                            <img id="draft-cover-image" alt="{{ book.title_en }}" width="260" height="336" hidden>
+                <nav class="sidebar-nav" aria-label="Chapters">
+                    <ol class="law-list">
+                        {% for ch in chapters_sidebar %} {% set chapter_title =
+                        ch.title if selected_language == 'am' else ch.title_en
+                        %} {% set chapter_version_available = selected_language
+                        in ch.languages %}
+                        <li class="draft-sidebar-item">
+                            <a
+                                href="{{ url_for('main.draft_editor_page', slug=book.slug, chapter=ch.id, lang=selected_language) }}"
+                                class="sidebar-link {% if selected_chapter_id == ch.id %}active{% endif %}"
+                                data-chapter-id="{{ ch.id }}"
+                                data-title-language="{{ selected_language }}"
+                                data-title-am="{{ ch.title }}"
+                                data-title-en="{{ ch.title_en }}"
+                                {% if selected_chapter_id == ch.id %}aria-current="page"{% endif %}
+                            >
+                                <span class="law-number">{{ ch.id }}</span>
+                                <span class="law-name"
+                                    >{{ chapter_title or ('Unavailable' if
+                                    ui_lang == 'en' else 'አይገኝም') }}</span
+                                >
+                                {% if ch.needs_review %}<span
+                                    class="boundary-review-dot"
+                                    title="Chapter boundary needs review"
+                                    aria-label="Chapter boundary needs review"
+                                    >!</span
+                                >{% endif %}
+                                <span
+                                    class="law-dot filled"
+                                    title="Draft chapter"
+                                ></span>
+                            </a>
+                            {% if chapter_version_available %}
+                            <input
+                                class="draft-sidebar-title-input"
+                                data-chapter-id="{{ ch.id }}"
+                                data-language="{{ selected_language }}"
+                                data-saved-title="{{ chapter_title }}"
+                                aria-label="Edit chapter {{ ch.id }} heading"
+                                value="{{ chapter_title }}"
+                                hidden
+                            />
+                            <button
+                                type="button"
+                                class="draft-sidebar-title-toggle"
+                                data-chapter-id="{{ ch.id }}"
+                                aria-label="Edit chapter {{ ch.id }} heading"
+                                title="Edit heading"
+                            >
+                                Edit
+                            </button>
                             {% endif %}
-                            <input type="file" id="draft-cover-file" accept="image/png,image/jpeg,image/webp" hidden>
-                            <button type="button" class="btn-outline draft-cover-change" id="draft-cover-change">Change cover</button>
-                        </div>
+                        </li>
+                        {% endfor %}
+                    </ol>
+                </nav>
 
-                        <div class="book-hero-info">
-                            <div class="book-lang-row">
-                                {% if 'am' in book.languages and 'en' in book.languages %}
-                                <span class="lang-badge-pill" data-am="አማርኛ · English" data-en="Amharic · English">አማርኛ · English</span>
-                                {% elif 'am' in book.languages %}
-                                <span class="lang-badge-pill" data-am="አማርኛ ብቻ" data-en="Amharic only">አማርኛ ብቻ</span>
+                <footer class="sidebar-footer">
+                    <a
+                        href="/books"
+                        class="sidebar-back-library"
+                        data-am="ሁሉም መጻሕፍት"
+                        data-en="All books"
+                        >All books</a
+                    >
+                    <div class="sidebar-social">
+                        <a
+                            href="https://github.com/worku404"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="icon-btn"
+                            aria-label="GitHub (@worku404)"
+                            title="GitHub"
+                        >
+                            <svg
+                                viewBox="0 0 24 24"
+                                width="18"
+                                height="18"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                            >
+                                <path
+                                    d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"
+                                ></path>
+                            </svg>
+                        </a>
+                        <a
+                            href="https://t.me/worku404"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="icon-btn"
+                            aria-label="Telegram (@worku404)"
+                            title="Telegram"
+                        >
+                            <svg
+                                viewBox="0 0 24 24"
+                                width="18"
+                                height="18"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                            >
+                                <line x1="22" y1="2" x2="11" y2="13"></line>
+                                <polygon
+                                    points="22 2 15 22 11 13 2 9 22 2"
+                                ></polygon>
+                            </svg>
+                        </a>
+                    </div>
+                </footer>
+            </aside>
+
+            <div class="main-content">
+                <header class="top-bar">
+                    <div class="left-bar-controls">
+                        <button
+                            type="button"
+                            class="icon-btn"
+                            id="sidebar-toggle"
+                            aria-label="Toggle Sidebar"
+                            title="Toggle Sidebar"
+                        >
+                            <svg
+                                class="sidebar-chevron-close"
+                                viewBox="0 0 24 24"
+                                width="20"
+                                height="20"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2.25"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                            >
+                                <polyline points="11 17 6 12 11 7"></polyline>
+                                <polyline points="18 17 13 12 18 7"></polyline>
+                            </svg>
+                            <svg
+                                class="sidebar-chevron-open"
+                                viewBox="0 0 24 24"
+                                width="20"
+                                height="20"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2.25"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                            >
+                                <line x1="4" y1="7" x2="20" y2="7"></line>
+                                <line x1="4" y1="12" x2="16" y2="12"></line>
+                                <line x1="4" y1="17" x2="12" y2="17"></line>
+                            </svg>
+                        </button>
+                        <a
+                            href="/"
+                            class="icon-btn home-nav-btn"
+                            aria-label="Home"
+                            title="Home"
+                        >
+                            <svg
+                                viewBox="0 0 24 24"
+                                width="19"
+                                height="19"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                            >
+                                <path
+                                    d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                                ></path>
+                                <polyline
+                                    points="9 22 9 12 15 12 15 22"
+                                ></polyline>
+                            </svg>
+                        </a>
+                        <span
+                            class="logo-text"
+                            data-am="{{ book.title_am }}"
+                            data-en="{{ book.title_en }}"
+                            >{{ book.title_en if ui_lang == 'en' else
+                            book.title_am }}</span
+                        >
+                    </div>
+
+                    <div class="right-bar-controls">
+                        <button
+                            type="button"
+                            class="lang-header-btn"
+                            id="lang-btn"
+                            aria-label="Switch Language"
+                        >
+                            <span
+                                class="lang-opt"
+                                data-lang="am"
+                                aria-hidden="true"
+                                >አማ</span
+                            >
+                            <span
+                                class="lang-opt"
+                                data-lang="en"
+                                aria-hidden="true"
+                                >EN</span
+                            >
+                            <span class="visually-hidden" id="lang-btn-text"
+                                >EN</span
+                            >
+                        </button>
+
+                        <button
+                            type="button"
+                            class="icon-btn"
+                            id="theme-toggle"
+                            aria-label="Toggle Reading Mode"
+                            title="Toggle Light/Dark Theme"
+                        >
+                            <svg
+                                class="moon-icon"
+                                viewBox="0 0 24 24"
+                                width="19"
+                                height="19"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                            >
+                                <path
+                                    d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"
+                                ></path>
+                            </svg>
+                            <svg
+                                class="sun-icon"
+                                viewBox="0 0 24 24"
+                                width="19"
+                                height="19"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                style="display: none"
+                            >
+                                <circle cx="12" cy="12" r="5"></circle>
+                                <line x1="12" y1="1" x2="12" y2="3"></line>
+                                <line x1="12" y1="21" x2="12" y2="23"></line>
+                                <line
+                                    x1="4.22"
+                                    y1="4.22"
+                                    x2="5.64"
+                                    y2="5.64"
+                                ></line>
+                                <line
+                                    x1="18.36"
+                                    y1="18.36"
+                                    x2="19.78"
+                                    y2="19.78"
+                                ></line>
+                                <line x1="1" y1="12" x2="3" y2="12"></line>
+                                <line x1="21" y1="12" x2="23" y2="12"></line>
+                                <line
+                                    x1="4.22"
+                                    y1="19.78"
+                                    x2="5.64"
+                                    y2="18.36"
+                                ></line>
+                                <line
+                                    x1="18.36"
+                                    y1="5.64"
+                                    x2="19.78"
+                                    y2="4.22"
+                                ></line>
+                            </svg>
+                        </button>
+                    </div>
+                </header>
+
+                <main class="reader-viewport" id="editor-viewport">
+                    <div class="draft-editor-wrap">
+                        {% if book.status == 'rejected' and
+                        book.rejection_reason %}
+                        <div
+                            class="upload-alert upload-alert-error"
+                            role="alert"
+                        >
+                            <div>
+                                <strong
+                                    data-am="ተቀባይነት አላገኘም"
+                                    data-en="Changes requested"
+                                >
+                                    {{ 'Changes requested' if ui_lang == 'en'
+                                    else 'ተቀባይነት አላገኘም' }}
+                                </strong>
+                                <p class="upload-alert-sub">
+                                    {{ book.rejection_reason }}
+                                </p>
+                            </div>
+                        </div>
+                        {% endif %}
+
+                        <section
+                            class="book-hero"
+                            aria-label="Editable book metadata"
+                        >
+                            <div class="book-hero-cover">
+                                {% if cover_url %}
+                                <img
+                                    id="draft-cover-image"
+                                    src="{{ cover_url }}"
+                                    alt="{{ book.title_en }}"
+                                    width="260"
+                                    height="336"
+                                />
                                 {% else %}
-                                <span class="lang-badge-pill" data-am="English only" data-en="English only">English only</span>
+                                <div
+                                    class="draft-cover-placeholder"
+                                    id="draft-cover-placeholder"
+                                >
+                                    No Cover
+                                </div>
+                                <img
+                                    id="draft-cover-image"
+                                    alt="{{ book.title_en }}"
+                                    width="260"
+                                    height="336"
+                                    hidden
+                                />
                                 {% endif %}
-                                <span class="job-status-pill status-{{ book.status }}" id="book-status-pill">{{ book.status }}</span>
+                                <input
+                                    type="file"
+                                    id="draft-cover-file"
+                                    accept="image/png,image/jpeg,image/webp"
+                                    hidden
+                                />
+                                <button
+                                    type="button"
+                                    class="btn-outline draft-cover-change"
+                                    id="draft-cover-change"
+                                >
+                                    Change cover
+                                </button>
                             </div>
 
-                            <h1 class="detail-title inline-editable"
-                                id="edit-title"
-                                contenteditable="true"
-                                spellcheck="true"
-                                aria-label="Book title">{{ book.title_en if ui_lang == 'en' else book.title_am }}</h1>
-
-                            <p class="detail-author inline-editable"
-                               id="edit-author"
-                               contenteditable="true"
-                               spellcheck="true"
-                               aria-label="Book author"
-                               data-placeholder="Author name">{{ (book.author_en if ui_lang == 'en' else book.author_am) or '' }}</p>
-
-                            <p class="detail-description inline-editable"
-                               id="edit-description"
-                               contenteditable="true"
-                               spellcheck="true"
-                               aria-label="Book description"
-                               data-placeholder="Add a short book description">{{ (book.description_en if ui_lang == 'en' else book.description_am) or '' }}</p>
-
-                            <div class="detail-stats-row">
-                                <div class="stat-item">
-                                    <span class="stat-label" data-am="የንባብ ጊዜ" data-en="Reading time">የንባብ ጊዜ</span>
-                                    <strong class="stat-value" data-am="{{ read_time_am }}" data-en="{{ read_time_en or read_time_am }}">{{ read_time_en if ui_lang == 'en' else read_time_am }}</strong>
+                            <div class="book-hero-info">
+                                <div class="book-lang-row">
+                                    {% if 'am' in book.languages and 'en' in
+                                    book.languages %}
+                                    <span
+                                        class="lang-badge-pill"
+                                        data-am="አማርኛ · English"
+                                        data-en="Amharic · English"
+                                        >አማርኛ · English</span
+                                    >
+                                    {% elif 'am' in book.languages %}
+                                    <span
+                                        class="lang-badge-pill"
+                                        data-am="አማርኛ ብቻ"
+                                        data-en="Amharic only"
+                                        >አማርኛ ብቻ</span
+                                    >
+                                    {% else %}
+                                    <span
+                                        class="lang-badge-pill"
+                                        data-am="English only"
+                                        data-en="English only"
+                                        >English only</span
+                                    >
+                                    {% endif %}
+                                    <span
+                                        class="job-status-pill status-{{ book.status }}"
+                                        id="book-status-pill"
+                                        >{{ book.status }}</span
+                                    >
                                 </div>
-                                <div class="stat-item">
-                                    <span class="stat-label" data-am="ምዕራፎች" data-en="Chapters">ምዕራፎች</span>
-                                    <strong class="stat-value">{{ total_chapters }}</strong>
-                                </div>
-                                <div class="stat-item">
-                                    <span class="stat-label" data-am="ሁኔታ" data-en="Status">ሁኔታ</span>
-                                    <strong class="stat-value" id="detail-status-stat">{{ book.status }}</strong>
-                                </div>
-                            </div>
 
-                            <div class="detail-actions">
-                                {% if book.status != 'public' %}
-                                <button type="button" class="btn-lapis detail-primary-cta" id="submit-review-btn"
+                                <h1
+                                    class="detail-title inline-editable"
+                                    id="edit-title"
+                                    contenteditable="true"
+                                    spellcheck="true"
+                                    aria-label="Book title"
+                                >
+                                    {{ book.title_en if ui_lang == 'en' else
+                                    book.title_am }}
+                                </h1>
+
+                                <p
+                                    class="detail-author inline-editable"
+                                    id="edit-author"
+                                    contenteditable="true"
+                                    spellcheck="true"
+                                    aria-label="Book author"
+                                    data-placeholder="Author name"
+                                >
+                                    {{ (book.author_en if ui_lang == 'en' else
+                                    book.author_am) or '' }}
+                                </p>
+
+                                <p
+                                    class="detail-description inline-editable"
+                                    id="edit-description"
+                                    contenteditable="true"
+                                    spellcheck="true"
+                                    aria-label="Book description"
+                                    data-placeholder="Add a short book description"
+                                >
+                                    {{ (book.description_en if ui_lang == 'en'
+                                    else book.description_am) or '' }}
+                                </p>
+
+                                <div class="detail-stats-row">
+                                    <div class="stat-item">
+                                        <span
+                                            class="stat-label"
+                                            data-am="የንባብ ጊዜ"
+                                            data-en="Reading time"
+                                            >የንባብ ጊዜ</span
+                                        >
+                                        <strong
+                                            class="stat-value"
+                                            data-am="{{ read_time_am }}"
+                                            data-en="{{ read_time_en or read_time_am }}"
+                                            >{{ read_time_en if ui_lang == 'en'
+                                            else read_time_am }}</strong
+                                        >
+                                    </div>
+                                    <div class="stat-item">
+                                        <span
+                                            class="stat-label"
+                                            data-am="ምዕራፎች"
+                                            data-en="Chapters"
+                                            >ምዕራፎች</span
+                                        >
+                                        <strong class="stat-value"
+                                            >{{ total_chapters }}</strong
+                                        >
+                                    </div>
+                                    <div class="stat-item">
+                                        <span
+                                            class="stat-label"
+                                            data-am="ሁኔታ"
+                                            data-en="Status"
+                                            >ሁኔታ</span
+                                        >
+                                        <strong
+                                            class="stat-value"
+                                            id="detail-status-stat"
+                                            >{{ book.status }}</strong
+                                        >
+                                    </div>
+                                </div>
+
+                                <div class="detail-actions">
+                                    {% if book.status != 'public' %}
+                                    <button
+                                        type="button"
+                                        class="btn-lapis detail-primary-cta"
+                                        id="submit-review-btn"
                                         {% if book.status == 'pending_approval' %}disabled{% endif %}
-                                        data-am="ለሕዝብ ግምገማ ላክ" data-en="Submit for Public Review">
-                                    {{ 'Pending Admin Review' if book.status == 'pending_approval' else ('Submit for Public Review' if ui_lang == 'en' else 'ለሕዝብ ግምገማ ላክ') }}
-                                </button>
-                                {% endif %}
+                                        data-am="ለሕዝብ ግምገማ ላክ"
+                                        data-en="Submit for Public Review"
+                                    >
+                                        {{ 'Pending Admin Review' if book.status
+                                        == 'pending_approval' else ('Submit for
+                                        Public Review' if ui_lang == 'en' else
+                                        'ለሕዝብ ግምገማ ላክ') }}
+                                    </button>
+                                    {% endif %}
 
-                                <button type="button" class="btn-outline btn-danger-outline" id="delete-book-btn"
-                                        data-am="መጽሐፉን ሰርዝ" data-en="Delete Book">
-                                    {{ 'Delete Book' if ui_lang == 'en' else 'መጽሐፉን ሰርዝ' }}
-                                </button>
+                                    <button
+                                        type="button"
+                                        class="btn-outline btn-danger-outline"
+                                        id="delete-book-btn"
+                                        data-am="መጽሐፉን ሰርዝ"
+                                        data-en="Delete Book"
+                                    >
+                                        {{ 'Delete Book' if ui_lang == 'en' else
+                                        'መጽሐፉን ሰርዝ' }}
+                                    </button>
 
-                                <button type="button" class="btn-outline js-save-all" id="save-all-btn"
-                                        data-am="አስቀምጥ" data-en="Save">
-                                    {{ 'Save' if ui_lang == 'en' else 'አስቀምጥ' }}
-                                </button>
+                                    <button
+                                        type="button"
+                                        class="btn-outline js-save-all"
+                                        id="save-all-btn"
+                                        data-am="አስቀምጥ"
+                                        data-en="Save"
+                                    >
+                                        {{ 'Save' if ui_lang == 'en' else
+                                        'አስቀምጥ' }}
+                                    </button>
+                                </div>
                             </div>
-                        </div>
-                    </section>
+                        </section>
 
-                    <nav class="editor-language-switch" aria-label="Chapter language">
-                        {% for language in ['am', 'en'] %}
-                            {% if language in book.languages %}
-                            <a href="{{ url_for('main.draft_editor_page', slug=book.slug, chapter=selected_chapter_id or '', lang=language) }}"
-                               class="editor-language-option {% if selected_language == language %}active{% endif %}"
-                               {% if selected_language == language %}aria-current="page"{% endif %}>
-                                {{ 'Amharic / አማርኛ' if language == 'am' else 'English' }}
+                        <nav
+                            class="editor-language-switch"
+                            aria-label="Chapter language"
+                        >
+                            {% for language in ['am', 'en'] %} {% if language in
+                            book.languages %}
+                            <a
+                                href="{{ url_for('main.draft_editor_page', slug=book.slug, chapter=selected_chapter_id or '', lang=language) }}"
+                                class="editor-language-option {% if selected_language == language %}active{% endif %}"
+                                {% if selected_language == language %}aria-current="page"{% endif %}
+                            >
+                                {{ 'Amharic / አማርኛ' if language == 'am' else
+                                'English' }}
                             </a>
                             {% else %}
-                            <span class="editor-language-option unavailable" aria-disabled="true" title="{{ 'Unavailable for this book' if ui_lang == 'en' else 'ለዚህ መጽሐፍ አይገኝም' }}">
-                                {{ 'Amharic / አማርኛ' if language == 'am' else 'English' }}
-                                <small>{{ 'Unavailable' if ui_lang == 'en' else 'አይገኝም' }}</small>
+                            <span
+                                class="editor-language-option unavailable"
+                                aria-disabled="true"
+                                title="{{ 'Unavailable for this book' if ui_lang == 'en' else 'ለዚህ መጽሐፍ አይገኝም' }}"
+                            >
+                                {{ 'Amharic / አማርኛ' if language == 'am' else
+                                'English' }}
+                                <small
+                                    >{{ 'Unavailable' if ui_lang == 'en' else
+                                    'አይገኝም' }}</small
+                                >
                             </span>
-                            {% endif %}
-                        {% endfor %}
-                    </nav>
+                            {% endif %} {% endfor %}
+                        </nav>
 
-                    {% if selected_chapter %}
-                    <article class="law-article" id="chapter-editor"
-                             data-chapter-id="{{ selected_chapter.id }}"
-                             data-language="{{ selected_language }}">
-                        <header class="law-header">
-                            <span class="law-eyebrow" id="chapter-eyebrow-label">{{ selected_chapter.title }}</span>
-                            {% if selected_chapter.review_note %}
-                            <p class="boundary-review-note" role="status">
-                                Chapter boundary needs review: {{ selected_chapter.review_note }}
-                            </p>
-                            {% endif %}
-                            <h2 class="law-title inline-editable"
-                                id="edit-chapter-title"
+                        {% if selected_chapter %}
+                        <article
+                            class="law-article"
+                            id="chapter-editor"
+                            data-chapter-id="{{ selected_chapter.id }}"
+                            data-language="{{ selected_language }}"
+                        >
+                            <header class="law-header">
+                                <span
+                                    class="law-eyebrow"
+                                    id="chapter-eyebrow-label"
+                                    >{{ selected_chapter.title }}</span
+                                >
+                                {% if selected_chapter.review_note %}
+                                <p class="boundary-review-note" role="status">
+                                    Chapter boundary needs review: {{
+                                    selected_chapter.review_note }}
+                                </p>
+                                {% endif %}
+                                <h2
+                                    class="law-title inline-editable"
+                                    id="edit-chapter-title"
+                                    contenteditable="true"
+                                    spellcheck="true"
+                                    aria-label="Chapter title"
+                                >
+                                    {{ selected_chapter.title }}
+                                </h2>
+                            </header>
+
+                            <div
+                                class="editor-format-bar"
+                                role="toolbar"
+                                aria-label="Formatting tools"
+                            >
+                                <div class="editor-format-tools">
+                                    <button
+                                        type="button"
+                                        class="fmt-btn"
+                                        data-fmt="bold"
+                                        title="Bold (Ctrl+B)"
+                                    >
+                                        <strong>B</strong>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="fmt-btn"
+                                        data-fmt="italic"
+                                        title="Italic (Ctrl+I)"
+                                    >
+                                        <em>I</em>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="fmt-btn"
+                                        data-fmt="h3"
+                                        title="Subheading"
+                                    >
+                                        H3
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="fmt-btn"
+                                        data-fmt="ul"
+                                        title="Bullet list"
+                                    >
+                                        • List
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="fmt-btn"
+                                        data-fmt="ol"
+                                        title="Numbered list"
+                                    >
+                                        1. List
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="fmt-btn"
+                                        data-fmt="quote"
+                                        title="Blockquote"
+                                    >
+                                        “Quote”
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="fmt-btn"
+                                        data-fmt="p"
+                                        title="Normal paragraph"
+                                    >
+                                        ¶
+                                    </button>
+                                </div>
+                                <div class="editor-word-stats">
+                                    <span id="editor-word-count">0 words</span>
+                                    <span
+                                        class="editor-dirty-pill hidden"
+                                        id="editor-dirty-pill"
+                                        >Unsaved</span
+                                    >
+                                </div>
+                            </div>
+
+                            <div
+                                class="law-body inline-editable-body"
+                                id="edit-chapter-body"
                                 contenteditable="true"
                                 spellcheck="true"
-                                aria-label="Chapter title">{{ selected_chapter.title }}</h2>
-                        </header>
+                                aria-label="Chapter content"
+                            >
+                                {{ selected_chapter.body_html | safe }}
+                            </div>
 
-                        <div class="editor-format-bar" role="toolbar" aria-label="Formatting tools">
-                            <div class="editor-format-tools">
-                                <button type="button" class="fmt-btn" data-fmt="bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
-                                <button type="button" class="fmt-btn" data-fmt="italic" title="Italic (Ctrl+I)"><em>I</em></button>
-                                <button type="button" class="fmt-btn" data-fmt="h3" title="Subheading">H3</button>
-                                <button type="button" class="fmt-btn" data-fmt="ul" title="Bullet list">• List</button>
-                                <button type="button" class="fmt-btn" data-fmt="ol" title="Numbered list">1. List</button>
-                                <button type="button" class="fmt-btn" data-fmt="quote" title="Blockquote">“Quote”</button>
-                                <button type="button" class="fmt-btn" data-fmt="p" title="Normal paragraph">¶</button>
+                            {% if chapters_sidebar | length > 1 %}
+                            <div class="draft-chapter-footer">
+                                <button
+                                    type="button"
+                                    class="btn-outline btn-danger-outline"
+                                    id="delete-chapter-btn"
+                                    data-am="ምዕራፉን ሰርዝ"
+                                    data-en="Delete Chapter"
+                                >
+                                    {{ 'Delete Chapter' if ui_lang == 'en' else
+                                    'ምዕራፉን ሰርዝ' }}
+                                </button>
                             </div>
-                            <div class="editor-word-stats">
-                                <span id="editor-word-count">0 words</span>
-                                <span class="editor-dirty-pill hidden" id="editor-dirty-pill">Unsaved</span>
-                            </div>
+                            {% endif %}
+                        </article>
+                        {% elif chapters_sidebar %}
+                        <div class="upload-card" role="status">
+                            <p class="upload-card-desc">
+                                {% if not selected_language_available %} {{
+                                'This language is not available for this book.'
+                                if ui_lang == 'en' else 'ይህ ቋንቋ ለዚህ መጽሐፍ አይገኝም።'
+                                }} {% else %} {{ 'This chapter has no saved
+                                version in the selected language.' if ui_lang ==
+                                'en' else 'ይህ ምዕራፍ በተመረጠው ቋንቋ አልተቀመጠም።' }} {%
+                                endif %}
+                            </p>
                         </div>
-
-                        <div class="law-body inline-editable-body"
-                             id="edit-chapter-body"
-                             contenteditable="true"
-                             spellcheck="true"
-                             aria-label="Chapter content">{{ selected_chapter.body_html | safe }}</div>
-
-                        {% if chapters_sidebar | length > 1 %}
-                        <div class="draft-chapter-footer">
-                            <button type="button" class="btn-outline btn-danger-outline" id="delete-chapter-btn"
-                                    data-am="ምዕራፉን ሰርዝ" data-en="Delete Chapter">
-                                {{ 'Delete Chapter' if ui_lang == 'en' else 'ምዕራፉን ሰርዝ' }}
-                            </button>
+                        {% else %}
+                        <div class="upload-card">
+                            <p class="upload-card-desc">
+                                No chapters remain in this draft.
+                            </p>
                         </div>
                         {% endif %}
-                    </article>
-                    {% elif chapters_sidebar %}
-                    <div class="upload-card" role="status">
-                        <p class="upload-card-desc">
-                            {% if not selected_language_available %}
-                                {{ 'This language is not available for this book.' if ui_lang == 'en' else 'ይህ ቋንቋ ለዚህ መጽሐፍ አይገኝም።' }}
-                            {% else %}
-                                {{ 'This chapter has no saved version in the selected language.' if ui_lang == 'en' else 'ይህ ምዕራፍ በተመረጠው ቋንቋ አልተቀመጠም።' }}
-                            {% endif %}
-                        </p>
                     </div>
-                    {% else %}
-                    <div class="upload-card">
-                        <p class="upload-card-desc">No chapters remain in this draft.</p>
-                    </div>
-                    {% endif %}
-                </div>
-            </main>
+                </main>
+            </div>
         </div>
-    </div>
 
-    <button type="button" class="btn-lapis floating-save-btn js-save-all hidden" id="floating-save-btn"
-            data-am="ለውጦችን አስቀምጥ (Ctrl+S)" data-en="Save Changes (Ctrl+S)">
-        {{ 'Save Changes' if ui_lang == 'en' else 'ለውጦችን አስቀምጥ' }}
-    </button>
+        <button
+            type="button"
+            class="btn-lapis floating-save-btn js-save-all hidden"
+            id="floating-save-btn"
+            data-am="ለውጦችን አስቀምጥ (Ctrl+S)"
+            data-en="Save Changes (Ctrl+S)"
+        >
+            {{ 'Save Changes' if ui_lang == 'en' else 'ለውጦችን አስቀምጥ' }}
+        </button>
 
-    <div id="toast-notification" class="toast" role="alert" aria-live="polite"></div>
+        <div
+            id="toast-notification"
+            class="toast"
+            role="alert"
+            aria-live="polite"
+        ></div>
 
-    <script src="{{ url_for('static', filename='js/platform.js', v='3.0.0') }}"></script>
-    <script src="{{ url_for('static', filename='js/editor.js', v='3.0.0') }}"></script>
-</body>
-
+        <script src="{{ url_for('static', filename='js/platform.js', v='3.0.0') }}"></script>
+        <script src="{{ url_for('static', filename='js/editor.js', v='3.0.0') }}"></script>
+    </body>
 </html>

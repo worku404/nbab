@@ -1128,26 +1128,50 @@ def cancel_job_api(job_id):
 
     if job['status'] not in JobStatus.ACTIVE:
         return jsonify({'error': f"Job cannot be cancelled from status '{job['status']}'."}), 409
-    if job['status'] == JobStatus.CANCELLING:
-        return jsonify({
-            'job_id': job_id,
-            'status': JobStatus.CANCELLING,
-            'stage_message': 'Cancellation is already in progress',
-            'cancellation_complete': False,
-        }), 202
 
+    already_cancelling = job['status'] == JobStatus.CANCELLING
     try:
-        updated = current_app.pdf_job_repository.update_job(
-            job_id,
-            status=JobStatus.CANCELLING,
-            stage_message='Cancellation requested; waiting for the worker to stop',
-            error_message='Cancellation requested by user',
-        )
+        if already_cancelling:
+            updated = job
+        else:
+            updated = current_app.pdf_job_repository.update_job(
+                job_id,
+                status=JobStatus.CANCELLING,
+                stage_message='Cancellation requested; waiting for the worker to stop',
+                error_message='Cancellation requested by user',
+            )
         cancel_worker = getattr(current_app.job_dispatcher, 'cancel_pdf_job', None)
         try:
             stopped_immediately = bool(cancel_worker(job_id)) if callable(cancel_worker) else False
-        except Exception:
-            stopped_immediately = False
+        except Exception as exc:
+            current_app.logger.exception('Could not stop PDF worker for job %s', job_id)
+            error_message = f'Could not stop the processing worker: {exc}'[:1000]
+            try:
+                current_app.pdf_job_repository.update_job(
+                    job_id,
+                    status=JobStatus.FAILED,
+                    stage_message='Cancellation failed',
+                    error_message=error_message,
+                    allow_from_cancelling=True,
+                )
+                current_app.pdf_job_repository.add_event(
+                    job_id,
+                    'job_failed',
+                    'startup',
+                    error_message,
+                    {'failure_kind': type(exc).__name__},
+                )
+            except Exception as persist_exc:
+                current_app.logger.exception(
+                    'Could not record cancellation failure for job %s', job_id
+                )
+                return jsonify({
+                    'error': f'{error_message} Could not save failure state: {persist_exc}'
+                }), 503
+            return jsonify({
+                'error': error_message,
+                'status': JobStatus.FAILED,
+            }), 503
         if stopped_immediately:
             updated = current_app.pdf_job_repository.update_job(
                 job_id,
@@ -1160,9 +1184,9 @@ def cancel_job_api(job_id):
                 job_id,
                 'job_cancelled',
                 'startup',
-                'The local worker was stopped by the cancellation request',
+                'The processing run was stopped or had already ended',
             )
-        else:
+        elif not already_cancelling:
             current_app.pdf_job_repository.add_event(
                 job_id,
                 'job_cancel_requested',

@@ -1,54 +1,59 @@
 /* ==========================================================================
-   NEBAB (ንባብ) — "Branna Press" Editorial Design System (v3.0.0)
-   Warm archival linen, roasted-coffee ink, Branna vermilion accent, and
-   antique brass completion marks. Crafted for Amharic (Ethiopic) & English.
+   NEBAB (ንባብ) — Linen & Ink Editorial Design System
+   Warm archival paper, reading ink, and restrained accent colors.
+   Crafted for Amharic (Ethiopic) & English.
    ========================================================================== */
 
 :root {
     color-scheme: light;
 
     /* Core surfaces — warm uncoated archival book stock */
-    --paper: #F7F3EB;
-    --paper-raised: #FFFCF7;
-    --paper-sunk: #ECE4D5;
-    --paper-tint: #F2ECE0;
-    --spine: #EFE8DA;
+    --paper: #f7f3eb;
+    --paper-raised: #fffcf7;
+    --paper-sunk: #ece4d5;
+    --paper-tint: #f2ece0;
+    --spine: #efe8da;
 
     /* Typography inks */
-    --ink: #1E1915;
-    --ink-soft: #4F453B;
-    --ink-faint: #7B6E60;
-    --ink-muted: #5C5044;
+    --ink: #1e1915;
+    --ink-soft: #4f453b;
+    --ink-faint: #7b6e60;
+    --ink-muted: #5c5044;
 
     /* Letterpress hairline rules */
-    --rule: #DFD5C5;
-    --rule-strong: #C6B9A3;
+    --rule: #dfd5c5;
+    --rule-strong: #c6b9a3;
 
-    /* Signature accent — Branna Vermilion / Terracotta (compatible token names) */
-    --lapis: #B53D24;
-    --lapis-strong: #922D18;
-    --on-lapis: #FFFDF9;
+    /* Signature accent (compatible token names) */
+    --lapis: #b53d24;
+    --lapis-strong: #922d18;
+    --on-lapis: #fffdf9;
     --lapis-wash: rgba(181, 61, 36, 0.09);
     --lapis-ring: rgba(181, 61, 36, 0.24);
 
     /* Earned / Milestone accent — Highland Antique Brass */
-    --gilt: #8A6518;
+    --gilt: #8a6518;
     --gilt-wash: rgba(138, 101, 24, 0.12);
-    --on-gilt: #FFFDF8;
+    --on-gilt: #fffdf8;
 
     /* Botanical status accents */
-    --sage: #2C6E49;
+    --sage: #2c6e49;
     --sage-wash: rgba(44, 110, 73, 0.11);
-    --heart: #B83249;
-    --heart-wash: rgba(184, 50, 73, 0.10);
-    --danger: #B42318;
+    --heart: #b83249;
+    --heart-wash: rgba(184, 50, 73, 0.1);
+    --danger: #b42318;
     --danger-wash: rgba(180, 35, 24, 0.08);
 
     /* Elevation & scrim */
     --scrim: rgba(24, 18, 13, 0.52);
-    --shadow-card: 0 2px 10px -4px rgba(38, 28, 18, 0.09), 0 1px 2px rgba(38, 28, 18, 0.05);
-    --shadow-float: 0 18px 44px -16px rgba(28, 20, 12, 0.28), 0 4px 12px rgba(28, 20, 12, 0.08);
-    --shadow-book: 6px 10px 22px -8px rgba(32, 22, 12, 0.28), 2px 3px 6px rgba(32, 22, 12, 0.12);
+    --shadow-card:
+        0 2px 10px -4px rgba(38, 28, 18, 0.09), 0 1px 2px rgba(38, 28, 18, 0.05);
+    --shadow-float:
+        0 18px 44px -16px rgba(28, 20, 12, 0.28),
+        0 4px 12px rgba(28, 20, 12, 0.08);
+    --shadow-book:
+        6px 10px 22px -8px rgba(32, 22, 12, 0.28),
+        2px 3px 6px rgba(32, 22, 12, 0.12);
     --shadow-press: 0 1px 2px rgba(32, 22, 12, 0.08);
 
     /* Subtle tactile paper grain (pure inline SVG, zero external request) */
@@ -56,8 +61,11 @@
 
     /* Typography — Fraunces + Noto Serif Ethiopic (Display), Literata (Reading), Menbere (UI) */
     --font-display: "Fraunces", "Noto Serif Ethiopic", Georgia, serif;
-    --font-read: "Literata", "Noto Serif Ethiopic", Georgia, "Times New Roman", serif;
-    --font-ui: "Menbere", "Instrument Sans", "Noto Sans Ethiopic", system-ui, -apple-system, sans-serif;
+    --font-read:
+        "Literata", "Noto Serif Ethiopic", Georgia, "Times New Roman", serif;
+    --font-ui:
+        "Menbere", "Instrument Sans", "Noto Sans Ethiopic", system-ui,
+        -apple-system, sans-serif;
 
     /* Dynamic reader controls (overridden by JS appearance popover) */
     --reader-font-size: 1.14rem;
@@ -78,64 +86,65 @@
     --t: 180ms var(--ease);
 }
 
-/* --- Sepia ("Branna Parchment") reading theme --- */
+/* Legacy sepia setting remains available to the platform-wide theme toggle. */
 [data-theme="sepia"] {
     color-scheme: light;
-    --paper: #EFE4CE;
-    --paper-raised: #F7EEDB;
-    --paper-sunk: #E2D3B6;
-    --paper-tint: #E9DEC5;
-    --spine: #E6D8BC;
-    --ink: #2A1F14;
+    --paper: #efe4ce;
+    --paper-raised: #f7eedb;
+    --paper-sunk: #e2d3b6;
+    --paper-tint: #e9dec5;
+    --spine: #e6d8bc;
+    --ink: #2a1f14;
     --ink-soft: #594633;
-    --ink-faint: #7E6952;
-    --ink-muted: #65513C;
-    --rule: #D3C2A3;
-    --rule-strong: #B9A37F;
-    --lapis: #9E341D;
-    --lapis-strong: #7E2613;
-    --on-lapis: #FFFBF3;
+    --ink-faint: #7e6952;
+    --ink-muted: #65513c;
+    --rule: #d3c2a3;
+    --rule-strong: #b9a37f;
+    --lapis: #9e341d;
+    --lapis-strong: #7e2613;
+    --on-lapis: #fffbf3;
     --lapis-wash: rgba(158, 52, 29, 0.11);
     --lapis-ring: rgba(158, 52, 29, 0.26);
-    --gilt: #7C5810;
+    --gilt: #7c5810;
     --gilt-wash: rgba(124, 88, 16, 0.14);
 }
 
 /* --- Dark ("Obsidian Espresso") theme --- */
 [data-theme="dark"] {
     color-scheme: dark;
-    --paper: #14110F;
-    --paper-raised: #1C1815;
-    --paper-sunk: #26201C;
+    --paper: #14110f;
+    --paper-raised: #1c1815;
+    --paper-sunk: #26201c;
     --paper-tint: #181411;
-    --spine: #100E0C;
-    --ink: #F2ECE1;
-    --ink-soft: #C4B9AA;
-    --ink-faint: #8F8476;
-    --ink-muted: #AEA293;
-    --rule: #2E2721;
+    --spine: #100e0c;
+    --ink: #f2ece1;
+    --ink-soft: #c4b9aa;
+    --ink-faint: #8f8476;
+    --ink-muted: #aea293;
+    --rule: #2e2721;
     --rule-strong: #433930;
 
-    --lapis: #E46B4F;
-    --lapis-strong: #F08268;
-    --on-lapis: #180B08;
+    --lapis: #e46b4f;
+    --lapis-strong: #f08268;
+    --on-lapis: #180b08;
     --lapis-wash: rgba(228, 107, 79, 0.14);
-    --lapis-ring: rgba(228, 107, 79, 0.30);
+    --lapis-ring: rgba(228, 107, 79, 0.3);
 
-    --gilt: #DFB35B;
+    --gilt: #dfb35b;
     --gilt-wash: rgba(223, 179, 91, 0.15);
-    --on-gilt: #1C1507;
+    --on-gilt: #1c1507;
 
-    --sage: #6EC494;
+    --sage: #6ec494;
     --sage-wash: rgba(110, 196, 148, 0.14);
-    --heart: #F0738A;
+    --heart: #f0738a;
     --heart-wash: rgba(240, 115, 138, 0.14);
-    --danger: #F97A70;
+    --danger: #f97a70;
     --danger-wash: rgba(249, 122, 112, 0.12);
 
     --scrim: rgba(0, 0, 0, 0.68);
     --shadow-card: 0 4px 16px -6px rgba(0, 0, 0, 0.45);
-    --shadow-float: 0 22px 48px -16px rgba(0, 0, 0, 0.72), 0 4px 14px rgba(0, 0, 0, 0.38);
+    --shadow-float:
+        0 22px 48px -16px rgba(0, 0, 0, 0.72), 0 4px 14px rgba(0, 0, 0, 0.38);
     --shadow-book: 8px 14px 28px -8px rgba(0, 0, 0, 0.65);
     --shadow-press: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
@@ -147,6 +156,32 @@
     box-sizing: border-box;
     margin: 0;
     padding: 0;
+}
+
+.reader-page * {
+    scrollbar-color: var(--rule-strong) transparent;
+    scrollbar-width: thin;
+}
+
+.reader-page *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+.reader-page *::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.reader-page *::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: var(--radius-pill);
+    background: var(--rule-strong);
+    background-clip: content-box;
+}
+
+.reader-page *::-webkit-scrollbar-thumb:hover {
+    background: var(--lapis);
+    background-clip: content-box;
 }
 
 html {
@@ -166,7 +201,35 @@ body {
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
     text-rendering: optimizeLegibility;
-    transition: background-color var(--t), color var(--t);
+    transition:
+        background-color var(--t),
+        color var(--t);
+}
+
+.reader-tooltip {
+    position: fixed;
+    z-index: 10000;
+    max-width: min(280px, calc(100vw - 16px));
+    padding: 0.42rem 0.68rem;
+    border: 1px solid var(--rule-strong);
+    border-left: 2px solid var(--gilt);
+    border-radius: 10px;
+    background: var(--paper-raised);
+    color: var(--ink);
+    font: 500 0.78rem/1.35 var(--font-ui);
+    letter-spacing: 0.01em;
+    box-shadow: var(--shadow-float);
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+    transition:
+        opacity 140ms ease,
+        transform 140ms var(--ease);
+}
+
+.reader-tooltip.is-visible {
+    opacity: 1;
+    transform: translateY(0) scale(1);
 }
 
 button,
@@ -252,7 +315,13 @@ svg {
     text-decoration: none;
     white-space: nowrap;
     cursor: pointer;
-    transition: background-color var(--t), border-color var(--t), color var(--t), box-shadow var(--t), transform 110ms var(--ease), opacity var(--t);
+    transition:
+        background-color var(--t),
+        border-color var(--t),
+        color var(--t),
+        box-shadow var(--t),
+        transform 110ms var(--ease),
+        opacity var(--t);
 }
 
 .btn-lapis,
@@ -260,7 +329,9 @@ svg {
     border: 1px solid var(--lapis);
     background: var(--lapis);
     color: var(--on-lapis);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.16) inset, 0 4px 12px -4px rgba(181, 61, 36, 0.42);
+    box-shadow:
+        0 1px 0 rgba(255, 255, 255, 0.16) inset,
+        0 4px 12px -4px rgba(181, 61, 36, 0.42);
 }
 
 .btn-lapis:hover:not(:disabled),
@@ -330,7 +401,9 @@ svg {
 }
 
 @keyframes nebab-spin {
-    to { transform: rotate(360deg); }
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 /* Icon Buttons & Language Pill */
@@ -345,7 +418,11 @@ svg {
     background: transparent;
     color: var(--ink-soft);
     text-decoration: none;
-    transition: background-color var(--t), color var(--t), border-color var(--t), transform 110ms var(--ease);
+    transition:
+        background-color var(--t),
+        color var(--t),
+        border-color var(--t),
+        transform 110ms var(--ease);
 }
 
 .icon-btn:hover {
@@ -367,7 +444,9 @@ svg {
     border-radius: var(--radius-pill);
     background: var(--paper-raised);
     box-shadow: var(--shadow-press);
-    transition: border-color var(--t), background-color var(--t);
+    transition:
+        border-color var(--t),
+        background-color var(--t);
 }
 
 .lang-header-btn:hover {
@@ -385,7 +464,9 @@ svg {
     font-size: 0.78rem;
     font-weight: 600;
     color: var(--ink-faint);
-    transition: background-color var(--t), color var(--t);
+    transition:
+        background-color var(--t),
+        color var(--t);
 }
 
 html[lang="am"] .lang-opt[data-lang="am"],
@@ -475,7 +556,10 @@ body.platform-page {
     font-size: 0.87rem;
     font-weight: 500;
     color: var(--ink-soft);
-    transition: background-color var(--t), color var(--t), box-shadow var(--t);
+    transition:
+        background-color var(--t),
+        color var(--t),
+        box-shadow var(--t);
 }
 
 .nav-pill:hover {
@@ -527,7 +611,9 @@ body.platform-page {
     color: var(--ink);
     font-size: 0.84rem;
     font-weight: 600;
-    transition: border-color var(--t), background-color var(--t);
+    transition:
+        border-color var(--t),
+        background-color var(--t);
 }
 
 .account-menu-trigger:hover {
@@ -560,8 +646,14 @@ body.platform-page {
 }
 
 @keyframes popover-in {
-    from { opacity: 0; transform: translateY(-6px) scale(0.98); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.98);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
 }
 
 .account-menu-header {
@@ -596,7 +688,9 @@ body.platform-page {
     font-size: 0.88rem;
     text-align: left;
     text-decoration: none;
-    transition: background-color var(--t), color var(--t);
+    transition:
+        background-color var(--t),
+        color var(--t);
 }
 
 .account-menu-item:hover {
@@ -669,7 +763,9 @@ html[lang="am"] .section-heading {
     font-weight: 600;
     color: var(--lapis);
     text-decoration: none;
-    transition: gap var(--t), color var(--t);
+    transition:
+        gap var(--t),
+        color var(--t);
 }
 
 .section-link:hover {
@@ -737,7 +833,10 @@ body.draft-shell-page {
     flex-shrink: 0;
     position: relative;
     z-index: 15;
-    transition: transform var(--t), background-color var(--t), border-color var(--t);
+    transition:
+        transform var(--t),
+        background-color var(--t),
+        border-color var(--t);
 }
 
 .sidebar-header {
@@ -836,7 +935,9 @@ body.draft-shell-page {
     font-weight: 600;
     text-align: center;
     box-shadow: var(--shadow-press);
-    transition: border-color var(--t), background-color var(--t);
+    transition:
+        border-color var(--t),
+        background-color var(--t);
 }
 
 .login-link-btn:hover {
@@ -907,7 +1008,10 @@ body.draft-shell-page {
     border-radius: 10px;
     color: var(--ink);
     text-decoration: none;
-    transition: background-color var(--t), color var(--t), transform 110ms var(--ease);
+    transition:
+        background-color var(--t),
+        color var(--t),
+        transform 110ms var(--ease);
 }
 
 .sidebar-link:hover {
@@ -1074,10 +1178,18 @@ body.draft-shell-page {
     position: absolute;
 }
 
-.sidebar-chevron-close { display: block; }
-.sidebar-chevron-open { display: none; }
-.sidebar-collapsed .sidebar-chevron-close { display: none; }
-.sidebar-collapsed .sidebar-chevron-open { display: block; }
+.sidebar-chevron-close {
+    display: block;
+}
+.sidebar-chevron-open {
+    display: none;
+}
+.sidebar-collapsed .sidebar-chevron-close {
+    display: none;
+}
+.sidebar-collapsed .sidebar-chevron-open {
+    display: block;
+}
 
 .read-progress {
     position: relative;
@@ -1099,6 +1211,10 @@ body.draft-shell-page {
 .reader-viewport {
     flex-grow: 1;
     overflow-y: auto;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    scroll-behavior: smooth;
+    scrollbar-gutter: stable;
     padding: 3rem 1.5rem 0;
     display: flex;
     justify-content: center;
@@ -1187,7 +1303,12 @@ html[lang="am"] .law-title {
     font-weight: 600;
     white-space: nowrap;
     box-shadow: var(--shadow-press);
-    transition: background-color var(--t), border-color var(--t), color var(--t), box-shadow var(--t), transform 110ms var(--ease);
+    transition:
+        background-color var(--t),
+        border-color var(--t),
+        color var(--t),
+        box-shadow var(--t),
+        transform 110ms var(--ease);
 }
 
 .control-btn:hover:not(:disabled) {
@@ -1235,7 +1356,9 @@ html[lang="am"] .law-title {
 }
 
 @keyframes heart-pop {
-    40% { transform: scale(1.28); }
+    40% {
+        transform: scale(1.28);
+    }
 }
 
 .loading-spinner {
@@ -1302,11 +1425,11 @@ html[lang="am"] .reader-body {
     padding: 0.75rem 1.25rem;
     border-left: 3px solid var(--lapis);
     border-radius: 0 var(--radius-m) var(--radius-m) 0;
-    background: var(--paper-raised);
+    background: var(--reader-quote-bg, var(--paper-raised));
     font-size: 1.12em;
     line-height: 1.72;
     font-style: italic;
-    color: var(--ink);
+    color: var(--reader-quote-text, var(--ink));
 }
 
 html[lang="am"] .reader-body .law-judgment {
@@ -1325,56 +1448,86 @@ html[lang="am"] .reader-body .law-judgment {
 }
 
 /* Markdown Body (Reader & Draft Editor) */
-.reader-body h1, .reader-body h2, .reader-body h3, .reader-body h4,
-.law-body h1, .law-body h2, .law-body h3, .law-body h4 {
+.reader-body h1,
+.reader-body h2,
+.reader-body h3,
+.reader-body h4,
+.law-body h1,
+.law-body h2,
+.law-body h3,
+.law-body h4 {
     margin: 2rem 0 0.75rem;
     font-family: var(--font-display);
     font-weight: 600;
     line-height: 1.35;
     color: var(--ink);
 }
-.reader-body h2, .law-body h2 { font-size: 1.32em; }
-.reader-body h3, .law-body h3 { font-size: 1.16em; }
-.reader-body h1:first-child, .reader-body h2:first-child, .reader-body h3:first-child { margin-top: 0; }
+.reader-body h2,
+.law-body h2 {
+    font-size: 1.32em;
+}
+.reader-body h3,
+.law-body h3 {
+    font-size: 1.16em;
+}
+.reader-body h1:first-child,
+.reader-body h2:first-child,
+.reader-body h3:first-child {
+    margin-top: 0;
+}
 
-.reader-body hr, .law-body hr {
+.reader-body hr,
+.law-body hr {
     border: 0;
     border-top: 1px solid var(--rule);
     margin: 2rem 0;
 }
 
-.reader-body ul, .reader-body ol,
-.law-body ul, .law-body ol {
+.reader-body ul,
+.reader-body ol,
+.law-body ul,
+.law-body ol {
     padding-inline-start: 1.5em;
     margin: 0 0 1.35em;
 }
 
-.reader-body li, .law-body li {
+.reader-body li,
+.law-body li {
     margin: 0.35em 0;
 }
 
-.reader-body blockquote, .law-body blockquote {
+.reader-body blockquote,
+.law-body blockquote {
     margin: 1.4em 0;
     padding: 0.55rem 1.15rem;
     border-left: 3px solid var(--gilt);
-    background: color-mix(in srgb, var(--paper-raised) 65%, transparent);
+    background: var(
+        --reader-quote-bg,
+        color-mix(in srgb, var(--paper-raised) 65%, transparent)
+    );
     border-radius: 0 var(--radius-s) var(--radius-s) 0;
-    color: var(--ink-soft);
+    color: var(--reader-quote-text, var(--ink-soft));
 }
 
-.reader-body blockquote.callout, .law-body blockquote.callout {
+.reader-body blockquote.callout,
+.law-body blockquote.callout {
     padding: 0.9rem 1.15rem;
-    border: 1px solid var(--rule);
+    border: 1px solid var(--reader-quote-rule, var(--rule));
     border-left: 3.5px solid var(--lapis);
     border-radius: 0 var(--radius-m) var(--radius-m) 0;
-    background: var(--paper-raised);
+    background: var(--reader-quote-bg, var(--paper-raised));
 }
 
-.reader-body blockquote.callout-important { border-left-color: var(--gilt); }
+.reader-body blockquote.callout-important {
+    border-left-color: var(--gilt);
+}
 .reader-body blockquote.callout-warning,
-.reader-body blockquote.callout-caution { border-left-color: var(--danger); }
+.reader-body blockquote.callout-caution {
+    border-left-color: var(--danger);
+}
 
-.reader-body .callout-title, .law-body .callout-title {
+.reader-body .callout-title,
+.law-body .callout-title {
     margin-bottom: 0.35rem;
     font-family: var(--font-ui);
     font-size: 0.76rem;
@@ -1384,7 +1537,8 @@ html[lang="am"] .reader-body .law-judgment {
     color: var(--lapis);
 }
 
-.reader-body pre, .law-body pre {
+.reader-body pre,
+.law-body pre {
     max-width: 100%;
     overflow-x: auto;
     margin: 1.25em 0;
@@ -1397,7 +1551,8 @@ html[lang="am"] .reader-body .law-judgment {
     line-height: 1.62;
 }
 
-.reader-body :not(pre) > code, .law-body :not(pre) > code {
+.reader-body :not(pre) > code,
+.law-body :not(pre) > code {
     padding: 0.14em 0.4em;
     border-radius: 5px;
     background: var(--paper-sunk);
@@ -1405,7 +1560,8 @@ html[lang="am"] .reader-body .law-judgment {
     font-size: 0.88em;
 }
 
-.reader-body table, .law-body table {
+.reader-body table,
+.law-body table {
     display: block;
     max-width: 100%;
     overflow-x: auto;
@@ -1415,8 +1571,10 @@ html[lang="am"] .reader-body .law-judgment {
     font-size: 0.9em;
 }
 
-.reader-body th, .reader-body td,
-.law-body th, .law-body td {
+.reader-body th,
+.reader-body td,
+.law-body th,
+.law-body td {
     min-width: 6rem;
     padding: 0.6rem 0.85rem;
     border: 1px solid var(--rule);
@@ -1424,12 +1582,14 @@ html[lang="am"] .reader-body .law-judgment {
     vertical-align: top;
 }
 
-.reader-body th, .law-body th {
+.reader-body th,
+.law-body th {
     background: var(--paper-sunk);
     font-weight: 600;
 }
 
-.reader-body details, .law-body details {
+.reader-body details,
+.law-body details {
     margin: 1.5rem 0;
     padding: 0.85rem 1.1rem;
     border: 1px solid var(--rule);
@@ -1437,14 +1597,16 @@ html[lang="am"] .reader-body .law-judgment {
     background: var(--paper-raised);
 }
 
-.reader-body summary, .law-body summary {
+.reader-body summary,
+.law-body summary {
     cursor: pointer;
     font-family: var(--font-ui);
     font-weight: 600;
     color: var(--lapis);
 }
 
-.reader-body img, .law-body img {
+.reader-body img,
+.law-body img {
     display: block;
     width: auto;
     max-width: 100%;
@@ -1477,7 +1639,9 @@ html[lang="am"] .reader-body .law-judgment {
     font-weight: 600;
 }
 
-.pager-status[hidden] { display: none; }
+.pager-status[hidden] {
+    display: none;
+}
 
 .pager-status::before {
     content: "✓";
@@ -1511,7 +1675,10 @@ html[lang="am"] .reader-body .law-judgment {
     background: var(--paper-raised);
     text-align: start;
     box-shadow: var(--shadow-press);
-    transition: border-color var(--t), background-color var(--t), transform 120ms var(--ease);
+    transition:
+        border-color var(--t),
+        background-color var(--t),
+        transform 120ms var(--ease);
 }
 
 .pager-btn:hover:not(:disabled) {
@@ -1569,7 +1736,9 @@ html[lang="am"] .reader-body .law-judgment {
     opacity: 0;
     pointer-events: none;
     transform: translateX(-50%) translateY(16px);
-    transition: transform 260ms var(--ease), opacity 220ms ease;
+    transition:
+        transform 260ms var(--ease),
+        opacity 220ms ease;
 }
 
 .toast.show {
@@ -1577,8 +1746,12 @@ html[lang="am"] .reader-body .law-judgment {
     transform: translateX(-50%) translateY(0);
 }
 
-.toast.toast-success { border-left: 4px solid var(--sage); }
-.toast.toast-error { border-left: 4px solid var(--danger); }
+.toast.toast-success {
+    border-left: 4px solid var(--sage);
+}
+.toast.toast-error {
+    border-left: 4px solid var(--danger);
+}
 
 .modal-overlay {
     position: fixed;
@@ -1636,7 +1809,9 @@ html[lang="am"] .reader-body .law-judgment {
     border-radius: 10px;
     background: transparent;
     color: var(--ink-faint);
-    transition: background-color var(--t), color var(--t);
+    transition:
+        background-color var(--t),
+        color var(--t);
 }
 
 .modal-close-btn:hover {
@@ -1680,10 +1855,15 @@ html[lang="am"] .reader-body .law-judgment {
     color: var(--ink-faint);
     font-size: 0.86rem;
     font-weight: 600;
-    transition: background-color var(--t), color var(--t), box-shadow var(--t);
+    transition:
+        background-color var(--t),
+        color var(--t),
+        box-shadow var(--t);
 }
 
-.tab-btn:hover { color: var(--ink); }
+.tab-btn:hover {
+    color: var(--ink);
+}
 
 .tab-btn.active {
     background: var(--paper-raised);
@@ -1722,7 +1902,10 @@ html[lang="am"] .reader-body .law-judgment {
     color: var(--ink);
     font-size: 0.96rem;
     outline: none;
-    transition: border-color var(--t), box-shadow var(--t), background-color var(--t);
+    transition:
+        border-color var(--t),
+        box-shadow var(--t),
+        background-color var(--t);
 }
 
 .form-group input:focus {
@@ -1774,9 +1957,15 @@ html[lang="am"] .reader-body .law-judgment {
     transition: color var(--t);
 }
 
-.bottom-nav-item .nav-icon-filled { display: none; }
-.bottom-nav-item.active .nav-icon-outline { display: none; }
-.bottom-nav-item.active .nav-icon-filled { display: block; }
+.bottom-nav-item .nav-icon-filled {
+    display: none;
+}
+.bottom-nav-item.active .nav-icon-outline {
+    display: none;
+}
+.bottom-nav-item.active .nav-icon-filled {
+    display: block;
+}
 
 .bottom-nav-item.active {
     color: var(--lapis);
@@ -1812,8 +2001,12 @@ html[lang="am"] .reader-body .law-judgment {
     box-shadow: var(--shadow-float);
 }
 
-.job-global-banner.is-success { border-left: 4px solid var(--sage); }
-.job-global-banner.is-error { border-left: 4px solid var(--danger); }
+.job-global-banner.is-success {
+    border-left: 4px solid var(--sage);
+}
+.job-global-banner.is-error {
+    border-left: 4px solid var(--danger);
+}
 
 .job-global-banner-text {
     display: flex;
@@ -1856,7 +2049,9 @@ html[lang="am"] .reader-body .law-judgment {
 }
 
 @media (min-width: 768px) {
-    .bottom-nav { display: none; }
+    .bottom-nav {
+        display: none;
+    }
     .job-global-banner {
         left: auto;
         right: 1.5rem;
@@ -1866,10 +2061,86 @@ html[lang="am"] .reader-body .law-judgment {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
+    *,
+    *::before,
+    *::after {
         scroll-behavior: auto !important;
         transition-duration: 0.01ms !important;
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
     }
+}
+
+/* Reader tokens shared by independently loaded paper themes. */
+:root {
+    --ink-heading: #38251c;
+    --ink-bold: #241a14;
+    --ink-italic: #60483b;
+    --reader-line-height: 1.9;
+    --reader-measure: 42rem;
+    --reader-background-image: none;
+    --reader-link: var(--lapis);
+    --reader-code-bg: var(--paper-raised);
+    --reader-code-ink: var(--ink);
+    --reader-code-border: var(--rule);
+}
+
+:root[data-theme="dark"] {
+    --ink-heading: #ebcfae;
+}
+
+.reader-page .main-content {
+    background-color: var(--paper);
+    background-image: var(--reader-background-image, none);
+    background-position: center top;
+    background-repeat: no-repeat;
+    background-size: cover;
+}
+
+[data-theme] .law-title,
+[data-theme] .reader-section-title,
+[data-theme] .reader-body h1,
+[data-theme] .reader-body h2,
+[data-theme] .reader-body h3,
+[data-theme] .reader-body h4 {
+    color: var(--ink-heading);
+}
+
+html[data-theme] .law-title {
+    color: var(--ink-heading);
+}
+
+[data-theme] .reader-body strong,
+[data-theme] .reader-body b {
+    color: var(--ink-bold);
+    font-weight: 700;
+}
+
+[data-theme] .reader-body em,
+[data-theme] .reader-body i,
+[data-theme] .reader-body .law-judgment {
+    color: var(--reader-quote-text, var(--ink-italic));
+}
+
+[data-theme] .reader-body a {
+    color: var(--reader-link);
+    text-decoration-color: color-mix(
+        in srgb,
+        var(--reader-link) 55%,
+        transparent
+    );
+    text-underline-offset: 0.16em;
+}
+
+[data-theme] .reader-body pre,
+[data-theme] .law-body pre {
+    border-color: var(--reader-code-border);
+    background: var(--reader-code-bg);
+    color: var(--reader-code-ink);
+}
+
+[data-theme] .reader-body :not(pre) > code,
+[data-theme] .law-body :not(pre) > code {
+    background: var(--reader-code-bg);
+    color: var(--reader-code-ink);
 }

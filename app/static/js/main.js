@@ -1,4 +1,161 @@
 document.addEventListener("DOMContentLoaded", () => {
+  function initReaderTooltips() {
+    const tooltip = document.createElement("div");
+    tooltip.className = "reader-tooltip";
+    tooltip.id = "reader-hover-tooltip";
+    tooltip.setAttribute("role", "tooltip");
+    tooltip.hidden = true;
+    document.body.appendChild(tooltip);
+
+    let activeTarget = null;
+    let showTimer = 0;
+    let hideTimer = 0;
+
+    function upgradeTitle(element) {
+      if (!(element instanceof Element)) return;
+      const title = element.getAttribute("title");
+      if (!title || !title.trim()) return;
+      if (!element.hasAttribute("data-tooltip"))
+        element.dataset.tooltip = title.trim();
+      element.removeAttribute("title");
+    }
+
+    function upgradeTitlesIn(node) {
+      if (!(node instanceof Element)) return;
+      upgradeTitle(node);
+      node.querySelectorAll("[title]").forEach(upgradeTitle);
+    }
+
+    function tooltipTarget(node) {
+      return node instanceof Element ? node.closest("[data-tooltip]") : null;
+    }
+
+    function setDescription(target, enabled) {
+      const ids = (target.getAttribute("aria-describedby") || "")
+        .split(/\s+/)
+        .filter(Boolean);
+      const tooltipIndex = ids.indexOf(tooltip.id);
+      if (enabled && tooltipIndex === -1) ids.push(tooltip.id);
+      if (!enabled && tooltipIndex !== -1) ids.splice(tooltipIndex, 1);
+      if (ids.length) target.setAttribute("aria-describedby", ids.join(" "));
+      else target.removeAttribute("aria-describedby");
+    }
+
+    function dismissTooltip() {
+      clearTimeout(showTimer);
+      clearTimeout(hideTimer);
+      if (!activeTarget) return;
+      setDescription(activeTarget, false);
+      activeTarget = null;
+      tooltip.classList.remove("is-visible");
+      hideTimer = window.setTimeout(() => {
+        if (!activeTarget) tooltip.hidden = true;
+      }, 160);
+    }
+
+    function showTooltip(target) {
+      if (
+        !target.isConnected ||
+        !target.dataset.tooltip ||
+        !target.dataset.tooltip.trim()
+      )
+        return;
+      clearTimeout(hideTimer);
+      if (activeTarget && activeTarget !== target)
+        setDescription(activeTarget, false);
+      activeTarget = target;
+      tooltip.textContent = target.dataset.tooltip;
+      tooltip.hidden = false;
+      setDescription(target, true);
+
+      window.requestAnimationFrame(() => {
+        if (activeTarget !== target) return;
+        const targetRect = target.getBoundingClientRect();
+        const tooltipRect = tooltip.getBoundingClientRect();
+        const gap = 9;
+        const above = targetRect.top >= tooltipRect.height + gap + 8;
+        const top = above
+          ? targetRect.top - tooltipRect.height - gap
+          : Math.min(
+              targetRect.bottom + gap,
+              window.innerHeight - tooltipRect.height - 8,
+            );
+        const left = Math.max(
+          8,
+          Math.min(
+            targetRect.left + (targetRect.width - tooltipRect.width) / 2,
+            window.innerWidth - tooltipRect.width - 8,
+          ),
+        );
+        tooltip.style.left = `${left}px`;
+        tooltip.style.top = `${Math.max(8, top)}px`;
+        tooltip.classList.add("is-visible");
+      });
+    }
+
+    upgradeTitlesIn(document.body);
+    new MutationObserver((records) => {
+      records.forEach((record) => {
+        if (record.type === "attributes") upgradeTitle(record.target);
+        else record.addedNodes.forEach(upgradeTitlesIn);
+      });
+    }).observe(document.body, {
+      attributes: true,
+      attributeFilter: ["title"],
+      childList: true,
+      subtree: true,
+    });
+
+    document.addEventListener("pointerover", (event) => {
+      if (event.pointerType === "touch") return;
+      const target = tooltipTarget(event.target);
+      if (
+        !target ||
+        (event.relatedTarget && target.contains(event.relatedTarget))
+      )
+        return;
+      if (activeTarget === target) return;
+      dismissTooltip();
+      showTimer = window.setTimeout(() => {
+        showTimer = 0;
+        showTooltip(target);
+      }, 280);
+    });
+
+    document.addEventListener("pointerout", (event) => {
+      const target = tooltipTarget(event.target);
+      if (
+        !target ||
+        (event.relatedTarget && target.contains(event.relatedTarget))
+      )
+        return;
+      if (activeTarget === target || showTimer) dismissTooltip();
+    });
+
+    document.addEventListener("focusin", (event) => {
+      const target = tooltipTarget(event.target);
+      if (!target) return;
+      dismissTooltip();
+      showTooltip(target);
+    });
+
+    document.addEventListener("focusout", (event) => {
+      const target = tooltipTarget(event.target);
+      if (
+        target &&
+        activeTarget === target &&
+        (!event.relatedTarget || !target.contains(event.relatedTarget))
+      ) {
+        dismissTooltip();
+      }
+    });
+
+    document.addEventListener("scroll", dismissTooltip, true);
+    window.addEventListener("blur", dismissTooltip);
+  }
+
+  initReaderTooltips();
+
   const readerViewport = document.getElementById("reader-viewport");
   const bookSlug =
     (readerViewport && readerViewport.dataset.bookSlug) ||
@@ -36,6 +193,7 @@ document.addEventListener("DOMContentLoaded", () => {
       soon: "Coming soon",
       lawComplete: (n) => `${chapterLabelEn} ${n} complete`,
       closeMenu: "Close menu",
+      moreActions: "More reading actions",
       allBooks: "All books",
       backgroundMusic: "Background music",
       stopBackgroundMusic: "Stop background music",
@@ -57,6 +215,7 @@ document.addEventListener("DOMContentLoaded", () => {
       soon: "በቅርብ ቀን",
       lawComplete: (n) => `${chapterLabelAm} ${n} ተጠናቋል`,
       closeMenu: "ዝጋ",
+      moreActions: "ተጨማሪ የንባብ አማራጮች",
       allBooks: "ሁሉም መጻሕፍት",
       backgroundMusic: "የጀርባ ሙዚቃ",
       stopBackgroundMusic: "የጀርባ ሙዚቃ አቁም",
@@ -79,9 +238,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const sidebarLinks = document.querySelectorAll(".sidebar-link");
   const sidebarToggle = document.getElementById("sidebar-toggle");
   const sidebarClose = document.getElementById("sidebar-close");
-  const themeToggle = document.getElementById("theme-toggle");
-  const moonIcon = themeToggle ? themeToggle.querySelector(".moon-icon") : null;
-  const sunIcon = themeToggle ? themeToggle.querySelector(".sun-icon") : null;
 
   const pageTitle = document.getElementById("page-title");
   let viewLawLabel = document.getElementById("view-law-label");
@@ -319,8 +475,9 @@ document.addEventListener("DOMContentLoaded", () => {
     targetBody.replaceChildren(fragment);
   }
 
-  // --- Interactive Reading Appearance Popover (Linen / Branna Sepia / Ink + Font Size) ---
+  // --- Interactive Reading Appearance ---
   const FONT_SIZES = [0.98, 1.06, 1.14, 1.24, 1.36];
+
   let fontIdx = 2;
   const savedFs = parseFloat(
     localStorage.getItem("nebab_reader_font_size") || "",
@@ -341,39 +498,17 @@ document.addEventListener("DOMContentLoaded", () => {
   const fontDecBtn = document.getElementById("font-dec-btn");
   const fontIncBtn = document.getElementById("font-inc-btn");
   const fontReadout = document.getElementById("font-size-readout");
-  const swatchButtons = Array.from(
-    document.querySelectorAll("[data-set-theme]"),
-  );
+
   const appearanceResetBtn = document.getElementById("appearance-reset");
   const appearanceSettingButtons = Array.from(
     document.querySelectorAll("[data-appearance-setting]"),
   );
-  const APPEARANCE_DEFAULTS = {
-    font: "serif",
-    lineHeight: "standard",
-    paragraphSpacing: "standard",
-    width: "standard",
-  };
+  const APPEARANCE_DEFAULTS = { font: "serif" };
   const APPEARANCE_SETTINGS = {
     font: {
       key: "nebab_reader_font_family",
       attribute: "readerFont",
       values: ["serif", "sans"],
-    },
-    lineHeight: {
-      key: "nebab_reader_line_height",
-      attribute: "readerLineHeight",
-      values: ["compact", "standard", "spacious"],
-    },
-    paragraphSpacing: {
-      key: "nebab_reader_paragraph_spacing",
-      attribute: "readerParagraphSpacing",
-      values: ["compact", "standard", "spacious"],
-    },
-    width: {
-      key: "nebab_reader_width",
-      attribute: "readerWidth",
-      values: ["narrow", "standard", "wide"],
     },
   };
   const APPEARANCE_TEXT = {
@@ -382,25 +517,18 @@ document.addEventListener("DOMContentLoaded", () => {
       settings: "Reading settings",
       paper: "Paper surface",
       linen: "Linen",
-      branna: "Branna",
       ink: "Ink",
+      sakura: "Sakura",
+      anime: "Anime",
+      twilight: "Twilight",
+      galaxy: "Galaxy",
       font: "Typeface",
       serif: "Serif",
       sans: "Sans-serif",
-      lineHeight: "Line height",
-      paragraphSpacing: "Paragraph spacing",
-      compact: "Compact",
-      standard: "Standard",
-      spacious: "Spacious",
-      readingWidth: "Reading width",
-      narrow: "Narrow",
-      wide: "Wide",
       textSize: "Text size",
       decreaseSize: "Decrease text size",
       increaseSize: "Increase text size",
       reset: "Reset appearance",
-      defaults:
-        "Defaults: system theme, Serif, 100% text size, standard line height, paragraph spacing, and width.",
       previousNext: "Prev / Next",
     },
     am: {
@@ -408,25 +536,18 @@ document.addEventListener("DOMContentLoaded", () => {
       settings: "የንባብ ቅንብሮች",
       paper: "የወረቀት ገጽታ",
       linen: "ሊነን",
-      branna: "ብራና",
       ink: "ቀለም",
+      sakura: "ሳኩራ",
+      anime: "አኒሜ",
+      twilight: "ትዊላይት",
+      galaxy: "ጋላክሲ",
       font: "የፊደል ቅርጽ",
       serif: "ሰሪፍ",
       sans: "ሳንስ-ሰሪፍ",
-      lineHeight: "የመስመር ርቀት",
-      paragraphSpacing: "የአንቀጽ ክፍተት",
-      compact: "ጥቅጥቅ ያለ",
-      standard: "መደበኛ",
-      spacious: "ሰፊ",
-      readingWidth: "የንባብ ስፋት",
-      narrow: "ጠባብ",
-      wide: "ሰፊ",
       textSize: "የጽሑፍ መጠን",
       decreaseSize: "የጽሑፍ መጠን ቀንስ",
       increaseSize: "የጽሑፍ መጠን ጨምር",
       reset: "የገጽታ ቅንብሮችን ወደ ነባሪ መመለስ",
-      defaults:
-        "ነባሪዎች፦ የስርዓቱ ገጽታ፣ ሰሪፍ፣ 100% የጽሑፍ መጠን፣ መደበኛ የመስመር፣ የአንቀጽና የንባብ ስፋት።",
       previousNext: "ቀዳሚ / ቀጣይ",
     },
   };
@@ -447,14 +568,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (fontReadout)
       fontReadout.textContent =
         Math.round((FONT_SIZES[fontIdx] / 1.14) * 100) + "%";
-  }
-
-  function syncThemeSwatches(theme) {
-    swatchButtons.forEach((btn) => {
-      const selected = btn.dataset.setTheme === theme;
-      btn.classList.toggle("active", selected);
-      btn.setAttribute("aria-pressed", selected ? "true" : "false");
-    });
   }
 
   function syncAppearanceSettings() {
@@ -489,35 +602,42 @@ document.addEventListener("DOMContentLoaded", () => {
       });
   }
 
-  function setTheme(theme, persist = true) {
-    const safe = theme === "dark" || theme === "sepia" ? theme : "light";
-    document.documentElement.setAttribute("data-theme", safe);
-    if (persist) localStorage.setItem("theme", safe);
-    if (moonIcon && sunIcon) {
-      moonIcon.style.display = safe === "dark" ? "none" : "block";
-      sunIcon.style.display = safe === "dark" ? "block" : "none";
-    }
-    if (themeToggle) {
-      themeToggle.setAttribute(
-        "title",
-        safe === "dark" ? "Light mode" : "Dark mode",
-      );
-    }
-    syncThemeSwatches(safe);
-  }
+  const moreActionsToggle = document.getElementById("reader-more-toggle");
+  const moreActionsMenu = document.getElementById("reader-more-menu");
 
-  function initializeTheme() {
-    const stored = localStorage.getItem("theme");
-    if (stored === "light" || stored === "dark" || stored === "sepia") {
-      setTheme(stored);
-    } else {
-      setTheme(
-        window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light",
-        false,
-      );
+  if (moreActionsToggle && moreActionsMenu) {
+    function closeMoreActions(restoreFocus = false) {
+      moreActionsMenu.classList.add("hidden");
+      moreActionsToggle.setAttribute("aria-expanded", "false");
+      if (restoreFocus) moreActionsToggle.focus();
     }
+    moreActionsToggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const hidden = moreActionsMenu.classList.toggle("hidden");
+      moreActionsToggle.setAttribute(
+        "aria-expanded",
+        hidden ? "false" : "true",
+      );
+    });
+    moreActionsMenu.addEventListener("click", (event) => {
+      if (event.target.closest("button")) closeMoreActions();
+    });
+    document.addEventListener("click", (event) => {
+      if (
+        !moreActionsMenu.classList.contains("hidden") &&
+        !event.target.closest("#reader-more-wrap")
+      ) {
+        closeMoreActions();
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (
+        event.key === "Escape" &&
+        !moreActionsMenu.classList.contains("hidden")
+      ) {
+        closeMoreActions(true);
+      }
+    });
   }
 
   if (appearanceToggle && appearancePopover) {
@@ -544,13 +664,11 @@ document.addEventListener("DOMContentLoaded", () => {
         !appearancePopover.classList.contains("hidden")
       ) {
         closeAppearance();
+        appearanceToggle.focus();
       }
     });
   }
 
-  swatchButtons.forEach((btn) => {
-    btn.addEventListener("click", () => setTheme(btn.dataset.setTheme));
-  });
   appearanceSettingButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
       setAppearanceSetting(btn.dataset.appearanceSetting, btn.dataset.value);
@@ -561,13 +679,7 @@ document.addEventListener("DOMContentLoaded", () => {
       Object.entries(APPEARANCE_DEFAULTS).forEach(([name, value]) =>
         setAppearanceSetting(name, value),
       );
-      localStorage.removeItem("theme");
-      setTheme(
-        window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light",
-        false,
-      );
+      if (window.ReaderThemeManager) window.ReaderThemeManager.reset();
       fontIdx = 2;
       applyFontSize();
     });
@@ -603,7 +715,6 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // --- Theme & Language Management ---
-  initializeTheme();
   updateLanguageUI();
   updateGlobalStaticTexts();
   enhanceInitialContent();
@@ -627,12 +738,6 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   if (langBtn) langBtn.addEventListener("click", toggleLanguage);
-  if (themeToggle) {
-    themeToggle.addEventListener("click", () => {
-      const cur = document.documentElement.getAttribute("data-theme");
-      setTheme(cur === "dark" ? "light" : "dark");
-    });
-  }
 
   function updateBackgroundMusicUI() {
     if (!backgroundMusicBtn || !backgroundMusicBtnText) return;
@@ -695,6 +800,30 @@ document.addEventListener("DOMContentLoaded", () => {
       audioBtnText.textContent = s.listen;
     }
     updateBackgroundMusicUI();
+    document
+      .querySelectorAll("[data-reader-am][data-reader-en]")
+      .forEach((element) => {
+        element.textContent =
+          currentLang === "en"
+            ? element.dataset.readerEn
+            : element.dataset.readerAm;
+      });
+    const moreActionsToggle = document.getElementById("reader-more-toggle");
+    const moreActionsMenu = document.getElementById("reader-more-menu");
+    if (moreActionsToggle) {
+      moreActionsToggle.setAttribute("aria-label", s.moreActions);
+      moreActionsToggle.setAttribute("title", s.moreActions);
+    }
+    if (moreActionsMenu)
+      moreActionsMenu.setAttribute("aria-label", s.moreActions);
+    const progressTrack = document.getElementById("progress-bar-track");
+    if (progressTrack) {
+      progressTrack.setAttribute(
+        "aria-label",
+        currentLang === "en" ? "Reading progress" : "የንባብ እድገት",
+      );
+    }
+    updateProgressUI();
 
     document.querySelectorAll(".sidebar-link").forEach((link) => {
       const titleEl = link.querySelector(".law-name");
@@ -1468,32 +1597,38 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   if (readerViewport) {
+    let scrollUpdatePending = false;
     readerViewport.addEventListener(
       "scroll",
       () => {
-        const chapterBeforeScroll = activeChapterCard();
-        const viewportBottom = readerViewport.getBoundingClientRect().bottom;
-        if (
-          chapterBeforeScroll &&
-          chapterBeforeScroll.dataset.hasBody === "true" &&
-          chapterBeforeScroll.dataset.languageMissing !== "true" &&
-          chapterBeforeScroll.getBoundingClientRect().bottom <=
-            viewportBottom + 40
-        ) {
-          completeCurrentLaw(Number(chapterBeforeScroll.dataset.chapterId));
-        }
-        updateActiveChapterFromScroll();
-        updateReadProgress();
-        const chapter = activeChapterCard();
-        if (
-          chapter &&
-          chapter.dataset.hasBody === "true" &&
-          chapter.dataset.languageMissing !== "true" &&
-          chapter.getBoundingClientRect().bottom <= viewportBottom + 40
-        ) {
-          completeCurrentLaw(currentLawId);
-        }
-        appendNextChapters();
+        if (scrollUpdatePending) return;
+        scrollUpdatePending = true;
+        window.requestAnimationFrame(() => {
+          scrollUpdatePending = false;
+          const chapterBeforeScroll = activeChapterCard();
+          const viewportBottom = readerViewport.getBoundingClientRect().bottom;
+          if (
+            chapterBeforeScroll &&
+            chapterBeforeScroll.dataset.hasBody === "true" &&
+            chapterBeforeScroll.dataset.languageMissing !== "true" &&
+            chapterBeforeScroll.getBoundingClientRect().bottom <=
+              viewportBottom + 40
+          ) {
+            completeCurrentLaw(Number(chapterBeforeScroll.dataset.chapterId));
+          }
+          updateActiveChapterFromScroll();
+          updateReadProgress();
+          const chapter = activeChapterCard();
+          if (
+            chapter &&
+            chapter.dataset.hasBody === "true" &&
+            chapter.dataset.languageMissing !== "true" &&
+            chapter.getBoundingClientRect().bottom <= viewportBottom + 40
+          ) {
+            completeCurrentLaw(currentLawId);
+          }
+          appendNextChapters();
+        });
       },
       { passive: true },
     );
@@ -1545,18 +1680,30 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function updateProgressUI() {
     const fillEl = document.getElementById("progress-bar-fill");
-    const textEl = document.getElementById("progress-percentage-text");
-    if (!fillEl || !textEl) return;
+    const trackEl = document.getElementById("progress-bar-track");
+    const percentEl = document.getElementById("progress-percentage-text");
+    const countEl = document.getElementById("progress-chapter-count");
+    if (!fillEl || !percentEl || !countEl) return;
     const completedCount = completedLaws.size;
     const percent =
       TOTAL_LAWS > 0
         ? Math.min(100, Math.round((completedCount / TOTAL_LAWS) * 100))
         : 0;
     fillEl.style.width = `${percent}%`;
-    textEl.textContent =
+    percentEl.textContent = `${percent}%`;
+    countEl.textContent =
       currentLang === "en"
-        ? `${completedCount} of ${TOTAL_LAWS} read (${percent}%)`
-        : `${percent}% ተጠናቋል (${completedCount}/${TOTAL_LAWS})`;
+        ? `${completedCount} of ${TOTAL_LAWS} chapters`
+        : `${completedCount}/${TOTAL_LAWS} ምዕራፍ`;
+    if (trackEl) {
+      trackEl.setAttribute("aria-valuenow", String(completedCount));
+      trackEl.setAttribute(
+        "aria-valuetext",
+        currentLang === "en"
+          ? `${completedCount} of ${TOTAL_LAWS} chapters, ${percent}% complete`
+          : `${TOTAL_LAWS} ምዕራፎች ውስጥ ${completedCount}, ${percent}% ተጠናቋል`,
+      );
+    }
   }
 
   function syncSidebarCompletion() {
@@ -1749,27 +1896,49 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderUserProgressContainer() {
     const container = document.getElementById("user-progress-container");
     if (!container) return;
+    container.setAttribute(
+      "data-completed",
+      JSON.stringify([...completedLaws]),
+    );
 
     if (isLoggedIn) {
       container.setAttribute("data-logged-in", "true");
       const safeName = escapeHtml(username);
-      const welcomeText =
+      const initials = escapeHtml(Array.from(username.trim())[0] || "N");
+      const welcomeText = currentLang === "en" ? "Welcome back" : "እንኳን ደህና መጡ";
+      const logoutText = currentLang === "en" ? "Log out" : "ውጣ";
+      const progressLabel =
+        currentLang === "en" ? "Reading progress" : "የንባብ እድገት";
+      const chapterCount =
         currentLang === "en"
-          ? `Welcome, <strong id="logged-username">${safeName}</strong>`
-          : `እንኳን ደህና መጡ፣ <strong id="logged-username">${safeName}</strong>`;
-      const logoutText = currentLang === "en" ? "Logout" : "ውጣ";
+          ? `${completedLaws.size} of ${TOTAL_LAWS} chapters`
+          : `${completedLaws.size}/${TOTAL_LAWS} ምዕራፍ`;
+      const progressAriaLabel =
+        currentLang === "en" ? "Reading progress" : "የንባብ እድገት";
       container.innerHTML = `
-                <div class="user-info">
-                    <span class="user-welcome">${welcomeText}</span>
-                    <button type="button" class="logout-link-btn" id="logout-btn">${logoutText}</button>
-                </div>
-                <div class="progress-bar-wrapper">
-                    <div class="progress-bar-tube" role="progressbar" aria-valuemin="0" aria-valuemax="${TOTAL_LAWS}" aria-valuenow="${completedLaws.size}">
-                        <div class="progress-bar-fill" id="progress-bar-fill" style="width: 0%;"></div>
-                    </div>
-                    <span class="progress-percentage-text" id="progress-percentage-text">0%</span>
-                </div>
-            `;
+        <div class="account-card account-card--signed-in">
+          <div class="account-profile">
+            <span class="account-avatar" aria-hidden="true">${initials}</span>
+            <div class="user-welcome">
+              <span class="account-eyebrow" data-reader-am="እንኳን ደህና መጡ" data-reader-en="Welcome back">${welcomeText}</span>
+              <strong id="logged-username">${safeName}</strong>
+            </div>
+            <button type="button" class="logout-link-btn" id="logout-btn" data-reader-am="ውጣ" data-reader-en="Log out">${logoutText}</button>
+          </div>
+          <div class="progress-bar-wrapper">
+            <div class="progress-copy">
+              <span class="progress-label" data-reader-am="የንባብ እድገት" data-reader-en="Reading progress">${progressLabel}</span>
+              <div class="progress-reading">
+                <strong class="progress-percentage-text" id="progress-percentage-text">0%</strong>
+                <span class="progress-chapter-count" id="progress-chapter-count">${chapterCount}</span>
+              </div>
+            </div>
+            <div class="progress-bar-tube" id="progress-bar-track" role="progressbar" aria-label="${progressAriaLabel}" aria-valuemin="0" aria-valuemax="${TOTAL_LAWS}" aria-valuenow="${completedLaws.size}">
+              <div class="progress-bar-fill" id="progress-bar-fill" style="width: 0%;"></div>
+            </div>
+          </div>
+        </div>
+      `;
       document
         .getElementById("logout-btn")
         .addEventListener("click", handleLogout);
@@ -1777,9 +1946,21 @@ document.addEventListener("DOMContentLoaded", () => {
     } else {
       container.setAttribute("data-logged-in", "false");
       if (isDbAvailable) {
-        const loginText =
-          currentLang === "en" ? "Login to save progress" : "እድገትዎን ለማስቀመጥ ይግቡ";
-        container.innerHTML = `<div class="anon-progress-info"><button type="button" class="login-link-btn" id="open-login-btn">${loginText}</button></div>`;
+        const heading =
+          currentLang === "en" ? "Keep your place" : "የንባብ ቦታዎን ያስቀምጡ";
+        const description =
+          currentLang === "en"
+            ? "Sign in to save your reading progress across devices."
+            : "የንባብ እድገትዎን በመሣሪያዎች ሁሉ ለማስቀመጥ ይግቡ።";
+        const loginText = currentLang === "en" ? "Sign in" : "ይግቡ";
+        container.innerHTML = `
+          <div class="account-card account-card--anonymous anon-progress-info">
+            <div class="login-prompt-copy">
+              <strong data-reader-am="የንባብ ቦታዎን ያስቀምጡ" data-reader-en="Keep your place">${heading}</strong>
+              <span data-reader-am="የንባብ እድገትዎን በመሣሪያዎች ሁሉ ለማስቀመጥ ይግቡ።" data-reader-en="Sign in to save your reading progress across devices.">${description}</span>
+            </div>
+            <button type="button" class="login-link-btn" id="open-login-btn" data-reader-am="ይግቡ" data-reader-en="Sign in">${loginText}</button>
+          </div>`;
         document
           .getElementById("open-login-btn")
           .addEventListener("click", (e) => {
@@ -1789,13 +1970,17 @@ document.addEventListener("DOMContentLoaded", () => {
           });
       } else {
         const offlineText =
-          currentLang === "en" ? "Progress offline" : "የውሂብ ጎታ መስመር ውጪ ነው";
-        container.innerHTML = `<div class="anon-progress-info db-offline-msg"><span class="db-offline-badge">${offlineText}</span></div>`;
+          currentLang === "en"
+            ? "Progress saving is temporarily unavailable"
+            : "የእድገት አገልግሎት ለጊዜው አይገኝም";
+        container.innerHTML = `<div class="account-card account-card--offline anon-progress-info db-offline-msg"><span class="db-offline-badge" data-reader-am="የእድገት አገልግሎት ለጊዜው አይገኝም" data-reader-en="Progress saving is temporarily unavailable">${offlineText}</span></div>`;
       }
     }
     syncSidebarCompletion();
   }
 
+  updateProgressUI();
+  syncSidebarCompletion();
   updateReadProgress();
 
   let toastTimeout;

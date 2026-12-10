@@ -13,6 +13,7 @@ import sys
 import threading
 from typing import Callable, Optional
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 
@@ -148,6 +149,99 @@ class GitHubActionsDispatcher(JobDispatcher):
             raise DispatcherError(
                 "GitHub Actions dispatch timed out."
             ) from exc
+
+    def cancel_pdf_job(self, job_id: str) -> bool:
+        """Cancel GitHub Actions runs associated with a PDF job."""
+        clean_job_id = (job_id or "").strip()
+        if not clean_job_id:
+            raise ValueError("job_id is required to cancel a PDF job.")
+
+        config = self._config_loader()
+        query = urlencode({"branch": config.ref, "per_page": 100})
+        runs_url = (
+            f"{config.api_base_url.rstrip('/')}/repos/{config.repo}"
+            f"/actions/workflows/{config.workflow_id}/runs?{query}"
+        )
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {config.token}",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "nebab-pdf-dispatcher/1.0",
+        }
+        request = Request(runs_url, headers=headers, method="GET")
+        try:
+            with self._urlopen(request, timeout=self.REQUEST_TIMEOUT_SECONDS) as resp:
+                status = getattr(resp, "status", None)
+                if status is None and hasattr(resp, "getcode"):
+                    status = resp.getcode()
+                if status != 200:
+                    raise DispatcherError(
+                        f"GitHub Actions run lookup returned unexpected status {status}."
+                    )
+                payload = json.loads(resp.read().decode("utf-8"))
+        except HTTPError as exc:
+            raise DispatcherError(
+                f"GitHub Actions run lookup failed with HTTP {exc.code}."
+            ) from exc
+        except URLError as exc:
+            raise DispatcherError(
+                f"GitHub Actions run lookup network error: {exc.reason}"
+            ) from exc
+        except TimeoutError as exc:
+            raise DispatcherError("GitHub Actions run lookup timed out.") from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise DispatcherError("GitHub Actions returned invalid run data.") from exc
+
+        runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+        if not isinstance(runs, list):
+            raise DispatcherError("GitHub Actions returned an invalid run list.")
+
+        expected_title = f"PDF processing job {clean_job_id}"
+        matching_runs = [
+            run for run in runs
+            if isinstance(run, dict) and run.get("display_title") == expected_title
+        ]
+        for run in matching_runs:
+            if run.get("status") == "completed":
+                continue
+            run_id = run.get("id")
+            if not isinstance(run_id, int) or run_id <= 0:
+                raise DispatcherError("GitHub Actions returned an invalid run ID.")
+            cancel_url = (
+                f"{config.api_base_url.rstrip('/')}/repos/{config.repo}"
+                f"/actions/runs/{run_id}/cancel"
+            )
+            cancel_request = Request(
+                cancel_url,
+                data=b"",
+                headers=headers,
+                method="POST",
+            )
+            try:
+                with self._urlopen(
+                    cancel_request, timeout=self.REQUEST_TIMEOUT_SECONDS
+                ) as resp:
+                    status = getattr(resp, "status", None)
+                    if status is None and hasattr(resp, "getcode"):
+                        status = resp.getcode()
+                    if status not in (200, 202, 204):
+                        raise DispatcherError(
+                            f"GitHub Actions cancellation returned unexpected status {status}."
+                        )
+            except HTTPError as exc:
+                raise DispatcherError(
+                    f"GitHub Actions cancellation failed with HTTP {exc.code}."
+                ) from exc
+            except URLError as exc:
+                raise DispatcherError(
+                    f"GitHub Actions cancellation network error: {exc.reason}"
+                ) from exc
+            except TimeoutError as exc:
+                raise DispatcherError("GitHub Actions cancellation timed out.") from exc
+
+        # No matching run means the workflow already ended or has not started.
+        # The worker checks the database cancellation state before processing.
+        return True
 
 
 class LocalProcessDispatcher(JobDispatcher):

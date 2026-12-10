@@ -1,462 +1,1223 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="{{ ui_lang or 'am' }}">
+    <head>
+        <meta charset="UTF-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+        />
+        <title id="page-title">
+            {{ active_section.label }}{% if not active_section.exact_language %}
+            - {{ 'Unavailable in English' if ui_lang == 'en' else 'በአማርኛ አይገኝም'
+            }}{% elif active_section.title %} - {{ active_section.title }}{%
+            else %} - በቅርብ ቀን (Coming soon){% endif %} | {{ book.title_am }}
+        </title>
+        <meta
+            name="description"
+            content="{{ book.title_en }} ({{ book.title_am }}) reader interface in Amharic and English."
+        />
+        <meta
+            name="theme-color"
+            content="#F7F3EB"
+            media="(prefers-color-scheme: light)"
+        />
+        <meta
+            name="theme-color"
+            content="#14110F"
+            media="(prefers-color-scheme: dark)"
+        />
+        <link
+            rel="icon"
+            type="image/svg+xml"
+            href="{{ url_for('static', filename='icons/favicon.svg') }}"
+        />
+        <link
+            rel="icon"
+            type="image/png"
+            sizes="32x32"
+            href="{{ url_for('static', filename='icons/favicon-32x32.png') }}"
+        />
+        <link
+            rel="apple-touch-icon"
+            sizes="180x180"
+            href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}"
+        />
+        <link
+            rel="manifest"
+            href="{{ url_for('static', filename='site.webmanifest') }}"
+        />
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title id="page-title">{{ active_section.label }}{% if not active_section.exact_language %} - {{ 'Unavailable in English' if ui_lang == 'en' else 'በአማርኛ አይገኝም' }}{% elif active_section.title %} - {{ active_section.title }}{% else %} - በቅርብ ቀን (Coming soon){% endif %} | {{ book.title_am }}</title>
-    <meta name="description"
-        content="{{ book.title_en }} ({{ book.title_am }}) reader interface in Amharic and English.">
-    <meta name="theme-color" content="#F7F3EB" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#14110F" media="(prefers-color-scheme: dark)">
-    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/favicon.svg') }}">
-    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32x32.png') }}">
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
-    <link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}">
+        <script>
+            (function () {
+                try {
+                    var l = localStorage.getItem("lang");
+                    if (l === "am" || l === "en")
+                        document.documentElement.setAttribute("lang", l);
+                    var root = document.documentElement;
+                    var fs = localStorage.getItem("nebab_reader_font_size");
+                    if (fs) root.style.setProperty("--reader-font-size", fs);
+                    var settings = [
+                        [
+                            "nebab_reader_font_family",
+                            "readerFont",
+                            ["serif", "sans"],
+                            "serif",
+                        ],
+                    ];
+                    settings.forEach(function (setting) {
+                        var saved = localStorage.getItem(setting[0]);
+                        root.dataset[setting[1]] =
+                            setting[2].indexOf(saved) !== -1
+                                ? saved
+                                : setting[3];
+                    });
+                } catch (e) {}
+            })();
+        </script>
 
-    <script>
-        (function () {
-            try {
-                var t = localStorage.getItem('theme');
-                if (t !== 'light' && t !== 'dark' && t !== 'sepia') {
-                    t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-                }
-                document.documentElement.setAttribute('data-theme', t);
-                var l = localStorage.getItem('lang');
-                if (l === 'am' || l === 'en') document.documentElement.setAttribute('lang', l);
-                var root = document.documentElement;
-                var fs = localStorage.getItem('nebab_reader_font_size');
-                if (fs) root.style.setProperty('--reader-font-size', fs);
-                var settings = [
-                    ['nebab_reader_font_family', 'readerFont', ['serif', 'sans'], 'serif'],
-                    ['nebab_reader_line_height', 'readerLineHeight', ['compact', 'standard', 'spacious'], 'standard'],
-                    ['nebab_reader_paragraph_spacing', 'readerParagraphSpacing', ['compact', 'standard', 'spacious'], 'standard'],
-                    ['nebab_reader_width', 'readerWidth', ['narrow', 'standard', 'wide'], 'standard']
-                ];
-                settings.forEach(function (setting) {
-                    var saved = localStorage.getItem(setting[0]);
-                    root.dataset[setting[1]] = setting[2].indexOf(saved) !== -1 ? saved : setting[3];
-                });
-            } catch (e) { }
-        })();
-    </script>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link
+            href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Menbere:wght@400;500;600;700&family=Noto+Serif+Ethiopic:wght@400;500;600;700&display=swap"
+            rel="stylesheet"
+        />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Menbere:wght@400;500;600;700&family=Noto+Serif+Ethiopic:wght@400;500;600;700&display=swap" rel="stylesheet">
+        <link
+            rel="stylesheet"
+            href="{{ url_for('static', filename='css/style.css', v='3.7.0') }}"
+        />
+        <link
+            rel="stylesheet"
+            href="{{ url_for('static', filename='css/reading-room.css', v='3.7.0') }}"
+        />
+        <script
+            src="{{ url_for('static', filename='js/theme.js', v='3.8.0') }}"
+            data-theme-css-base="{{ url_for('static', filename='css/themes') }}"
+            data-version="3.7.0"
+        ></script>
+    </head>
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='3.0.0') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/reading-room.css', v='3.0.0') }}">
-</head>
+    <body class="reader-page">
+        <a class="skip-link" href="#reader-viewport">Skip to reading</a>
 
-<body class="reader-page">
-    <a class="skip-link" href="#reader-viewport">Skip to reading</a>
-
-    <div class="app-container">
-        <aside class="sidebar" id="sidebar" aria-label="Chapters navigation">
-            <div class="sidebar-header">
-                <div class="sidebar-brand-row">
-                    <a href="/books/{{ book.slug }}" class="sidebar-brand sidebar-brand-link" title="Book overview">
-                        <h2>{{ book.title_am }}</h2>
-                        <p>{{ book.title_en }}</p>
-                    </a>
-                    <button type="button" class="icon-btn sidebar-close" id="sidebar-close" aria-label="Close menu">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="18" y1="6" x2="6" y2="18"></line>
-                            <line x1="6" y1="6" x2="18" y2="18"></line>
-                        </svg>
-                    </button>
-                </div>
-
-                <div class="user-progress-container" id="user-progress-container"
-                    data-logged-in="{% if username %}true{% else %}false{% endif %}"
-                    data-completed="{{ completed_laws | tojson | safe if completed_laws else '[]' }}"
-                    data-db-available="{{ 'true' if db_available else 'false' }}">
-                    {% if username %}
-                    <div class="user-info">
-                        <span class="user-welcome">እንኳን ደህና መጡ፣ <strong id="logged-username">{{ username }}</strong></span>
-                        <button type="button" class="logout-link-btn" id="logout-btn">ውጣ (Logout)</button>
-                    </div>
-                    <div class="progress-bar-wrapper">
-                        <div class="progress-bar-tube">
-                            <div class="progress-bar-fill" id="progress-bar-fill" style="width: 0%;"></div>
-                        </div>
-                        <span class="progress-percentage-text" id="progress-percentage-text">0% completed</span>
-                    </div>
-                    {% else %}
-                        {% if db_available %}
-                        <div class="anon-progress-info">
-                            <button type="button" class="login-link-btn" id="open-login-btn">እድገትዎን ለማስቀመጥ ይግቡ (Login to save progress)</button>
-                        </div>
-                        {% else %}
-                        <div class="anon-progress-info db-offline-msg">
-                            <span class="db-offline-badge">የውሂብ ጎታ መስመር ውጪ ነው (Progress offline)</span>
-                        </div>
-                        {% endif %}
-                    {% endif %}
-                </div>
-            </div>
-
-            <div class="sidebar-filter-wrap">
-                <input type="search" id="sidebar-chapter-filter" class="sidebar-filter-input"
-                       placeholder="Filter chapters (/)..." aria-label="Filter chapters">
-            </div>
-
-            <nav class="sidebar-nav" aria-label="Chapters">
-                <ol class="law-list" id="sidebar-law-list">
-                    {% for sec in sections %}
-                    <li>
-                        <a href="/books/{{ book.slug }}/read?chapter={{ sec.id }}"
-                            class="sidebar-link {% if sec.id == active_section.id %}active{% endif %} {% if not sec.title and not sec.title_en %}is-soon{% endif %}"
-                            data-id="{{ sec.id }}" id="sidebar-law-{{ sec.id }}"
-                            data-title-am="{{ sec.title }}"
-                            data-title-en="{{ sec.title_en }}"
-                            {% if sec.id == active_section.id %}aria-current="page"{% endif %}>
-                            <span class="law-number">{{ sec.id }}</span>
-                            {% if sec.title or sec.title_en %}
-                            <span class="law-name">{{ sec.title or sec.title_en }}</span>
-                            <span class="law-dot filled" title="Content available"></span>
-                            {% else %}
-                            <span class="law-name" data-soon="true">በቅርብ ቀን</span>
-                            <span class="law-dot empty" title="Coming soon"></span>
-                            {% endif %}
+        <div class="app-container">
+            <aside
+                class="sidebar"
+                id="sidebar"
+                aria-label="Chapters navigation"
+            >
+                <div class="sidebar-header">
+                    <div class="sidebar-brand-row">
+                        <a
+                            href="/books/{{ book.slug }}"
+                            class="sidebar-brand sidebar-brand-link"
+                            title="Book overview"
+                        >
+                            <h2>{{ book.title_am }}</h2>
+                            <p>{{ book.title_en }}</p>
                         </a>
-                    </li>
-                    {% endfor %}
-                </ol>
-            </nav>
+                        <button
+                            type="button"
+                            class="icon-btn sidebar-close"
+                            id="sidebar-close"
+                            aria-label="Close menu"
+                        >
+                            <svg
+                                viewBox="0 0 24 24"
+                                width="20"
+                                height="20"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                            >
+                                <line x1="18" y1="6" x2="6" y2="18"></line>
+                                <line x1="6" y1="6" x2="18" y2="18"></line>
+                            </svg>
+                        </button>
+                    </div>
 
-            <footer class="sidebar-footer">
-                <a href="/books" class="sidebar-back-library" id="sidebar-library-link">ሁሉም መጻሕፍት</a>
-                <div class="sidebar-social">
-                    <a href="https://github.com/worku404" target="_blank" rel="noopener noreferrer" class="icon-btn"
-                        aria-label="GitHub (@worku404)" title="GitHub">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path>
-                        </svg>
-                    </a>
-                    <a href="https://t.me/worku404" target="_blank" rel="noopener noreferrer" class="icon-btn"
-                        aria-label="Telegram (@worku404)" title="Telegram">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="22" y1="2" x2="11" y2="13"></line>
-                            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-                        </svg>
-                    </a>
-                </div>
-            </footer>
-        </aside>
-
-        <div class="main-content">
-            <header class="top-bar">
-                <div class="left-bar-controls">
-                    <button type="button" class="icon-btn" id="sidebar-toggle" aria-label="Toggle Sidebar" title="Toggle Sidebar ([)">
-                        <svg class="sidebar-chevron-close" viewBox="0 0 24 24" width="20" height="20" fill="none"
-                            stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
-                            <polyline points="11 17 6 12 11 7"></polyline>
-                            <polyline points="18 17 13 12 18 7"></polyline>
-                        </svg>
-                        <svg class="sidebar-chevron-open" viewBox="0 0 24 24" width="20" height="20" fill="none"
-                            stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
-                            <line x1="4" y1="7" x2="20" y2="7"></line>
-                            <line x1="4" y1="12" x2="16" y2="12"></line>
-                            <line x1="4" y1="17" x2="12" y2="17"></line>
-                        </svg>
-                    </button>
-                    <a href="/" class="icon-btn home-nav-btn" id="reader-home-btn" aria-label="Home" title="Home">
-                        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-                            <polyline points="9 22 9 12 15 12 15 22"></polyline>
-                        </svg>
-                    </a>
-                    <span class="logo-text">{{ book.title_am }}</span>
-                </div>
-
-                <div class="right-bar-controls">
-                    <div class="appearance-wrap" id="appearance-wrap">
-                        <button type="button" class="icon-btn appearance-btn" id="appearance-toggle"
-                            aria-haspopup="true" aria-expanded="false" aria-controls="appearance-popover"
-                            aria-label="Reading appearance" title="Reading appearance" data-appearance-i18n-aria="toggle">Aa</button>
-                        <div class="appearance-popover hidden" id="appearance-popover" role="dialog" aria-label="Reading settings" data-appearance-i18n-aria="settings">
-                            <div class="appearance-group" role="group" aria-labelledby="appearance-paper-label">
-                                <span class="appearance-label" id="appearance-paper-label" data-appearance-i18n="paper">Paper surface</span>
-                                <div class="theme-swatches">
-                                    <button type="button" class="theme-swatch-btn" data-set-theme="light" aria-pressed="false"><span class="swatch-dot swatch-dot--light" aria-hidden="true"></span><span data-appearance-i18n="linen">Linen</span></button>
-                                    <button type="button" class="theme-swatch-btn" data-set-theme="sepia" aria-pressed="false"><span class="swatch-dot swatch-dot--sepia" aria-hidden="true"></span><span data-appearance-i18n="branna">Branna</span></button>
-                                    <button type="button" class="theme-swatch-btn" data-set-theme="dark" aria-pressed="false"><span class="swatch-dot swatch-dot--dark" aria-hidden="true"></span><span data-appearance-i18n="ink">Ink</span></button>
+                    <div
+                        class="user-progress-container"
+                        id="user-progress-container"
+                        data-logged-in="{% if username %}true{% else %}false{% endif %}"
+                        data-completed="{{ completed_laws | tojson | safe if completed_laws else '[]' }}"
+                        data-db-available="{{ 'true' if db_available else 'false' }}"
+                    >
+                        {% if username %}
+                        <div class="account-card account-card--signed-in">
+                            <div class="account-profile">
+                                <span class="account-avatar" aria-hidden="true"
+                                    >{{ username[:1] | upper }}</span
+                                >
+                                <div class="user-welcome">
+                                    <span
+                                        class="account-eyebrow"
+                                        data-reader-am="እንኳን ደህና መጡ"
+                                        data-reader-en="Welcome back"
+                                        >እንኳን ደህና መጡ</span
+                                    >
+                                    <strong id="logged-username"
+                                        >{{ username }}</strong
+                                    >
                                 </div>
+                                <button
+                                    type="button"
+                                    class="logout-link-btn"
+                                    id="logout-btn"
+                                    data-reader-am="ውጣ"
+                                    data-reader-en="Log out"
+                                >
+                                    ውጣ
+                                </button>
                             </div>
-                            <div class="appearance-group" role="group" aria-labelledby="appearance-font-label">
-                                <span class="appearance-label" id="appearance-font-label" data-appearance-i18n="font">Typeface</span>
-                                <div class="appearance-options appearance-options--two">
-                                    <button type="button" class="appearance-option" data-appearance-setting="font" data-value="serif" aria-pressed="false" data-appearance-i18n="serif">Serif</button>
-                                    <button type="button" class="appearance-option" data-appearance-setting="font" data-value="sans" aria-pressed="false" data-appearance-i18n="sans">Sans-serif</button>
+                            <div class="progress-bar-wrapper">
+                                <div class="progress-copy">
+                                    <span
+                                        class="progress-label"
+                                        data-reader-am="የንባብ እድገት"
+                                        data-reader-en="Reading progress"
+                                        >የንባብ እድገት</span
+                                    >
+                                    <div class="progress-reading">
+                                        <strong
+                                            class="progress-percentage-text"
+                                            id="progress-percentage-text"
+                                            >0%</strong
+                                        >
+                                        <span
+                                            class="progress-chapter-count"
+                                            id="progress-chapter-count"
+                                            >0/{{ book.total_chapters }}
+                                            ምዕራፍ</span
+                                        >
+                                    </div>
                                 </div>
-                            </div>
-                            <div class="appearance-group" role="group" aria-labelledby="appearance-line-height-label">
-                                <span class="appearance-label" id="appearance-line-height-label" data-appearance-i18n="lineHeight">Line height</span>
-                                <div class="appearance-options">
-                                    <button type="button" class="appearance-option" data-appearance-setting="lineHeight" data-value="compact" aria-pressed="false" data-appearance-i18n="compact">Compact</button>
-                                    <button type="button" class="appearance-option" data-appearance-setting="lineHeight" data-value="standard" aria-pressed="false" data-appearance-i18n="standard">Standard</button>
-                                    <button type="button" class="appearance-option" data-appearance-setting="lineHeight" data-value="spacious" aria-pressed="false" data-appearance-i18n="spacious">Spacious</button>
+                                <div
+                                    class="progress-bar-tube"
+                                    id="progress-bar-track"
+                                    role="progressbar"
+                                    aria-label="Reading progress"
+                                    aria-valuemin="0"
+                                    aria-valuemax="{{ book.total_chapters }}"
+                                    aria-valuenow="0"
+                                >
+                                    <div
+                                        class="progress-bar-fill"
+                                        id="progress-bar-fill"
+                                        style="width: 0%"
+                                    ></div>
                                 </div>
-                            </div>
-                            <div class="appearance-group" role="group" aria-labelledby="appearance-paragraph-label">
-                                <span class="appearance-label" id="appearance-paragraph-label" data-appearance-i18n="paragraphSpacing">Paragraph spacing</span>
-                                <div class="appearance-options">
-                                    <button type="button" class="appearance-option" data-appearance-setting="paragraphSpacing" data-value="compact" aria-pressed="false" data-appearance-i18n="compact">Compact</button>
-                                    <button type="button" class="appearance-option" data-appearance-setting="paragraphSpacing" data-value="standard" aria-pressed="false" data-appearance-i18n="standard">Standard</button>
-                                    <button type="button" class="appearance-option" data-appearance-setting="paragraphSpacing" data-value="spacious" aria-pressed="false" data-appearance-i18n="spacious">Spacious</button>
-                                </div>
-                            </div>
-                            <div class="appearance-group" role="group" aria-labelledby="appearance-width-label">
-                                <span class="appearance-label" id="appearance-width-label" data-appearance-i18n="readingWidth">Reading width</span>
-                                <div class="appearance-options">
-                                    <button type="button" class="appearance-option" data-appearance-setting="width" data-value="narrow" aria-pressed="false" data-appearance-i18n="narrow">Narrow</button>
-                                    <button type="button" class="appearance-option" data-appearance-setting="width" data-value="standard" aria-pressed="false" data-appearance-i18n="standard">Standard</button>
-                                    <button type="button" class="appearance-option" data-appearance-setting="width" data-value="wide" aria-pressed="false" data-appearance-i18n="wide">Wide</button>
-                                </div>
-                            </div>
-                            <div class="appearance-group" role="group" aria-labelledby="appearance-size-label">
-                                <span class="appearance-label" id="appearance-size-label" data-appearance-i18n="textSize">Text size</span>
-                                <div class="size-stepper">
-                                    <button type="button" class="size-step-btn" id="font-dec-btn" aria-label="Decrease text size" data-appearance-i18n-aria="decreaseSize">A−</button>
-                                    <span class="size-step-value" id="font-size-readout">100%</span>
-                                    <button type="button" class="size-step-btn" id="font-inc-btn" aria-label="Increase text size" data-appearance-i18n-aria="increaseSize">A+</button>
-                                </div>
-                            </div>
-                            <p class="appearance-defaults" data-appearance-i18n="defaults">Defaults: system theme, Serif, 100% text size, standard spacing and width.</p>
-                            <button type="button" class="appearance-reset" id="appearance-reset" data-appearance-i18n="reset">Reset appearance</button>
-                            <div class="kbd-hint">
-                                <span data-appearance-i18n="previousNext">Prev / Next</span>
-                                <span><kbd>←</kbd> <kbd>→</kbd></span>
                             </div>
                         </div>
-                    </div>
-
-                    <button type="button" class="lang-header-btn" id="lang-btn" aria-label="Switch Language">
-                        <span class="lang-opt" data-lang="am" aria-hidden="true">አማ</span>
-                        <span class="lang-opt" data-lang="en" aria-hidden="true">EN</span>
-                        <span class="visually-hidden" id="lang-btn-text">EN</span>
-                    </button>
-
-                    <button type="button" class="icon-btn music-toggle-btn" id="background-music-btn"
-                        aria-label="Background music" aria-pressed="false" title="Background music">
-                        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M9 18V5l12-2v13"></path>
-                            <circle cx="6" cy="18" r="3"></circle>
-                            <circle cx="18" cy="16" r="3"></circle>
-                        </svg>
-                        <span class="visually-hidden" id="background-music-btn-text">Background music</span>
-                    </button>
-
-                    <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle Reading Mode"
-                        title="Toggle Light/Dark Theme">
-                        <svg class="moon-icon" viewBox="0 0 24 24" width="19" height="19" fill="none"
-                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-                        </svg>
-                        <svg class="sun-icon" viewBox="0 0 24 24" width="19" height="19" fill="none"
-                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                            style="display:none;">
-                            <circle cx="12" cy="12" r="5"></circle>
-                            <line x1="12" y1="1" x2="12" y2="3"></line>
-                            <line x1="12" y1="21" x2="12" y2="23"></line>
-                            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-                            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-                            <line x1="1" y1="12" x2="3" y2="12"></line>
-                            <line x1="21" y1="12" x2="23" y2="12"></line>
-                            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-                            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
-                        </svg>
-                    </button>
-                </div>
-            </header>
-
-            <div class="read-progress" aria-hidden="true"><span class="read-progress-fill" id="read-progress-fill"></span></div>
-
-            <article class="reader-viewport" id="reader-viewport" tabindex="-1"
-                data-law-id="{{ active_section.id }}"
-                data-book-slug="{{ book.slug }}"
-                data-book-format="{{ book.format }}"
-                data-available-languages="{{ book.languages | join(',') }}"
-                data-has-audio="{{ 'true' if book.has_audio else 'false' }}"
-                data-total-chapters="{{ book.total_chapters }}"
-                data-chapter-label-am="{{ book.chapter_label_am }}"
-                data-chapter-label-en="{{ book.chapter_label_en }}"
-                data-book-title-am="{{ book.title_am }}"
-                data-book-title-en="{{ book.title_en }}">
-                <div class="reader-container">
-                    <div class="reader-controls {% if not book.has_audio %}no-audio{% endif %}" role="toolbar" aria-label="Reading actions">
-                        {% if book.has_audio %}
-                        <button type="button" class="control-btn control-btn--primary" id="audio-btn" {% if not active_section.body %}disabled{% endif %}
-                            aria-label="Listen aloud"
-                            title="{% if active_section.body %}Listen to this chapter aloud{% else %}Audio reader unavailable for coming soon sections{% endif %}">
-                            <span class="btn-icon" id="audio-icon-container">
-                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
-                                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-                                </svg>
-                            </span>
-                            <span class="btn-text" id="audio-btn-text">አድምጥ</span>
-                        </button>
-                        {% endif %}
-
-                        <button type="button" class="control-btn control-btn--like {% if has_liked %}liked{% endif %}" id="like-btn"
-                            aria-label="Like Chapter" title="Like this chapter">
-                            <span class="btn-icon">
-                                <svg class="heart-svg" viewBox="0 0 24 24" width="18" height="18" fill="none"
-                                    stroke="currentColor" stroke-width="2" stroke-linejoin="round">
-                                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
-                                </svg>
-                            </span>
-                            <span class="btn-text" id="likes-count">{{ likes_count }}</span>
-                        </button>
-
-                        <button type="button" class="control-btn control-btn--share" id="share-btn" aria-label="Share Chapter"
-                            title="Copy shareable link">
-                            <span class="btn-icon">
-                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
-                                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <circle cx="18" cy="5" r="3"></circle>
-                                    <circle cx="6" cy="12" r="3"></circle>
-                                    <circle cx="18" cy="19" r="3"></circle>
-                                    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
-                                    <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
-                                </svg>
-                            </span>
-                            <span class="btn-text" id="share-btn-text">አጋራ</span>
-                        </button>
-                    </div>
-
-                    <div class="reader-stream" id="reader-chapters">
-                        <section class="reader-chapter" data-chapter-id="{{ active_section.id }}"
-                            data-title="{{ active_section.title or '' }}"
-                            data-language-missing="{{ 'false' if active_section.exact_language else 'true' }}"
-                            data-has-body="{{ 'true' if active_section.body and active_section.exact_language else 'false' }}"
-                            data-likes="{{ likes_count }}" data-liked="{{ 'true' if has_liked else 'false' }}">
-                            <header class="reader-header">
-                                <span class="law-badge" id="view-law-label">{{ active_section.label }}</span>
-                                <h1 class="law-title" id="view-law-title">
-                                    {% if not active_section.exact_language %}
-                                    {{ 'Unavailable in English' if ui_lang == 'en' else 'በአማርኛ አይገኝም' }}
-                                    {% elif active_section.title %}
-                                    {{ active_section.title }}
-                                    {% else %}
-                                    በቅርብ ቀን (Coming soon)
-                                    {% endif %}
-                                </h1>
-                            </header>
-
-                    <div class="lang-fallback-notice" id="lang-fallback-notice" {% if active_section.exact_language %}hidden{% endif %}>
-                        <span data-am="ይህ ምዕራፍ በአማርኛ አይገኝም። በሌላ ቋንቋ ያለው ይዘት አይታይም።" data-en="This chapter is not available in English. Content in another language is not shown.">
-                            {{ 'This chapter is not available in English. Content in another language is not shown.' if ui_lang == 'en' else 'ይህ ምዕራፍ በአማርኛ አይገኝም። በሌላ ቋንቋ ያለው ይዘት አይታይም።' }}
-                        </span>
-                    </div>
-
-                    <div class="reader-body {% if active_section.format == 'markdown' %}markdown-body{% endif %} {% if not active_section.body or not active_section.exact_language %}coming-soon{% endif %}" id="view-law-body">
-                        {% if not active_section.exact_language %}
-                        {{ 'This chapter is not available in English.' if ui_lang == 'en' else 'ይህ ምዕራፍ በአማርኛ አይገኝም።' }}
-                        {% elif active_section.format == 'markdown' and active_section.body_html %}
-                        {{ active_section.body_html | safe }}
-                        {% elif active_section.body %}
-                        {% for paragraph in active_section.body.split('\n\n') %}
-                        <p>{{ paragraph }}</p>
-                        {% endfor %}
-                        {% elif active_section.language_unavailable %}
-                        {{ 'This language is not available for this book.' if ui_lang == 'en' else 'ይህ ቋንቋ ለዚህ መጽሐፍ አይገኝም።' }}
-                        {% elif active_section.chapter_version_missing %}
-                        {{ 'This chapter has no saved version in this language yet.' if ui_lang == 'en' else 'ይህ ምዕራፍ በዚህ ቋንቋ ገና አልተቀመጠም።' }}
+                        {% else %} {% if db_available %}
+                        <div
+                            class="account-card account-card--anonymous anon-progress-info"
+                        >
+                            <div class="login-prompt-copy">
+                                <strong
+                                    data-reader-am="የንባብ ቦታዎን ያስቀምጡ"
+                                    data-reader-en="Keep your place"
+                                    >የንባብ ቦታዎን ያስቀምጡ</strong
+                                >
+                                <span
+                                    data-reader-am="የንባብ እድገትዎን በመሣሪያዎች ሁሉ ለማስቀመጥ ይግቡ።"
+                                    data-reader-en="Sign in to save your reading progress across devices."
+                                    >የንባብ እድገትዎን በመሣሪያዎች ሁሉ ለማስቀመጥ ይግቡ።</span
+                                >
+                            </div>
+                            <button
+                                type="button"
+                                class="login-link-btn"
+                                id="open-login-btn"
+                                data-reader-am="ይግቡ"
+                                data-reader-en="Sign in"
+                            >
+                                ይግቡ
+                            </button>
+                        </div>
                         {% else %}
-                        ይህ ክፍል ገና አልተተረጎመም። በቅርቡ ይደርሳል! (This chapter has not been translated yet. Coming soon!)
-                        {% endif %}
-                    </div>
-                        </section>
-                    </div>
-
-                    <nav class="law-pager" id="law-pager" aria-label="Chapter navigation">
-                        <p class="pager-status" id="pager-status" hidden></p>
-                        <div class="pager-row">
-                            <button type="button" class="pager-btn pager-prev" id="prev-law-btn">
-                                <span class="pager-hint" id="prev-law-hint">ቀዳሚ</span>
-                                <span class="pager-target" id="prev-law-target"></span>
-                            </button>
-                            <button type="button" class="pager-btn pager-next" id="next-law-btn">
-                                <span class="pager-hint" id="next-law-hint">ቀጣይ</span>
-                                <span class="pager-target" id="next-law-target"></span>
-                            </button>
+                        <div
+                            class="account-card account-card--offline anon-progress-info db-offline-msg"
+                        >
+                            <span
+                                class="db-offline-badge"
+                                data-reader-am="የእድገት አገልግሎት ለጊዜው አይገኝም"
+                                data-reader-en="Progress saving is temporarily unavailable"
+                                >የእድገት አገልግሎት ለጊዜው አይገኝም</span
+                            >
                         </div>
-                    </nav>
+                        {% endif %} {% endif %}
+                    </div>
                 </div>
-            </article>
-        </div>
-    </div>
 
-    {% if book.has_audio %}
-    <audio id="tts-audio-player" style="display: none;" preload="metadata"></audio>
-    {% endif %}
-    <audio id="background-music-player" loop preload="none" aria-hidden="true"></audio>
+                <div class="sidebar-filter-wrap">
+                    <input
+                        type="search"
+                        id="sidebar-chapter-filter"
+                        class="sidebar-filter-input"
+                        placeholder="Filter chapters (/)..."
+                        aria-label="Filter chapters"
+                    />
+                </div>
 
-    <div id="toast-notification" class="toast" role="alert" aria-live="polite"></div>
+                <nav class="sidebar-nav" aria-label="Chapters">
+                    <ol class="law-list" id="sidebar-law-list">
+                        {% for sec in sections %}
+                        <li>
+                            <a
+                                href="/books/{{ book.slug }}/read?chapter={{ sec.id }}"
+                                class="sidebar-link {% if sec.id == active_section.id %}active{% endif %} {% if not sec.title and not sec.title_en %}is-soon{% endif %}"
+                                data-id="{{ sec.id }}"
+                                id="sidebar-law-{{ sec.id }}"
+                                data-title-am="{{ sec.title }}"
+                                data-title-en="{{ sec.title_en }}"
+                                {% if sec.id == active_section.id %}aria-current="page"{% endif %}
+                            >
+                                <span class="law-number">{{ sec.id }}</span>
+                                {% if sec.title or sec.title_en %}
+                                <span class="law-name"
+                                    >{{ sec.title or sec.title_en }}</span
+                                >
+                                <span
+                                    class="law-dot filled"
+                                    title="Content available"
+                                ></span>
+                                {% else %}
+                                <span class="law-name" data-soon="true"
+                                    >በቅርብ ቀን</span
+                                >
+                                <span
+                                    class="law-dot empty"
+                                    title="Coming soon"
+                                ></span>
+                                {% endif %}
+                            </a>
+                        </li>
+                        {% endfor %}
+                    </ol>
+                </nav>
 
-    <div class="modal-overlay" id="auth-modal" style="display: none;">
-        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
-            <button type="button" class="modal-close-btn" id="close-modal-btn" aria-label="Close modal">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                    <line x1="6" y1="6" x2="18" y2="18"></line>
-                </svg>
-            </button>
+                <footer class="sidebar-footer">
+                    <a
+                        href="/books"
+                        class="sidebar-back-library"
+                        id="sidebar-library-link"
+                        >ሁሉም መጻሕፍት</a
+                    >
+                    <div class="sidebar-social">
+                        <a
+                            href="https://github.com/worku404"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="icon-btn"
+                            aria-label="GitHub (@worku404)"
+                            title="GitHub"
+                        >
+                            <svg
+                                viewBox="0 0 24 24"
+                                width="18"
+                                height="18"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                            >
+                                <path
+                                    d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"
+                                ></path>
+                            </svg>
+                        </a>
+                        <a
+                            href="https://t.me/worku404"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="icon-btn"
+                            aria-label="Telegram (@worku404)"
+                            title="Telegram"
+                        >
+                            <svg
+                                viewBox="0 0 24 24"
+                                width="18"
+                                height="18"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                            >
+                                <line x1="22" y1="2" x2="11" y2="13"></line>
+                                <polygon
+                                    points="22 2 15 22 11 13 2 9 22 2"
+                                ></polygon>
+                            </svg>
+                        </a>
+                    </div>
+                </footer>
+            </aside>
 
-            <div class="modal-intro">
-                <h2 class="modal-title" id="auth-modal-title">እድገትዎን ለማስቀመጥ ይግቡ</h2>
-                <p class="modal-lede">Sign in to keep your reading progress and likes on every device.</p>
+            <div class="main-content">
+                <header class="top-bar">
+                    <div class="left-bar-controls">
+                        <button
+                            type="button"
+                            class="icon-btn"
+                            id="sidebar-toggle"
+                            aria-label="Toggle Sidebar"
+                            title="Toggle Sidebar ([)"
+                        >
+                            <svg
+                                class="sidebar-chevron-close"
+                                viewBox="0 0 24 24"
+                                width="20"
+                                height="20"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2.25"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                            >
+                                <polyline points="11 17 6 12 11 7"></polyline>
+                                <polyline points="18 17 13 12 18 7"></polyline>
+                            </svg>
+                            <svg
+                                class="sidebar-chevron-open"
+                                viewBox="0 0 24 24"
+                                width="20"
+                                height="20"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2.25"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                            >
+                                <line x1="4" y1="7" x2="20" y2="7"></line>
+                                <line x1="4" y1="12" x2="16" y2="12"></line>
+                                <line x1="4" y1="17" x2="12" y2="17"></line>
+                            </svg>
+                        </button>
+                        <a
+                            href="/"
+                            class="icon-btn home-nav-btn"
+                            id="reader-home-btn"
+                            aria-label="Home"
+                            title="Home"
+                        >
+                            <svg
+                                viewBox="0 0 24 24"
+                                width="19"
+                                height="19"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                            >
+                                <path
+                                    d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                                ></path>
+                                <polyline
+                                    points="9 22 9 12 15 12 15 22"
+                                ></polyline>
+                            </svg>
+                        </a>
+                        <span class="logo-text">{{ book.title_am }}</span>
+                    </div>
+
+                    <div class="right-bar-controls">
+                        <div class="appearance-wrap" id="appearance-wrap">
+                            <button
+                                type="button"
+                                class="icon-btn appearance-btn"
+                                id="appearance-toggle"
+                                aria-haspopup="true"
+                                aria-expanded="false"
+                                aria-controls="appearance-popover"
+                                aria-label="Reading appearance"
+                                title="Reading appearance"
+                                data-appearance-i18n-aria="toggle"
+                            >
+                                Aa
+                            </button>
+                            <div
+                                class="appearance-popover hidden"
+                                id="appearance-popover"
+                                role="dialog"
+                                aria-label="Reading settings"
+                                data-appearance-i18n-aria="settings"
+                            >
+                                <div
+                                    class="appearance-group"
+                                    role="group"
+                                    aria-labelledby="appearance-paper-label"
+                                >
+                                    <span
+                                        class="appearance-label"
+                                        id="appearance-paper-label"
+                                        data-appearance-i18n="paper"
+                                        >Paper surface</span
+                                    >
+                                    <div class="theme-swatches">
+                                        <button
+                                            type="button"
+                                            class="theme-swatch-btn"
+                                            data-set-theme="light"
+                                            aria-pressed="false"
+                                        >
+                                            <span
+                                                class="theme-preview"
+                                                data-preview-theme="linen"
+                                                aria-hidden="true"
+                                                ><strong>Aa</strong
+                                                ><span
+                                                    >Quiet reading</span
+                                                ></span
+                                            >
+                                            <span
+                                                class="theme-name"
+                                                data-appearance-i18n="linen"
+                                                >Linen</span
+                                            >
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            class="theme-swatch-btn"
+                                            data-set-theme="dark"
+                                            aria-pressed="false"
+                                        >
+                                            <span
+                                                class="theme-preview"
+                                                data-preview-theme="ink"
+                                                aria-hidden="true"
+                                                ><strong>Aa</strong
+                                                ><span
+                                                    >Quiet reading</span
+                                                ></span
+                                            >
+                                            <span
+                                                class="theme-name"
+                                                data-appearance-i18n="ink"
+                                                >Ink</span
+                                            >
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="theme-swatch-btn"
+                                            data-set-theme="sakura"
+                                            aria-pressed="false"
+                                        >
+                                            <span
+                                                class="theme-preview"
+                                                data-preview-theme="sakura"
+                                                aria-hidden="true"
+                                                ><strong>Aa</strong
+                                                ><span
+                                                    >Quiet reading</span
+                                                ></span
+                                            >
+                                            <span
+                                                class="theme-name"
+                                                data-appearance-i18n="sakura"
+                                                >Sakura</span
+                                            >
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="theme-swatch-btn"
+                                            data-set-theme="anime"
+                                            aria-pressed="false"
+                                        >
+                                            <span
+                                                class="theme-preview"
+                                                data-preview-theme="anime"
+                                                aria-hidden="true"
+                                                ><strong>Aa</strong
+                                                ><span
+                                                    >Quiet reading</span
+                                                ></span
+                                            >
+                                            <span
+                                                class="theme-name"
+                                                data-appearance-i18n="anime"
+                                                >Anime</span
+                                            >
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="theme-swatch-btn"
+                                            data-set-theme="twilight"
+                                            aria-pressed="false"
+                                        >
+                                            <span
+                                                class="theme-preview"
+                                                data-preview-theme="twilight"
+                                                aria-hidden="true"
+                                                ><strong>Aa</strong
+                                                ><span
+                                                    >Quiet reading</span
+                                                ></span
+                                            >
+                                            <span
+                                                class="theme-name"
+                                                data-appearance-i18n="twilight"
+                                                >Twilight</span
+                                            >
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="theme-swatch-btn"
+                                            data-set-theme="galaxy"
+                                            aria-pressed="false"
+                                        >
+                                            <span
+                                                class="theme-preview"
+                                                data-preview-theme="galaxy"
+                                                aria-hidden="true"
+                                                ><strong>Aa</strong
+                                                ><span
+                                                    >Quiet reading</span
+                                                ></span
+                                            >
+                                            <span
+                                                class="theme-name"
+                                                data-appearance-i18n="galaxy"
+                                                >Galaxy</span
+                                            >
+                                        </button>
+                                    </div>
+                                </div>
+                                <div
+                                    class="appearance-group"
+                                    role="group"
+                                    aria-labelledby="appearance-font-label"
+                                >
+                                    <span
+                                        class="appearance-label"
+                                        id="appearance-font-label"
+                                        data-appearance-i18n="font"
+                                        >Typeface</span
+                                    >
+                                    <div
+                                        class="appearance-options appearance-options--two"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="appearance-option"
+                                            data-appearance-setting="font"
+                                            data-value="serif"
+                                            aria-pressed="false"
+                                            data-appearance-i18n="serif"
+                                        >
+                                            Serif
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="appearance-option"
+                                            data-appearance-setting="font"
+                                            data-value="sans"
+                                            aria-pressed="false"
+                                            data-appearance-i18n="sans"
+                                        >
+                                            Sans-serif
+                                        </button>
+                                    </div>
+                                </div>
+                                <div
+                                    class="appearance-group"
+                                    role="group"
+                                    aria-labelledby="appearance-size-label"
+                                >
+                                    <span
+                                        class="appearance-label"
+                                        id="appearance-size-label"
+                                        data-appearance-i18n="textSize"
+                                        >Text size</span
+                                    >
+                                    <div class="size-stepper">
+                                        <button
+                                            type="button"
+                                            class="size-step-btn"
+                                            id="font-dec-btn"
+                                            aria-label="Decrease text size"
+                                            data-appearance-i18n-aria="decreaseSize"
+                                        >
+                                            A−
+                                        </button>
+                                        <span
+                                            class="size-step-value"
+                                            id="font-size-readout"
+                                            >100%</span
+                                        >
+                                        <button
+                                            type="button"
+                                            class="size-step-btn"
+                                            id="font-inc-btn"
+                                            aria-label="Increase text size"
+                                            data-appearance-i18n-aria="increaseSize"
+                                        >
+                                            A+
+                                        </button>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    class="appearance-reset"
+                                    id="appearance-reset"
+                                    data-appearance-i18n="reset"
+                                >
+                                    Reset appearance
+                                </button>
+                                <div class="kbd-hint">
+                                    <span data-appearance-i18n="previousNext"
+                                        >Prev / Next</span
+                                    >
+                                    <span><kbd>←</kbd> <kbd>→</kbd></span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            class="lang-header-btn"
+                            id="lang-btn"
+                            aria-label="Switch Language"
+                        >
+                            <span
+                                class="lang-opt"
+                                data-lang="am"
+                                aria-hidden="true"
+                                >አማ</span
+                            >
+                            <span
+                                class="lang-opt"
+                                data-lang="en"
+                                aria-hidden="true"
+                                >EN</span
+                            >
+                            <span class="visually-hidden" id="lang-btn-text"
+                                >EN</span
+                            >
+                        </button>
+                    </div>
+                </header>
+
+                <div class="read-progress" aria-hidden="true">
+                    <span
+                        class="read-progress-fill"
+                        id="read-progress-fill"
+                    ></span>
+                </div>
+
+                <article
+                    class="reader-viewport"
+                    id="reader-viewport"
+                    tabindex="-1"
+                    data-law-id="{{ active_section.id }}"
+                    data-book-slug="{{ book.slug }}"
+                    data-book-format="{{ book.format }}"
+                    data-available-languages="{{ book.languages | join(',') }}"
+                    data-has-audio="{{ 'true' if book.has_audio else 'false' }}"
+                    data-total-chapters="{{ book.total_chapters }}"
+                    data-chapter-label-am="{{ book.chapter_label_am }}"
+                    data-chapter-label-en="{{ book.chapter_label_en }}"
+                    data-book-title-am="{{ book.title_am }}"
+                    data-book-title-en="{{ book.title_en }}"
+                >
+                    <div class="reader-container">
+                        <div
+                            class="reader-controls {% if not book.has_audio %}no-audio{% endif %}"
+                            role="toolbar"
+                            aria-label="Reading actions"
+                        >
+                            <button
+                                type="button"
+                                class="control-btn control-btn--like {% if has_liked %}liked{% endif %}"
+                                id="like-btn"
+                                aria-label="Like Chapter"
+                                title="Like this chapter"
+                            >
+                                <span class="btn-icon">
+                                    <svg
+                                        class="heart-svg"
+                                        viewBox="0 0 24 24"
+                                        width="18"
+                                        height="18"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        stroke-width="2"
+                                        stroke-linejoin="round"
+                                    >
+                                        <path
+                                            d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+                                        ></path>
+                                    </svg>
+                                </span>
+                                <span class="btn-text" id="likes-count"
+                                    >{{ likes_count }}</span
+                                >
+                            </button>
+
+                            <div class="reader-more-wrap" id="reader-more-wrap">
+                                <button
+                                    type="button"
+                                    class="control-btn reader-more-toggle"
+                                    id="reader-more-toggle"
+                                    aria-label="More reading actions"
+                                    title="More reading actions"
+                                    aria-haspopup="true"
+                                    aria-expanded="false"
+                                    aria-controls="reader-more-menu"
+                                >
+                                    <svg
+                                        viewBox="0 0 24 24"
+                                        width="20"
+                                        height="20"
+                                        fill="currentColor"
+                                        aria-hidden="true"
+                                    >
+                                        <circle cx="5" cy="12" r="1.8"></circle>
+                                        <circle
+                                            cx="12"
+                                            cy="12"
+                                            r="1.8"
+                                        ></circle>
+                                        <circle
+                                            cx="19"
+                                            cy="12"
+                                            r="1.8"
+                                        ></circle>
+                                    </svg>
+                                    <span
+                                        class="visually-hidden"
+                                        data-reader-am="ተጨማሪ አማራጮች"
+                                        data-reader-en="More reading actions"
+                                        >ተጨማሪ አማራጮች</span
+                                    >
+                                </button>
+                                <div
+                                    class="reader-more-menu hidden"
+                                    id="reader-more-menu"
+                                    role="group"
+                                    aria-label="More reading actions"
+                                >
+                                    {% if book.has_audio %}
+                                    <button
+                                        type="button"
+                                        class="reader-more-item"
+                                        id="audio-btn"
+                                        {%
+                                        if
+                                        not
+                                        active_section.body
+                                        %}disabled{%
+                                        endif
+                                        %}
+                                        aria-label="Listen aloud"
+                                        title="{% if active_section.body %}Listen to this chapter aloud{% else %}Audio reader unavailable for coming soon sections{% endif %}"
+                                    >
+                                        <span
+                                            class="btn-icon"
+                                            id="audio-icon-container"
+                                        >
+                                            <svg
+                                                viewBox="0 0 24 24"
+                                                width="18"
+                                                height="18"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                stroke-width="2"
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                            >
+                                                <polygon
+                                                    points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"
+                                                ></polygon>
+                                                <path
+                                                    d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"
+                                                ></path>
+                                            </svg>
+                                        </span>
+                                        <span
+                                            class="btn-text"
+                                            id="audio-btn-text"
+                                            >አድምጥ</span
+                                        >
+                                    </button>
+                                    {% endif %}
+                                    <button
+                                        type="button"
+                                        class="reader-more-item control-btn--share"
+                                        id="share-btn"
+                                        aria-label="Share Chapter"
+                                        title="Copy shareable link"
+                                    >
+                                        <span class="btn-icon">
+                                            <svg
+                                                viewBox="0 0 24 24"
+                                                width="18"
+                                                height="18"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                stroke-width="2"
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                            >
+                                                <circle
+                                                    cx="18"
+                                                    cy="5"
+                                                    r="3"
+                                                ></circle>
+                                                <circle
+                                                    cx="6"
+                                                    cy="12"
+                                                    r="3"
+                                                ></circle>
+                                                <circle
+                                                    cx="18"
+                                                    cy="19"
+                                                    r="3"
+                                                ></circle>
+                                                <line
+                                                    x1="8.59"
+                                                    y1="13.51"
+                                                    x2="15.42"
+                                                    y2="17.49"
+                                                ></line>
+                                                <line
+                                                    x1="15.41"
+                                                    y1="6.51"
+                                                    x2="8.59"
+                                                    y2="10.49"
+                                                ></line>
+                                            </svg>
+                                        </span>
+                                        <span
+                                            class="btn-text"
+                                            id="share-btn-text"
+                                            >አጋራ</span
+                                        >
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="reader-more-item music-toggle-btn"
+                                        id="background-music-btn"
+                                        aria-label="Background music"
+                                        aria-pressed="false"
+                                        title="Background music"
+                                    >
+                                        <svg
+                                            viewBox="0 0 24 24"
+                                            width="18"
+                                            height="18"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            stroke-width="2"
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                            aria-hidden="true"
+                                        >
+                                            <path d="M9 18V5l12-2v13"></path>
+                                            <circle
+                                                cx="6"
+                                                cy="18"
+                                                r="3"
+                                            ></circle>
+                                            <circle
+                                                cx="18"
+                                                cy="16"
+                                                r="3"
+                                            ></circle>
+                                        </svg>
+                                        <span id="background-music-btn-text"
+                                            >Background music</span
+                                        >
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="reader-stream" id="reader-chapters">
+                            <section
+                                class="reader-chapter"
+                                data-chapter-id="{{ active_section.id }}"
+                                data-title="{{ active_section.title or '' }}"
+                                data-language-missing="{{ 'false' if active_section.exact_language else 'true' }}"
+                                data-has-body="{{ 'true' if active_section.body and active_section.exact_language else 'false' }}"
+                                data-likes="{{ likes_count }}"
+                                data-liked="{{ 'true' if has_liked else 'false' }}"
+                            >
+                                <header class="reader-header">
+                                    <span class="law-badge" id="view-law-label"
+                                        >{{ active_section.label }}</span
+                                    >
+                                    <h1 class="law-title" id="view-law-title">
+                                        {% if not active_section.exact_language
+                                        %} {{ 'Unavailable in English' if
+                                        ui_lang == 'en' else 'በአማርኛ አይገኝም' }} {%
+                                        elif active_section.title %} {{
+                                        active_section.title }} {% else %} በቅርብ
+                                        ቀን (Coming soon) {% endif %}
+                                    </h1>
+                                </header>
+
+                                <div
+                                    class="lang-fallback-notice"
+                                    id="lang-fallback-notice"
+                                    {%
+                                    if
+                                    active_section.exact_language
+                                    %}hidden{%
+                                    endif
+                                    %}
+                                >
+                                    <span
+                                        data-am="ይህ ምዕራፍ በአማርኛ አይገኝም። በሌላ ቋንቋ ያለው ይዘት አይታይም።"
+                                        data-en="This chapter is not available in English. Content in another language is not shown."
+                                    >
+                                        {{ 'This chapter is not available in
+                                        English. Content in another language is
+                                        not shown.' if ui_lang == 'en' else 'ይህ
+                                        ምዕራፍ በአማርኛ አይገኝም። በሌላ ቋንቋ ያለው ይዘት
+                                        አይታይም።' }}
+                                    </span>
+                                </div>
+
+                                <div
+                                    class="reader-body {% if active_section.format == 'markdown' %}markdown-body{% endif %} {% if not active_section.body or not active_section.exact_language %}coming-soon{% endif %}"
+                                    id="view-law-body"
+                                >
+                                    {% if not active_section.exact_language %}
+                                    {{ 'This chapter is not available in
+                                    English.' if ui_lang == 'en' else 'ይህ ምዕራፍ
+                                    በአማርኛ አይገኝም።' }} {% elif
+                                    active_section.format == 'markdown' and
+                                    active_section.body_html %} {{
+                                    active_section.body_html | safe }} {% elif
+                                    active_section.body %} {% for paragraph in
+                                    active_section.body.split('\n\n') %}
+                                    <p>{{ paragraph }}</p>
+                                    {% endfor %} {% elif
+                                    active_section.language_unavailable %} {{
+                                    'This language is not available for this
+                                    book.' if ui_lang == 'en' else 'ይህ ቋንቋ ለዚህ
+                                    መጽሐፍ አይገኝም።' }} {% elif
+                                    active_section.chapter_version_missing %} {{
+                                    'This chapter has no saved version in this
+                                    language yet.' if ui_lang == 'en' else 'ይህ
+                                    ምዕራፍ በዚህ ቋንቋ ገና አልተቀመጠም።' }} {% else %} ይህ
+                                    ክፍል ገና አልተተረጎመም። በቅርቡ ይደርሳል! (This chapter
+                                    has not been translated yet. Coming soon!)
+                                    {% endif %}
+                                </div>
+                            </section>
+                        </div>
+
+                        <nav
+                            class="law-pager"
+                            id="law-pager"
+                            aria-label="Chapter navigation"
+                        >
+                            <p
+                                class="pager-status"
+                                id="pager-status"
+                                hidden
+                            ></p>
+                            <div class="pager-row">
+                                <button
+                                    type="button"
+                                    class="pager-btn pager-prev"
+                                    id="prev-law-btn"
+                                >
+                                    <span class="pager-hint" id="prev-law-hint"
+                                        >ቀዳሚ</span
+                                    >
+                                    <span
+                                        class="pager-target"
+                                        id="prev-law-target"
+                                    ></span>
+                                </button>
+                                <button
+                                    type="button"
+                                    class="pager-btn pager-next"
+                                    id="next-law-btn"
+                                >
+                                    <span class="pager-hint" id="next-law-hint"
+                                        >ቀጣይ</span
+                                    >
+                                    <span
+                                        class="pager-target"
+                                        id="next-law-target"
+                                    ></span>
+                                </button>
+                            </div>
+                        </nav>
+                    </div>
+                </article>
             </div>
-
-            <div class="modal-tabs" role="tablist">
-                <button type="button" class="tab-btn active" id="tab-login-btn" role="tab">ይግቡ (Login)</button>
-                <button type="button" class="tab-btn" id="tab-register-btn" role="tab">ይመዝገቡ (Register)</button>
-            </div>
-
-            <form id="login-form" class="auth-form active">
-                <div class="form-group">
-                    <label for="login-username">ተጠቃሚ ስም ወይም ኢሜይል (Username or Email)</label>
-                    <input type="text" id="login-username" name="username" required autocomplete="username"
-                        placeholder="Enter username or email">
-                </div>
-                <div class="form-group">
-                    <label for="login-password">የይለፍ ቃል (Password)</label>
-                    <input type="password" id="login-password" name="password" required autocomplete="current-password"
-                        placeholder="Enter password">
-                </div>
-                <div class="auth-error-msg" id="login-error-msg" role="alert" style="display: none;"></div>
-                <button type="submit" class="submit-auth-btn">ይግቡ (Login)</button>
-            </form>
-
-            <form id="register-form" class="auth-form">
-                <div class="form-group">
-                    <label for="register-username">ተጠቃሚ ስም ወይም ኢሜይል (Username or Email)</label>
-                    <input type="text" id="register-username" name="username" required autocomplete="username"
-                        placeholder="Choose a username or email">
-                </div>
-                <div class="form-group">
-                    <label for="register-password">የይለፍ ቃል (Password)</label>
-                    <input type="password" id="register-password" name="password" required autocomplete="new-password"
-                        placeholder="Choose a password">
-                </div>
-                <div class="auth-error-msg" id="register-error-msg" role="alert" style="display: none;"></div>
-                <button type="submit" class="submit-auth-btn">ይመዝገቡ (Register)</button>
-            </form>
         </div>
-    </div>
 
-    <script src="{{ url_for('static', filename='js/main.js', v='3.0.1') }}"></script>
-</body>
+        {% if book.has_audio %}
+        <audio
+            id="tts-audio-player"
+            style="display: none"
+            preload="metadata"
+        ></audio>
+        {% endif %}
+        <audio
+            id="background-music-player"
+            loop
+            preload="none"
+            aria-hidden="true"
+        ></audio>
 
+        <div
+            id="toast-notification"
+            class="toast"
+            role="alert"
+            aria-live="polite"
+        ></div>
+
+        <div class="modal-overlay" id="auth-modal" style="display: none">
+            <div
+                class="modal-card"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="auth-modal-title"
+            >
+                <button
+                    type="button"
+                    class="modal-close-btn"
+                    id="close-modal-btn"
+                    aria-label="Close modal"
+                >
+                    <svg
+                        viewBox="0 0 24 24"
+                        width="20"
+                        height="20"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                    >
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+
+                <div class="modal-intro">
+                    <h2 class="modal-title" id="auth-modal-title">
+                        እድገትዎን ለማስቀመጥ ይግቡ
+                    </h2>
+                    <p class="modal-lede">
+                        Sign in to keep your reading progress and likes on every
+                        device.
+                    </p>
+                </div>
+
+                <div class="modal-tabs" role="tablist">
+                    <button
+                        type="button"
+                        class="tab-btn active"
+                        id="tab-login-btn"
+                        role="tab"
+                    >
+                        ይግቡ (Login)
+                    </button>
+                    <button
+                        type="button"
+                        class="tab-btn"
+                        id="tab-register-btn"
+                        role="tab"
+                    >
+                        ይመዝገቡ (Register)
+                    </button>
+                </div>
+
+                <form id="login-form" class="auth-form active">
+                    <div class="form-group">
+                        <label for="login-username"
+                            >ተጠቃሚ ስም ወይም ኢሜይል (Username or Email)</label
+                        >
+                        <input
+                            type="text"
+                            id="login-username"
+                            name="username"
+                            required
+                            autocomplete="username"
+                            placeholder="Enter username or email"
+                        />
+                    </div>
+                    <div class="form-group">
+                        <label for="login-password">የይለፍ ቃል (Password)</label>
+                        <input
+                            type="password"
+                            id="login-password"
+                            name="password"
+                            required
+                            autocomplete="current-password"
+                            placeholder="Enter password"
+                        />
+                    </div>
+                    <div
+                        class="auth-error-msg"
+                        id="login-error-msg"
+                        role="alert"
+                        style="display: none"
+                    ></div>
+                    <button type="submit" class="submit-auth-btn">
+                        ይግቡ (Login)
+                    </button>
+                </form>
+
+                <form id="register-form" class="auth-form">
+                    <div class="form-group">
+                        <label for="register-username"
+                            >ተጠቃሚ ስም ወይም ኢሜይል (Username or Email)</label
+                        >
+                        <input
+                            type="text"
+                            id="register-username"
+                            name="username"
+                            required
+                            autocomplete="username"
+                            placeholder="Choose a username or email"
+                        />
+                    </div>
+                    <div class="form-group">
+                        <label for="register-password"
+                            >የይለፍ ቃል (Password)</label
+                        >
+                        <input
+                            type="password"
+                            id="register-password"
+                            name="password"
+                            required
+                            autocomplete="new-password"
+                            placeholder="Choose a password"
+                        />
+                    </div>
+                    <div
+                        class="auth-error-msg"
+                        id="register-error-msg"
+                        role="alert"
+                        style="display: none"
+                    ></div>
+                    <button type="submit" class="submit-auth-btn">
+                        ይመዝገቡ (Register)
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <script src="{{ url_for('static', filename='js/main.js', v='3.7.0') }}"></script>
+    </body>
 </html>

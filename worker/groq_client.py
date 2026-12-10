@@ -300,8 +300,8 @@ class GroqConfig:
                 keys.append(value)
                 names.append(name)
         if not keys:
-            expected = ", ".join(("GROQ_API_KEY", "GROQ_API1_KEY..GROQ_API12_KEY"))
-            raise GroqConfigError(f"Missing Groq API keys. Configure {expected}.")
+            expected = ", ".join(_KEY_ENV_NAMES)
+            raise GroqConfigError(f"Missing Groq API keys. Configure at least one of: {expected}.")
 
         model = (source.get("GROQ_MODEL") or DEFAULT_GROQ_MODEL).strip()
         if not model:
