@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 from app.services.background_music import (
     BACKGROUND_MUSIC_CONTENT_TYPE,
     BACKGROUND_MUSIC_FILENAME,
@@ -14,6 +16,8 @@ from app.services.storage import B2StorageService
 
 def main() -> int:
     project_root = Path(__file__).resolve().parents[1]
+    load_dotenv(project_root / ".env")
+
     audio_path = project_root / "audio" / BACKGROUND_MUSIC_FILENAME
     if not audio_path.is_file():
         raise FileNotFoundError(f"Background music source file does not exist: {audio_path}")
