@@ -45,7 +45,7 @@ class PdfJobRepository:
     """Repository and quota policy for async PDF processing jobs."""
 
     MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB
-    MAX_PAGES = 250
+    MAX_PAGES = 300
     DAILY_USER_LIMIT = 2
     STALE_UPLOAD_MINUTES = 20
     STALE_ACTIVE_MINUTES = 90
