@@ -113,3 +113,19 @@ python -m pytest -v
 
 - **Web Hosting (Vercel):** Configured via [`vercel.json`](vercel.json) and [`api/index.py`](api/index.py). Configure `NEON_DB`, `SECRET_KEY`, and `SESSION_COOKIE_SECURE=true` in Vercel Project Environment Variables.
 - **Offline Audio Workflow (GitHub Actions):** [`.github/workflows/generate-audio.yml`](.github/workflows/generate-audio.yml) runs [`generate_audio_gemini.py`](generate_audio_gemini.py) manually or on a schedule (`0 */4 * * *`) using repository secret `GEMINI_API_KEY` to pre-generate MP3 files for *The 48 Laws of Power* and commit them back to `instance/audio_cache/` and `instance/audio_cache_en/`.
+
+### Bilingual PDF Worker and Background Music
+
+The PDF worker creates paired English and Amharic chapters. It uses Groq for English source structuring and Gemini for Amharic translation, so configure `GROQ_API_KEY` and `GEMINI_API_KEY` (or the supported numbered key variables) in the worker environment. The bilingual path accepts English-language PDFs only. Start or resume a job with:
+
+```powershell
+python -m worker.run_job --job-id <JOB_ID>
+```
+
+To play the reader's background soundtrack locally, keep `audio/audio1.opus` in the project. Remote playback reads the object `reader/background-music/audio1.opus` from Backblaze B2; upload the local file with:
+
+```powershell
+python -m worker.upload_background_music
+```
+
+The upload command requires `S3_BUCKET`, `S3_ENDPOINT_URL`, `S3_REGION`, `ACCESS_KEY_ID`, and `SECRET_ACCESS_KEY`. Uploading is a separate step; the web app does not automatically send the local audio file to B2.

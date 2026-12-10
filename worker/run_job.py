@@ -39,11 +39,14 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError("Missing required environment variable: NEON_DB (or DATABASE_URL)")
             app.storage_service.config  # Fail fast if S3_* environment variables are missing
 
-        formatter = create_formatter()
+        formatter = create_formatter("groq")
+        translation_formatter = create_formatter("google")
         logging.getLogger(__name__).info(
-            "Text formatter selected: provider=%s model=%s",
+            "Bilingual text formatters selected: source_provider=%s source_model=%s translation_provider=%s translation_model=%s",
             formatter.provider,
             formatter.model,
+            translation_formatter.provider,
+            translation_formatter.model,
         )
         extractor = PyMuPdfExtractor(
             ocr_lang=os.getenv("PDF_OCR_LANG", "amh+eng").strip() or "amh+eng",
@@ -59,6 +62,7 @@ def main(argv: list[str] | None = None) -> int:
             storage=app.storage_service,
             extractor=extractor,
             formatter=formatter,
+            translation_formatter=translation_formatter,
         )
         book_slug = processor.process_job(args.job_id)
         print(f"Completed job {args.job_id} -> draft book '{book_slug}'")

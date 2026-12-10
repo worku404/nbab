@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title id="page-title">{{ active_section.label }}{% if active_section.title %} - {{ active_section.title }}{% else %} - በቅርብ ቀን (Coming soon){% endif %} | {{ book.title_am }}</title>
+    <title id="page-title">{{ active_section.label }}{% if not active_section.exact_language %} - {{ 'Unavailable in English' if ui_lang == 'en' else 'በአማርኛ አይገኝም' }}{% elif active_section.title %} - {{ active_section.title }}{% else %} - በቅርብ ቀን (Coming soon){% endif %} | {{ book.title_am }}</title>
     <meta name="description"
         content="{{ book.title_en }} ({{ book.title_am }}) reader interface in Amharic and English.">
     <meta name="theme-color" content="#F7F3EB" media="(prefers-color-scheme: light)">
@@ -243,6 +243,17 @@
                         <span class="visually-hidden" id="lang-btn-text">EN</span>
                     </button>
 
+                    <button type="button" class="icon-btn music-toggle-btn" id="background-music-btn"
+                        aria-label="Background music" aria-pressed="false" title="Background music">
+                        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M9 18V5l12-2v13"></path>
+                            <circle cx="6" cy="18" r="3"></circle>
+                            <circle cx="18" cy="16" r="3"></circle>
+                        </svg>
+                        <span class="visually-hidden" id="background-music-btn-text">Background music</span>
+                    </button>
+
                     <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle Reading Mode"
                         title="Toggle Light/Dark Theme">
                         <svg class="moon-icon" viewBox="0 0 24 24" width="19" height="19" fill="none"
@@ -280,17 +291,6 @@
                 data-book-title-am="{{ book.title_am }}"
                 data-book-title-en="{{ book.title_en }}">
                 <div class="reader-container">
-                    <header class="reader-header">
-                        <span class="law-badge" id="view-law-label">{{ active_section.label }}</span>
-                        <h1 class="law-title" id="view-law-title">
-                            {% if active_section.title %}
-                            {{ active_section.title }}
-                            {% else %}
-                            በቅርብ ቀን (Coming soon)
-                            {% endif %}
-                        </h1>
-                    </header>
-
                     <div class="reader-controls {% if not book.has_audio %}no-audio{% endif %}" role="toolbar" aria-label="Reading actions">
                         {% if book.has_audio %}
                         <button type="button" class="control-btn control-btn--primary" id="audio-btn" {% if not active_section.body %}disabled{% endif %}
@@ -334,14 +334,35 @@
                         </button>
                     </div>
 
+                    <div class="reader-stream" id="reader-chapters">
+                        <section class="reader-chapter" data-chapter-id="{{ active_section.id }}"
+                            data-title="{{ active_section.title or '' }}"
+                            data-language-missing="{{ 'false' if active_section.exact_language else 'true' }}"
+                            data-has-body="{{ 'true' if active_section.body and active_section.exact_language else 'false' }}"
+                            data-likes="{{ likes_count }}" data-liked="{{ 'true' if has_liked else 'false' }}">
+                            <header class="reader-header">
+                                <span class="law-badge" id="view-law-label">{{ active_section.label }}</span>
+                                <h1 class="law-title" id="view-law-title">
+                                    {% if not active_section.exact_language %}
+                                    {{ 'Unavailable in English' if ui_lang == 'en' else 'በአማርኛ አይገኝም' }}
+                                    {% elif active_section.title %}
+                                    {{ active_section.title }}
+                                    {% else %}
+                                    በቅርብ ቀን (Coming soon)
+                                    {% endif %}
+                                </h1>
+                            </header>
+
                     <div class="lang-fallback-notice" id="lang-fallback-notice" {% if active_section.exact_language %}hidden{% endif %}>
-                        <span data-am="ይህ ምዕራፍ በአማርኛ አይገኝም። ከሚገኙ ቋንቋዎች አንዱን ይምረጡ።" data-en="This chapter is not available in English. Choose one of the available languages.">
-                            {{ 'This chapter is not available in English. Choose one of the available languages.' if ui_lang == 'en' else 'ይህ ምዕራፍ በአማርኛ አይገኝም። ከሚገኙ ቋንቋዎች አንዱን ይምረጡ።' }}
+                        <span data-am="ይህ ምዕራፍ በአማርኛ አይገኝም። በሌላ ቋንቋ ያለው ይዘት አይታይም።" data-en="This chapter is not available in English. Content in another language is not shown.">
+                            {{ 'This chapter is not available in English. Content in another language is not shown.' if ui_lang == 'en' else 'ይህ ምዕራፍ በአማርኛ አይገኝም። በሌላ ቋንቋ ያለው ይዘት አይታይም።' }}
                         </span>
                     </div>
 
-                    <div class="reader-body {% if active_section.format == 'markdown' %}markdown-body{% endif %} {% if not active_section.body %}coming-soon{% endif %}" id="view-law-body">
-                        {% if active_section.format == 'markdown' and active_section.body_html %}
+                    <div class="reader-body {% if active_section.format == 'markdown' %}markdown-body{% endif %} {% if not active_section.body or not active_section.exact_language %}coming-soon{% endif %}" id="view-law-body">
+                        {% if not active_section.exact_language %}
+                        {{ 'This chapter is not available in English.' if ui_lang == 'en' else 'ይህ ምዕራፍ በአማርኛ አይገኝም።' }}
+                        {% elif active_section.format == 'markdown' and active_section.body_html %}
                         {{ active_section.body_html | safe }}
                         {% elif active_section.body %}
                         {% for paragraph in active_section.body.split('\n\n') %}
@@ -354,6 +375,8 @@
                         {% else %}
                         ይህ ክፍል ገና አልተተረጎመም። በቅርቡ ይደርሳል! (This chapter has not been translated yet. Coming soon!)
                         {% endif %}
+                    </div>
+                        </section>
                     </div>
 
                     <nav class="law-pager" id="law-pager" aria-label="Chapter navigation">
@@ -377,6 +400,7 @@
     {% if book.has_audio %}
     <audio id="tts-audio-player" style="display: none;" preload="metadata"></audio>
     {% endif %}
+    <audio id="background-music-player" loop preload="none" aria-hidden="true"></audio>
 
     <div id="toast-notification" class="toast" role="alert" aria-live="polite"></div>
 
@@ -432,7 +456,7 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/main.js', v='3.0.0') }}"></script>
+    <script src="{{ url_for('static', filename='js/main.js', v='3.0.1') }}"></script>
 </body>
 
 </html>

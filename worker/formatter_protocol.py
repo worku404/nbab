@@ -46,3 +46,17 @@ class TextFormatter(Protocol):
         text_only_scanned_pdf: bool = False,
         previous_tail: str = "",
     ) -> dict[str, Any]: ...
+
+
+class TranslationFormatter(TextFormatter, Protocol):
+    """Formatter that can translate the shared chapter structure into Amharic."""
+
+    def set_prompt_context(
+        self,
+        language_mode: str,
+        source_mode: str,
+        *,
+        translate_to_amharic: bool = False,
+    ) -> None: ...
+
+    def translate_toc_titles(self, entries: Sequence["TocEntry"]) -> dict[int, str]: ...

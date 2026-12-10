@@ -61,6 +61,58 @@ def _emit_event(
         )
 
 
+def _closed_chapters_to_checkpoint(chapters: list[ClosedChapter]) -> list[dict[str, Any]]:
+    return [
+        {
+            "title": chapter.title,
+            "start_page": chapter.start_page,
+            "end_page": chapter.end_page,
+            "markdown": chapter.markdown,
+            "review_note": chapter.review_note,
+            "chapter_index": chapter.chapter_index,
+        }
+        for chapter in chapters
+    ]
+
+
+def _closed_chapters_from_checkpoint(value: Any) -> list[ClosedChapter]:
+    if not isinstance(value, list):
+        raise PdfJobError("Bilingual checkpoint closed_chapters must be a list.")
+    chapters: list[ClosedChapter] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            raise PdfJobError(f"Bilingual checkpoint closed_chapters[{index}] must be an object.")
+        start_page = item.get("start_page")
+        end_page = item.get("end_page")
+        chapter_index = item.get("chapter_index")
+        if (
+            not isinstance(item.get("title"), str)
+            or not isinstance(item.get("markdown"), str)
+            or not isinstance(item.get("review_note"), str)
+            or isinstance(start_page, bool)
+            or not isinstance(start_page, int)
+            or start_page < 1
+            or isinstance(end_page, bool)
+            or not isinstance(end_page, int)
+            or end_page < start_page
+            or isinstance(chapter_index, bool)
+            or not isinstance(chapter_index, int)
+            or chapter_index < 1
+        ):
+            raise PdfJobError(f"Bilingual checkpoint closed_chapters[{index}] has invalid fields.")
+        chapters.append(
+            ClosedChapter(
+                title=item["title"],
+                start_page=start_page,
+                end_page=end_page,
+                markdown=item["markdown"],
+                review_note=item["review_note"],
+                chapter_index=chapter_index,
+            )
+        )
+    return chapters
+
+
 def _validation_kind(exc: Exception) -> str:
     if isinstance(exc, FormatterTruncatedResponseError):
         return "max_tokens"
@@ -82,7 +134,10 @@ def _process_chunk_with_recovery(
     previous_tail: str,
     depth: int = 0,
     translate_to_amharic: bool = False,
-) -> tuple[list[ClosedChapter], str]:
+    formatter: Any = None,
+    expected_segment_indices: list[int | None] | None = None,
+    require_structured: bool = False,
+) -> tuple[list[ClosedChapter], str, list[int | None]]:
     """
     Structure one chunk with:
       1. Skip empty/blank-only chunks without calling the formatter
@@ -91,9 +146,10 @@ def _process_chunk_with_recovery(
       4. Guided semantic retry on malformed/validation errors
       5. Bisection fallback -> raw source fallback with review note (never loses the book)
     """
+    active_formatter = formatter if formatter is not None else processor._formatter
     if not has_meaningful_content(chunk_md):
         closed = accumulator.finalize() if is_final_chunk else []
-        return closed, previous_tail
+        return closed, previous_tail, []
 
     chunk_pages = ChapterBuilder.extract_page_range(chunk_md)
     window_entries = accumulator.get_prompt_window(
@@ -102,7 +158,9 @@ def _process_chunk_with_recovery(
     )
     prev_open_index = accumulator.open_index
 
-    def _run_bisected(reason: str) -> tuple[list[ClosedChapter], str] | None:
+    def _run_bisected(
+        reason: str,
+    ) -> tuple[list[ClosedChapter], str, list[int | None]] | None:
         if depth >= MAX_BISECT_DEPTH:
             return None
         halves = ChapterBuilder.bisect_chunk(chunk_md)
@@ -127,7 +185,7 @@ def _process_chunk_with_recovery(
             "Splitting a dense section into two smaller parts for higher accuracy",
             {"chunk_index": chunk_index + 1, "chunk_count": total_chunks, "depth": depth + 1, "reason": reason},
         )
-        closed_left, tail_after_left = _process_chunk_with_recovery(
+        closed_left, tail_after_left, indices_left = _process_chunk_with_recovery(
             processor=processor,
             job_id=job_id,
             accumulator=accumulator,
@@ -140,8 +198,10 @@ def _process_chunk_with_recovery(
             previous_tail=previous_tail,
             depth=depth + 1,
             translate_to_amharic=translate_to_amharic,
+            formatter=active_formatter,
+            require_structured=require_structured,
         )
-        closed_right, tail_after_right = _process_chunk_with_recovery(
+        closed_right, tail_after_right, indices_right = _process_chunk_with_recovery(
             processor=processor,
             job_id=job_id,
             accumulator=accumulator,
@@ -154,11 +214,13 @@ def _process_chunk_with_recovery(
             previous_tail=tail_after_left,
             depth=depth + 1,
             translate_to_amharic=translate_to_amharic,
+            formatter=active_formatter,
+            require_structured=require_structured,
         )
-        return closed_left + closed_right, tail_after_right
+        return closed_left + closed_right, tail_after_right, indices_left + indices_right
 
     try:
-        structured = processor._formatter.process_structured_chunk(
+        structured = active_formatter.process_structured_chunk(
             chunk_md=chunk_md,
             open_index=prev_open_index,
             window_entries=window_entries,
@@ -168,6 +230,8 @@ def _process_chunk_with_recovery(
             text_only_scanned_pdf=text_only_scanned_pdf,
             previous_tail=previous_tail,
         )
+        structured_indices = _structured_segment_indices(structured)
+        _validate_segment_alignment(structured_indices, expected_segment_indices)
         newly_closed = accumulator.apply_chunk_result(
             structured,
             chunk_md=chunk_md,
@@ -177,12 +241,14 @@ def _process_chunk_with_recovery(
             text_only_scanned_pdf=text_only_scanned_pdf,
             translate_to_amharic=translate_to_amharic,
         )
-        return newly_closed, ChapterBuilder.extract_trailing_context(chunk_md)
+        return newly_closed, ChapterBuilder.extract_trailing_context(chunk_md), structured_indices
 
     except FormatterTruncatedResponseError as trunc_exc:
         bisected = _run_bisected("max_tokens")
         if bisected is not None:
             return bisected
+        if require_structured or expected_segment_indices is not None:
+            raise
         logger.warning(
             "Chunk %d/%d truncated at max bisect depth; retaining raw text with review note.",
             chunk_index + 1,
@@ -194,7 +260,7 @@ def _process_chunk_with_recovery(
             is_final_chunk=is_final_chunk,
             reason=str(trunc_exc),
         )
-        return closed, ChapterBuilder.extract_trailing_context(chunk_md)
+        return closed, ChapterBuilder.extract_trailing_context(chunk_md), []
 
     except (FormatterMalformedResponseError, ChunkValidationError) as first_exc:
         _emit_event(
@@ -219,7 +285,7 @@ def _process_chunk_with_recovery(
             VALIDATION_RETRY_TEMPERATURE,
         )
         try:
-            retry_structured = processor._formatter.process_structured_chunk(
+            retry_structured = active_formatter.process_structured_chunk(
                 chunk_md=chunk_md,
                 open_index=prev_open_index,
                 window_entries=window_entries,
@@ -231,6 +297,8 @@ def _process_chunk_with_recovery(
                 text_only_scanned_pdf=text_only_scanned_pdf,
                 previous_tail=previous_tail,
             )
+            retry_indices = _structured_segment_indices(retry_structured)
+            _validate_segment_alignment(retry_indices, expected_segment_indices)
             newly_closed = accumulator.apply_chunk_result(
                 retry_structured,
                 chunk_md=chunk_md,
@@ -248,13 +316,17 @@ def _process_chunk_with_recovery(
                 "The retry passed structural checks; processing continues",
                 {"chunk_index": chunk_index + 1, "chunk_count": total_chunks, "attempt": 2},
             )
-            return newly_closed, ChapterBuilder.extract_trailing_context(chunk_md)
+            return newly_closed, ChapterBuilder.extract_trailing_context(chunk_md), retry_indices
 
         except (FormatterMalformedResponseError, ChunkValidationError) as retry_exc:
             # Before giving up on the chunk, try splitting it into two smaller pieces
+            if expected_segment_indices is not None:
+                raise
             bisected = _run_bisected(_validation_kind(retry_exc))
             if bisected is not None:
                 return bisected
+            if require_structured:
+                raise
 
             logger.warning(
                 "PDF chunk %d/%d failed after retry and bisection (%s); retaining raw text for review.",
@@ -281,7 +353,51 @@ def _process_chunk_with_recovery(
                 is_final_chunk=is_final_chunk,
                 reason=str(retry_exc),
             )
-            return closed, ChapterBuilder.extract_trailing_context(chunk_md)
+            return closed, ChapterBuilder.extract_trailing_context(chunk_md), []
+
+
+def _structured_segment_indices(structured: dict[str, Any]) -> list[int | None]:
+    segments = structured.get("segments") if isinstance(structured, dict) else None
+    if not isinstance(segments, list):
+        return []
+    indices: list[int | None] = []
+    for segment in segments:
+        if not isinstance(segment, dict):
+            return []
+        chapter_index = segment.get("chapter_index")
+        if chapter_index is not None and (
+            isinstance(chapter_index, bool) or not isinstance(chapter_index, int)
+        ):
+            return []
+        if chapter_index is not None and (not indices or indices[-1] != chapter_index):
+            indices.append(chapter_index)
+    return indices
+
+
+def _validate_segment_alignment(
+    actual: list[int | None], expected: list[int | None] | None
+) -> None:
+    if expected is not None and actual != expected:
+        raise ChunkValidationError(
+            f"Translated segment identities {actual} do not match the English segment identities {expected}."
+        )
+
+
+def _validate_accumulator_alignment(
+    english: ChapterContinuationAccumulator,
+    amharic: ChapterContinuationAccumulator,
+) -> None:
+    english_missing = [entry.index for entry in english.missing_entries()]
+    amharic_missing = [entry.index for entry in amharic.missing_entries()]
+    if (
+        english.open_index != amharic.open_index
+        or english.seen_indices != amharic.seen_indices
+        or english_missing != amharic_missing
+    ):
+        raise PdfJobError(
+            "English and Amharic chapter continuation states are misaligned.",
+            code="BILINGUAL_ALIGNMENT_FAILED",
+        )
 
 
 def process_resumable_job(processor: Any, job_id: str) -> str:
@@ -289,7 +405,8 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
     job = processor._job_repo.get_job(job_id)
     if not job:
         raise PdfJobError(f"PDF job '{job_id}' not found.", code="JOB_NOT_FOUND")
-    translate_to_amharic = bool(job.get("translate_to_amharic", False))
+    bilingual = processor._translation_formatter is not None
+    translate_to_amharic = bool(job.get("translate_to_amharic", False)) and not bilingual
     if job["status"] == JobStatus.CANCELLING:
         # A remote workflow may start after the user already requested cancel.
         # Confirm that state here so it cannot remain "Cancelling" forever.
@@ -373,6 +490,14 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
         processor._formatter.set_retry_observer(observe_provider_retry)
     if hasattr(processor._formatter, "set_cancel_check"):
         processor._formatter.set_cancel_check(lambda: processor._ensure_not_cancelled(job_id))
+    if bilingual:
+        translation_formatter = processor._translation_formatter
+        if not callable(getattr(translation_formatter, "translate_toc_titles", None)):
+            raise TypeError("The bilingual translation formatter must translate TOC titles.")
+        if hasattr(translation_formatter, "set_retry_observer"):
+            translation_formatter.set_retry_observer(observe_provider_retry)
+        if hasattr(translation_formatter, "set_cancel_check"):
+            translation_formatter.set_cancel_check(lambda: processor._ensure_not_cancelled(job_id))
     _emit_event(
         processor,
         job_id,
@@ -382,6 +507,14 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
         {
             "provider": getattr(processor._formatter, "provider", "unknown"),
             "model": getattr(processor._formatter, "model", "unknown"),
+            "translation_provider": (
+                getattr(processor._translation_formatter, "provider", "unknown")
+                if bilingual else None
+            ),
+            "translation_model": (
+                getattr(processor._translation_formatter, "model", "unknown")
+                if bilingual else None
+            ),
         },
     )
 
@@ -390,10 +523,12 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
         with tempfile.TemporaryDirectory(prefix="nebab_pdf_") as tmp_str:
             work_dir = Path(tmp_str)
             checkpoint_exists = processor._storage.object_exists(checkpoint_key)
+            translation_accumulator: ChapterContinuationAccumulator | None = None
+            pending_source_chunk: dict[str, Any] | None = None
 
             if checkpoint_exists:
                 checkpoint = processor._load_checkpoint(
-                    checkpoint_key, job_id, job.get("pdf_sha256")
+                    checkpoint_key, job_id, job.get("pdf_sha256"), bilingual=bilingual
                 )
                 if checkpoint["artifact_key"] != artifact_key:
                     raise PdfJobError(f"PDF job {job_id} checkpoint artifact key is invalid.")
@@ -435,18 +570,18 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 language_mode = artifacts.language_mode or detect_primary_language(
                     artifacts.cleaned_markdown
                 ).mode
+                source_mode = "ocr" if artifacts.is_scanned else "native"
                 if hasattr(processor._formatter, "set_prompt_context"):
                     if translate_to_amharic:
                         processor._formatter.set_prompt_context(
-                            language_mode,
-                            "ocr" if artifacts.is_scanned else "native",
-                            translate_to_amharic=True,
+                            language_mode, source_mode, translate_to_amharic=True
                         )
                     else:
-                        processor._formatter.set_prompt_context(
-                            language_mode,
-                            "ocr" if artifacts.is_scanned else "native",
-                        )
+                        processor._formatter.set_prompt_context(language_mode, source_mode)
+                if bilingual and hasattr(processor._translation_formatter, "set_prompt_context"):
+                    processor._translation_formatter.set_prompt_context(
+                        language_mode, source_mode, translate_to_amharic=True
+                    )
                 _emit_event(
                     processor,
                     job_id,
@@ -463,6 +598,11 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 accumulator = ChapterContinuationAccumulator.from_checkpoint(
                     toc_result.entries, checkpoint["accumulator"]
                 )
+                if bilingual:
+                    translation_accumulator = ChapterContinuationAccumulator.from_checkpoint(
+                        toc_result.entries, checkpoint["translation_accumulator"]
+                    )
+                    pending_source_chunk = checkpoint.get("pending_source_chunk")
                 next_chapter_id = checkpoint["next_chapter_id"]
                 previous_tail = str(checkpoint.get("previous_tail") or "")
                 logger.info(
@@ -529,7 +669,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         {"language_mode": language_mode, "sample": sample},
                     )
 
-                if translate_to_amharic:
+                if translate_to_amharic or bilingual:
                     toc_result = processor._extractor.detect_toc(
                         local_pdf,
                         work_dir,
@@ -652,7 +792,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
 
                 language_detection = detect_primary_language(cleaned_raw)
                 language_mode = language_detection.mode
-                if translate_to_amharic and language_mode != LANGUAGE_ENGLISH:
+                if (translate_to_amharic or bilingual) and language_mode != LANGUAGE_ENGLISH:
                     raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)
                 report_detected_language(language_mode, "full_document")
                 source_mode = "ocr" if extracted.is_scanned else "native"
@@ -663,6 +803,10 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         )
                     else:
                         processor._formatter.set_prompt_context(language_mode, source_mode)
+                if bilingual and hasattr(processor._translation_formatter, "set_prompt_context"):
+                    processor._translation_formatter.set_prompt_context(
+                        language_mode, source_mode, translate_to_amharic=True
+                    )
                 logger.info(
                     "PDF Stage 5 prompt context selected: language=%s source=%s scanned=%s",
                     language_mode,
@@ -707,7 +851,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         toc_pdf_pages=toc_result.toc_pdf_pages,
                     )
 
-                if translate_to_amharic:
+                if translate_to_amharic or bilingual:
                     chunks = ChapterBuilder.chunk_markdown(
                         cleaned_raw, max_chars=ChapterBuilder.MAX_ETHIOPIC_CHUNK_CHARS
                     )
@@ -742,7 +886,11 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 _emit_event(processor, job_id, "metadata_completed", "prepare", "Book details prepared")
 
                 translated_toc_titles: dict[int, str] | None = None
-                if translate_to_amharic and hasattr(processor._formatter, "translate_toc_titles"):
+                if bilingual:
+                    translated_toc_titles = processor._translation_formatter.translate_toc_titles(
+                        toc_result.entries
+                    )
+                elif translate_to_amharic and hasattr(processor._formatter, "translate_toc_titles"):
                     translated_toc_titles = processor._formatter.translate_toc_titles(toc_result.entries)
 
                 artifacts = PersistedPdfArtifacts(
@@ -767,6 +915,8 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 )
                 total_chunks = len(chunks)
                 accumulator = ChapterContinuationAccumulator(toc_result.entries)
+                if bilingual:
+                    translation_accumulator = ChapterContinuationAccumulator(toc_result.entries)
                 next_chunk_index = 0
                 next_chapter_id = 1
                 previous_tail = ""
@@ -782,6 +932,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     next_chapter_id,
                     accumulator,
                     previous_tail=previous_tail,
+                    translation_accumulator=translation_accumulator,
                 )
                 processor._save_checkpoint(checkpoint_key, checkpoint)
                 _emit_event(
@@ -815,9 +966,13 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     )
                 cover_key = f"books/{slug}/cover.webp" if extracted.cover_webp else None
                 languages = (
-                    ["am"]
-                    if translate_to_amharic
-                    else [str(lang).strip().lower() for lang in meta["languages"] if str(lang).strip()]
+                    ["en", "am"]
+                    if bilingual
+                    else (
+                        ["am"]
+                        if translate_to_amharic
+                        else [str(lang).strip().lower() for lang in meta["languages"] if str(lang).strip()]
+                    )
                 )
                 processor._book_repo.create_book(
                     slug=slug,
@@ -855,9 +1010,13 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     )
 
             languages = (
-                ["am"]
-                if translate_to_amharic
-                else [str(lang).strip().lower() for lang in meta["languages"] if str(lang).strip()]
+                ["en", "am"]
+                if bilingual
+                else (
+                    ["am"]
+                    if translate_to_amharic
+                    else [str(lang).strip().lower() for lang in meta["languages"] if str(lang).strip()]
+                )
             )
             primary_lang = languages[0] if languages else "am"
             total_chunks = len(chunks)
@@ -905,20 +1064,130 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 )
 
                 prev_open_index = accumulator.open_index
-                newly_closed, previous_tail = _process_chunk_with_recovery(
-                    processor=processor,
-                    job_id=job_id,
-                    accumulator=accumulator,
-                    chunk_md=chunk_md,
-                    chunk_index=idx,
-                    total_chunks=total_chunks,
-                    is_scanned=extracted.is_scanned,
-                    text_only_scanned_pdf=extracted.text_only_scanned_pdf,
-                    is_final_chunk=is_final_chunk,
-                    previous_tail=previous_tail,
-                    translate_to_amharic=translate_to_amharic,
-                )
+                if bilingual:
+                    if translation_accumulator is None:
+                        raise PdfJobError("Bilingual job is missing its Amharic accumulator.")
+                    context_tail = previous_tail
+                    if pending_source_chunk is not None:
+                        if pending_source_chunk["chunk_index"] != idx:
+                            raise PdfJobError("Pending bilingual source chunk does not match the resume position.")
+                        english_closed = _closed_chapters_from_checkpoint(
+                            pending_source_chunk["closed_chapters"]
+                        )
+                        expected_indices = pending_source_chunk["segment_indices"]
+                        result_tail = pending_source_chunk["previous_tail"]
+                        context_tail = pending_source_chunk["context_tail"]
+                    else:
+                        english_closed, result_tail, expected_indices = _process_chunk_with_recovery(
+                            processor=processor,
+                            job_id=job_id,
+                            accumulator=accumulator,
+                            chunk_md=chunk_md,
+                            chunk_index=idx,
+                            total_chunks=total_chunks,
+                            is_scanned=extracted.is_scanned,
+                            text_only_scanned_pdf=extracted.text_only_scanned_pdf,
+                            is_final_chunk=is_final_chunk,
+                            previous_tail=context_tail,
+                            formatter=processor._formatter,
+                            require_structured=True,
+                        )
+                        pending_source_chunk = {
+                            "chunk_index": idx,
+                            "closed_chapters": _closed_chapters_to_checkpoint(english_closed),
+                            "segment_indices": expected_indices,
+                            "context_tail": context_tail,
+                            "previous_tail": result_tail,
+                        }
+                        source_checkpoint = processor._checkpoint(
+                            job_id,
+                            source_sha256,
+                            artifact_key,
+                            idx,
+                            total_chunks,
+                            next_chapter_id,
+                            accumulator,
+                            previous_tail=context_tail,
+                            translation_accumulator=translation_accumulator,
+                            pending_source_chunk=pending_source_chunk,
+                        )
+                        processor._save_checkpoint(checkpoint_key, source_checkpoint)
 
+                    amharic_closed, translation_tail, _ = _process_chunk_with_recovery(
+                        processor=processor,
+                        job_id=job_id,
+                        accumulator=translation_accumulator,
+                        chunk_md=chunk_md,
+                        chunk_index=idx,
+                        total_chunks=total_chunks,
+                        is_scanned=extracted.is_scanned,
+                        text_only_scanned_pdf=extracted.text_only_scanned_pdf,
+                        is_final_chunk=is_final_chunk,
+                        previous_tail=context_tail,
+                        translate_to_amharic=True,
+                        formatter=processor._translation_formatter,
+                        expected_segment_indices=expected_indices,
+                    )
+                    if translation_tail != result_tail:
+                        raise PdfJobError(
+                            f"Provider continuation context differs for chunk {idx + 1}.",
+                            code="BILINGUAL_ALIGNMENT_FAILED",
+                        )
+                    _validate_accumulator_alignment(accumulator, translation_accumulator)
+                    newly_closed = english_closed
+                    next_chapter_id = processor._persist_bilingual_chapters(
+                        slug=slug,
+                        english_chapters=english_closed,
+                        amharic_chapters=amharic_closed,
+                        filename_map=extracted.filename_map,
+                        start_chapter_id=next_chapter_id,
+                        translated_titles=translated_toc_titles or {},
+                    )
+                    previous_tail = result_tail
+                    pending_source_chunk = None
+                    checkpoint = processor._checkpoint(
+                        job_id,
+                        source_sha256,
+                        artifact_key,
+                        idx + 1,
+                        total_chunks,
+                        next_chapter_id,
+                        accumulator,
+                        previous_tail=previous_tail,
+                        translation_accumulator=translation_accumulator,
+                    )
+                else:
+                    newly_closed, previous_tail, _ = _process_chunk_with_recovery(
+                        processor=processor,
+                        job_id=job_id,
+                        accumulator=accumulator,
+                        chunk_md=chunk_md,
+                        chunk_index=idx,
+                        total_chunks=total_chunks,
+                        is_scanned=extracted.is_scanned,
+                        text_only_scanned_pdf=extracted.text_only_scanned_pdf,
+                        is_final_chunk=is_final_chunk,
+                        previous_tail=previous_tail,
+                        translate_to_amharic=translate_to_amharic,
+                    )
+                    next_chapter_id = processor._persist_closed_chapters(
+                        slug=slug,
+                        closed_chapters=newly_closed,
+                        primary_lang=primary_lang,
+                        filename_map=extracted.filename_map,
+                        start_chapter_id=next_chapter_id,
+                        translated_titles=translated_toc_titles,
+                    )
+                    checkpoint = processor._checkpoint(
+                        job_id,
+                        source_sha256,
+                        artifact_key,
+                        idx + 1,
+                        total_chunks,
+                        next_chapter_id,
+                        accumulator,
+                        previous_tail=previous_tail,
+                    )
                 logger.info(
                     "PDF chunk assembled: job_id=%s chunk=%d/%d prev_open_index=%s newly_closed_count=%d next_open_index=%s pending_chars=%d",
                     job_id,
@@ -928,25 +1197,6 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     len(newly_closed),
                     accumulator.open_index,
                     accumulator.pending_chars,
-                )
-                next_chapter_id = processor._persist_closed_chapters(
-                    slug=slug,
-                    closed_chapters=newly_closed,
-                    primary_lang=primary_lang,
-                    filename_map=extracted.filename_map,
-                    start_chapter_id=next_chapter_id,
-                    translated_titles=translated_toc_titles,
-                )
-
-                checkpoint = processor._checkpoint(
-                    job_id,
-                    source_sha256,
-                    artifact_key,
-                    idx + 1,
-                    total_chunks,
-                    next_chapter_id,
-                    accumulator,
-                    previous_tail=previous_tail,
                 )
                 processor._save_checkpoint(checkpoint_key, checkpoint)
 
@@ -985,6 +1235,10 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
 
             # Non-fatal completion with review notice when some TOC entries could not be confidently placed
             missing = accumulator.missing_entries()
+            if bilingual:
+                if translation_accumulator is None:
+                    raise PdfJobError("Bilingual job is missing its Amharic accumulator.")
+                _validate_accumulator_alignment(accumulator, translation_accumulator)
             if missing:
                 logger.warning(
                     "PDF draft completed with %d unmatched TOC chapter(s) flagged for review: %s",

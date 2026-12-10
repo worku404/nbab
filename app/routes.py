@@ -5,6 +5,10 @@ import uuid
 from datetime import datetime, timezone
 from flask import Blueprint, render_template, current_app, request, jsonify, send_file, session, redirect, url_for, abort, make_response
 from html import escape as html_escape
+from app.services.background_music import (
+    BACKGROUND_MUSIC_CONTENT_TYPE,
+    BACKGROUND_MUSIC_OBJECT_KEY,
+)
 from app.services.books import DEFAULT_BOOK_SLUG, format_reading_time
 from app.services.book_repository import (
     BookAccessError,
@@ -505,6 +509,51 @@ def _chapter_json_payload(slug: str, chapter_id: int, lang: str):
 def get_book_chapter_api(slug, chapter_id):
     lang = request.args.get('lang', 'am')
     return _chapter_json_payload(slug, chapter_id, lang)
+
+
+@bp.route('/api/reader/background-music')
+def background_music_url():
+    if current_app.config['PDF_RUNTIME'] == 'local':
+        asset_path = current_app.config['BACKGROUND_MUSIC_PATH']
+        if not os.path.isfile(asset_path):
+            return jsonify({
+                'error': 'Background music file is missing from the local audio directory.',
+                'code': 'BACKGROUND_MUSIC_MISSING',
+            }), 503
+        return jsonify({'url': url_for('main.background_music_file')}), 200
+
+    try:
+        if not current_app.storage_service.object_exists(BACKGROUND_MUSIC_OBJECT_KEY):
+            return jsonify({
+                'error': 'Background music is not uploaded to B2. Run `python -m worker.upload_background_music` after configuring B2 credentials.',
+                'code': 'BACKGROUND_MUSIC_MISSING',
+            }), 503
+        signed_url = current_app.storage_service.create_presigned_download_url(
+            BACKGROUND_MUSIC_OBJECT_KEY, expires_in=3600
+        )
+    except (StorageConfigurationError, StorageOperationError) as exc:
+        return jsonify({'error': str(exc), 'code': exc.code}), 503
+    return jsonify({'url': signed_url}), 200
+
+
+@bp.route('/api/reader/background-music/file')
+def background_music_file():
+    if current_app.config['PDF_RUNTIME'] != 'local':
+        return jsonify({'error': 'Local background music route is unavailable in remote runtime.'}), 404
+    asset_path = current_app.config['BACKGROUND_MUSIC_PATH']
+    if not os.path.isfile(asset_path):
+        return jsonify({
+            'error': 'Background music file is missing from the local audio directory.',
+            'code': 'BACKGROUND_MUSIC_MISSING',
+        }), 503
+    response = send_file(
+        asset_path,
+        mimetype=BACKGROUND_MUSIC_CONTENT_TYPE,
+        conditional=True,
+        max_age=3600,
+    )
+    response.headers['Accept-Ranges'] = 'bytes'
+    return response
 
 
 @bp.route('/api/books/<slug>/chapters/<int:chapter_id>/like', methods=['POST'])

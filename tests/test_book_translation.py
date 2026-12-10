@@ -132,6 +132,9 @@ def test_translation_prompts_and_toc_title_translation():
         translate_to_amharic=True,
     )
     assert "ENGLISH -> AMHARIC" in sys_msg
+    assert "OUTPUT LANGUAGE FOR THE 'markdown' FIELD: AMHARIC ONLY" in sys_msg
+    assert "Never include the English original alongside the translation" in sys_msg
+    assert "must not be copied into 'markdown'" in sys_msg
     assert "Keep 'source_start' VERBATIM in the original English" in sys_msg
     assert "Preserve every image tag ![...](...) completely verbatim" in sys_msg
     assert "Focus" in user_msg

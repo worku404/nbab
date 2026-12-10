@@ -2,6 +2,7 @@ import os
 import uuid
 from datetime import timedelta
 from flask import Flask, request, g
+from app.services.background_music import BACKGROUND_MUSIC_FILENAME
 from app.services.content import ContentService
 from app.services.books import BookService
 from app.services.book_repository import DatabaseBookRepository
@@ -54,6 +55,9 @@ def create_app(test_config=None):
         DATABASE_PATH=database_path,
         AUDIO_CACHE_DIR=default_cache_dir,
         AUDIO_CACHE_DIR_EN=default_cache_dir_en,
+        BACKGROUND_MUSIC_PATH=os.path.join(
+            app.root_path, '..', 'audio', BACKGROUND_MUSIC_FILENAME
+        ),
         CONTENT_JSON_PATH=os.path.join(app.root_path, '..', 'data', 'sections.json'),
         CONTENT_EN_JSON_PATH=os.path.join(app.root_path, '..', 'data', 'sections_en.json'),
         BOOKS_DIR=os.path.join(app.root_path, '..', 'books'),

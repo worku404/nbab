@@ -19,7 +19,7 @@ from app.services.pdf_jobs import JobStatus, PdfJobError, PdfJobRepository
 from app.services.storage import ObjectStorage
 from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter
 from worker.chapter_builder import ChapterBuilder
-from worker.formatter_protocol import TextFormatter
+from worker.formatter_protocol import TextFormatter, TranslationFormatter
 from worker.pdf_job_artifacts import PersistedPdfArtifacts
 from worker.language_detection import LANGUAGE_ENGLISH, detect_primary_language
 from worker.toc_detector import (
@@ -86,6 +86,7 @@ class PdfExtractor(ABC):
         formatter: TextFormatter,
         language_callback: Optional[Callable[[str, str], None]] = None,
         preview_progress_callback: Optional[Callable[[int, int], None]] = None,
+        require_english_only: bool = False,
     ) -> TocDetectionResult:
         """Detect TOC from bookmarks or bounded preview pages; returns source='none' if absent."""
 
@@ -487,12 +488,19 @@ class PdfJobProcessor:
         storage: ObjectStorage,
         extractor: PdfExtractor,
         formatter: TextFormatter,
+        translation_formatter: Optional[TranslationFormatter] = None,
     ) -> None:
         self._job_repo = job_repo
         self._book_repo = book_repo
         self._storage = storage
         self._extractor = extractor
         self._formatter = formatter
+        self._translation_formatter = translation_formatter
+        if translation_formatter is not None:
+            source_provider = getattr(formatter, "provider", None)
+            translation_provider = getattr(translation_formatter, "provider", None)
+            if not source_provider or not translation_provider or source_provider == translation_provider:
+                raise ValueError("Bilingual processing requires distinct named source and translation providers.")
 
     def _ensure_not_cancelled(self, job_id: str) -> None:
         latest = self._job_repo.get_job(job_id)
@@ -556,6 +564,78 @@ class PdfJobProcessor:
             self._book_repo.upsert_appended_chapters(slug, rows)
         return cid
 
+    def _persist_bilingual_chapters(
+        self,
+        slug: str,
+        english_chapters: list[ClosedChapter],
+        amharic_chapters: list[ClosedChapter],
+        filename_map: dict[str, str],
+        start_chapter_id: int,
+        translated_titles: dict[int, str],
+    ) -> int:
+        english_indices = [chapter.chapter_index for chapter in english_chapters]
+        amharic_indices = [chapter.chapter_index for chapter in amharic_chapters]
+        if english_indices != amharic_indices or any(index is None for index in english_indices):
+            raise PdfJobError(
+                "English and Amharic outputs closed different chapter identities; refusing to persist misaligned chapters.",
+                code="BILINGUAL_ALIGNMENT_FAILED",
+            )
+
+        rows: list[dict[str, Any]] = []
+        chapter_id = start_chapter_id
+        for english, amharic in zip(english_chapters, amharic_chapters, strict=True):
+            if english.start_page != amharic.start_page or english.end_page != amharic.end_page:
+                raise PdfJobError(
+                    f"English and Amharic chapter {english.chapter_index} have different source page ranges.",
+                    code="BILINGUAL_ALIGNMENT_FAILED",
+                )
+            index = english.chapter_index
+            if index is None or index not in translated_titles:
+                raise PdfJobError(
+                    f"No Amharic title was translated for chapter identity {index}.",
+                    code="BILINGUAL_TITLE_MISSING",
+                )
+            english_body = ChapterBuilder.rewrite_asset_urls(
+                english.markdown, slug=slug, filename_map=filename_map
+            ).strip()
+            amharic_body = ChapterBuilder.rewrite_asset_urls(
+                amharic.markdown, slug=slug, filename_map=filename_map
+            ).strip()
+            if not english_body and not amharic_body:
+                continue
+            if not english_body or not amharic_body:
+                raise PdfJobError(
+                    f"Bilingual chapter {index} is empty in one language.",
+                    code="BILINGUAL_ALIGNMENT_FAILED",
+                )
+
+            review_note = " ".join(
+                note for note in (english.review_note, amharic.review_note) if note.strip()
+            )
+            rows.extend(
+                [
+                    {
+                        "id": chapter_id,
+                        "language": "en",
+                        "title": english.title,
+                        "body_markdown": english_body,
+                        "review_note": review_note,
+                    },
+                    {
+                        "id": chapter_id,
+                        "language": "am",
+                        "title": translated_titles[index],
+                        "body_markdown": amharic_body,
+                        "review_note": review_note,
+                    },
+                ]
+            )
+            chapter_id += 1
+
+        if rows:
+            self._book_repo.upsert_appended_chapters(slug, rows)
+        return chapter_id
+
     @staticmethod
     def _artifact_keys(job_id: str) -> tuple[str, str]:
         prefix = f"pdf-jobs/{job_id}"
@@ -594,7 +674,12 @@ class PdfJobProcessor:
         self._storage.upload_bytes(key, encoded, "application/json")
 
     def _load_checkpoint(
-        self, key: str, job_id: str, source_sha256: Optional[str]
+        self,
+        key: str,
+        job_id: str,
+        source_sha256: Optional[str],
+        *,
+        bilingual: bool = False,
     ) -> dict[str, Any]:
         try:
             checkpoint = json.loads(self._storage.download_bytes(key))
@@ -602,8 +687,17 @@ class PdfJobProcessor:
             raise PdfJobError(f"PDF job {job_id} has an invalid stored checkpoint: {exc}") from exc
         if not isinstance(checkpoint, dict):
             raise PdfJobError(f"PDF job {job_id} checkpoint must be a JSON object.")
-        if checkpoint.get("version") != 1 or checkpoint.get("job_id") != job_id:
-            raise PdfJobError(f"PDF job {job_id} checkpoint version or job ID is invalid.")
+        expected_version = 2 if bilingual else 1
+        if checkpoint.get("job_id") != job_id:
+            raise PdfJobError(f"PDF job {job_id} checkpoint job ID is invalid.")
+        if checkpoint.get("version") != expected_version:
+            processing_mode = "bilingual" if bilingual else "single-language"
+            raise PdfJobError(
+                f"PDF job {job_id} checkpoint version {checkpoint.get('version')!r} "
+                f"is incompatible with {processing_mode} processing; expected version "
+                f"{expected_version}. Rebuild it from the original PDF after clearing "
+                "the old checkpoint and extraction artifact."
+            )
         checkpoint_sha256 = checkpoint.get("source_sha256")
         if not isinstance(checkpoint_sha256, str) or len(checkpoint_sha256) != 64:
             raise PdfJobError(f"PDF job {job_id} checkpoint source SHA-256 is invalid.")
@@ -624,9 +718,26 @@ class PdfJobProcessor:
             or not isinstance(next_chapter_id, int)
             or next_chapter_id <= 0
             or not isinstance(checkpoint.get("accumulator"), dict)
+            or (bilingual and not isinstance(checkpoint.get("translation_accumulator"), dict))
             or not isinstance(checkpoint.get("artifact_key"), str)
         ):
             raise PdfJobError(f"PDF job {job_id} checkpoint fields are invalid.")
+        pending_source_chunk = checkpoint.get("pending_source_chunk")
+        if bilingual and pending_source_chunk is not None:
+            if (
+                not isinstance(pending_source_chunk, dict)
+                or pending_source_chunk.get("chunk_index") != next_chunk
+                or not isinstance(pending_source_chunk.get("closed_chapters"), list)
+                or not isinstance(pending_source_chunk.get("segment_indices"), list)
+                or any(
+                    value is not None
+                    and (isinstance(value, bool) or not isinstance(value, int))
+                    for value in pending_source_chunk.get("segment_indices", [])
+                )
+                or not isinstance(pending_source_chunk.get("context_tail"), str)
+                or not isinstance(pending_source_chunk.get("previous_tail"), str)
+            ):
+                raise PdfJobError(f"PDF job {job_id} has an invalid pending bilingual chunk.")
         return checkpoint
 
     @staticmethod
@@ -656,9 +767,11 @@ class PdfJobProcessor:
         next_chapter_id: int,
         accumulator: ChapterContinuationAccumulator,
         previous_tail: str = "",
+        translation_accumulator: Optional[ChapterContinuationAccumulator] = None,
+        pending_source_chunk: Optional[dict[str, Any]] = None,
     ) -> dict[str, Any]:
-        return {
-            "version": 1,
+        checkpoint: dict[str, Any] = {
+            "version": 2 if translation_accumulator is not None else 1,
             "job_id": job_id,
             "source_sha256": source_sha256,
             "artifact_key": artifact_key,
@@ -668,6 +781,10 @@ class PdfJobProcessor:
             "previous_tail": previous_tail,
             "accumulator": accumulator.checkpoint(),
         }
+        if translation_accumulator is not None:
+            checkpoint["translation_accumulator"] = translation_accumulator.checkpoint()
+            checkpoint["pending_source_chunk"] = pending_source_chunk
+        return checkpoint
 
     def process_job(self, job_id: str) -> str:
         from worker.pdf_job_resume import process_resumable_job
