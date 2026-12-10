@@ -23,7 +23,10 @@ from worker.formatter_errors import (
     FormatterMalformedResponseError,
     FormatterTruncatedResponseError,
 )
-from worker.formatter_settings import PAGE_HINT_SLACK_PAGES
+from worker.formatter_settings import (
+    DEFAULT_API_TIMEOUT_SECONDS,
+    PAGE_HINT_SLACK_PAGES,
+)
 from worker.language_detection import LANGUAGE_MIXED, SUPPORTED_LANGUAGE_MODES
 from worker.prompts import (
     METADATA_SCHEMA,
@@ -40,7 +43,7 @@ from worker.prompts import (
 
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite"
-DEFAULT_TIMEOUT_SECONDS = 120
+DEFAULT_TIMEOUT_SECONDS = DEFAULT_API_TIMEOUT_SECONDS
 DEFAULT_MAX_OUTPUT_TOKENS = 8192
 
 MIN_QUOTA_COOLDOWN_SECONDS = 60

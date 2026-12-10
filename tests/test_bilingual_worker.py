@@ -7,8 +7,15 @@ import pytest
 
 from app.services.pdf_jobs import JobStatus, PdfJobError
 from worker.chapter_accumulator import ChunkValidationError, ClosedChapter
+from worker.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
+from worker.gemini_client import GeminiConfig
+from worker.groq_client import GroqConfig
 from worker.pdf_pipeline import ExtractedBook, PdfExtractor, PdfJobProcessor
-from worker.pdf_job_resume import _validate_segment_alignment
+from worker.pdf_job_resume import (
+    _normalize_pending_source_segment_indices,
+    _structured_segment_indices,
+    _validate_segment_alignment,
+)
 from worker.toc_detector import TocDetectionResult, TocEntry
 
 
@@ -224,6 +231,51 @@ def test_bilingual_worker_checkpoints_source_and_retries_only_translation(app) -
         assert amharic_chapter["title"] == "የመጀመሪያ ምዕራፍ"
         assert english_chapter["body"] == "English chapter content with enough words for validation."
         assert "የአማርኛ" in amharic_chapter["body"]
+
+
+def test_provider_clients_share_the_default_request_timeout() -> None:
+    gemini = GeminiConfig.from_env({"GEMINI_API_KEY": "test-gemini-key"})
+    groq = GroqConfig.from_env({"GROQ_API_KEY": "test-groq-key"})
+
+    assert gemini.timeout_seconds == DEFAULT_API_TIMEOUT_SECONDS
+    assert groq.timeout_seconds == DEFAULT_API_TIMEOUT_SECONDS
+
+
+def test_bilingual_segment_alignment_ignores_blank_chapter_content() -> None:
+    source = {
+        "segments": [
+            {"chapter_index": 1, "markdown": "English content."},
+            {"chapter_index": 2, "markdown": "   "},
+        ]
+    }
+    translated = {
+        "segments": [
+            {"chapter_index": 1, "markdown": "የእንግሊዝኛ ይዘት።"},
+            {"chapter_index": 2, "markdown": "የሁለተኛ ምዕራፍ ይዘት።"},
+        ]
+    }
+    source_indices = _structured_segment_indices(source)
+
+    assert source_indices == [1]
+    with pytest.raises(ChunkValidationError, match="do not match"):
+        _validate_segment_alignment(_structured_segment_indices(translated), source_indices)
+
+
+def test_old_pending_source_checkpoint_ignores_unaccepted_segment_ids() -> None:
+    pending_source_chunk = {"segment_indices": [1, 2, 3]}
+    english_closed = [
+        ClosedChapter(
+            title="First Chapter",
+            start_page=1,
+            end_page=2,
+            markdown="English source chapter content.",
+            chapter_index=1,
+        )
+    ]
+
+    assert _normalize_pending_source_segment_indices(
+        pending_source_chunk, english_closed, source_open_index=2
+    ) == [1, 2]
 
 
 def test_bilingual_chunk_rejects_different_chapter_identities() -> None:

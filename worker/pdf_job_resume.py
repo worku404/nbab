@@ -369,9 +369,30 @@ def _structured_segment_indices(structured: dict[str, Any]) -> list[int | None]:
             isinstance(chapter_index, bool) or not isinstance(chapter_index, int)
         ):
             return []
-        if chapter_index is not None and (not indices or indices[-1] != chapter_index):
-            indices.append(chapter_index)
+        markdown = segment.get("markdown")
+        if chapter_index is not None and isinstance(markdown, str) and markdown.strip():
+            if not indices or indices[-1] != chapter_index:
+                indices.append(chapter_index)
     return indices
+
+
+def _normalize_pending_source_segment_indices(
+    pending_source_chunk: dict[str, Any],
+    english_closed: list[ClosedChapter],
+    source_open_index: int | None,
+) -> list[int | None]:
+    accepted_indices = {
+        chapter.chapter_index
+        for chapter in english_closed
+        if chapter.chapter_index is not None
+    }
+    if source_open_index is not None:
+        accepted_indices.add(source_open_index)
+    return [
+        index
+        for index in pending_source_chunk["segment_indices"]
+        if index in accepted_indices
+    ]
 
 
 def _validate_segment_alignment(
@@ -387,15 +408,27 @@ def _validate_accumulator_alignment(
     english: ChapterContinuationAccumulator,
     amharic: ChapterContinuationAccumulator,
 ) -> None:
-    english_missing = [entry.index for entry in english.missing_entries()]
-    amharic_missing = [entry.index for entry in amharic.missing_entries()]
+    english_seen = english.seen_indices
+    amharic_seen = amharic.seen_indices
+    english_missing = {entry.index for entry in english.missing_entries()}
+    amharic_missing = {entry.index for entry in amharic.missing_entries()}
     if (
         english.open_index != amharic.open_index
-        or english.seen_indices != amharic.seen_indices
+        or english_seen != amharic_seen
         or english_missing != amharic_missing
     ):
+        english_only = sorted(english_seen - amharic_seen)
+        amharic_only = sorted(amharic_seen - english_seen)
+
+        def preview(indices: list[int]) -> str:
+            suffix = ", ..." if len(indices) > 12 else ""
+            return f"{indices[:12]}{suffix}"
+
         raise PdfJobError(
-            "English and Amharic chapter continuation states are misaligned.",
+            "English and Amharic chapter continuation states are misaligned "
+            f"(open_index: English={english.open_index}, Amharic={amharic.open_index}; "
+            f"seen only in English={preview(english_only)}, "
+            f"seen only in Amharic={preview(amharic_only)}).",
             code="BILINGUAL_ALIGNMENT_FAILED",
         )
 
@@ -1074,7 +1107,11 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         english_closed = _closed_chapters_from_checkpoint(
                             pending_source_chunk["closed_chapters"]
                         )
-                        expected_indices = pending_source_chunk["segment_indices"]
+                        expected_indices = _normalize_pending_source_segment_indices(
+                            pending_source_chunk,
+                            english_closed,
+                            accumulator.open_index,
+                        )
                         result_tail = pending_source_chunk["previous_tail"]
                         context_tail = pending_source_chunk["context_tail"]
                     else:

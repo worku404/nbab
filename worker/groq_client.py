@@ -19,6 +19,7 @@ from worker.formatter_errors import (
     FormatterMalformedResponseError,
     FormatterTruncatedResponseError,
 )
+from worker.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
 from worker.language_detection import LANGUAGE_MIXED, SUPPORTED_LANGUAGE_MODES
 from worker.prompts import (
     METADATA_SCHEMA,
@@ -33,7 +34,7 @@ from worker.prompts import (
 
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 DEFAULT_GROQ_API_BASE_URL = "https://api.groq.com"
-DEFAULT_TIMEOUT_SECONDS = 120
+DEFAULT_TIMEOUT_SECONDS = DEFAULT_API_TIMEOUT_SECONDS
 DEFAULT_MAX_COMPLETION_TOKENS = 8192
 DEFAULT_BACKOFF_SECONDS = (2.0, 4.0, 8.0, 16.0)
 MAX_RETRY_AFTER_SECONDS = 60.0
