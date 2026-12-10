@@ -99,7 +99,6 @@
             clearError();
             selectedFile = null;
             submitBtn.disabled = true;
-            if (translateBtn) translateBtn.disabled = true;
             dropzone.classList.remove('has-file');
 
             if (!file) return;
