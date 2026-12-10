@@ -366,6 +366,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const STORAGE_KEY = 'nebab_dismissed_jobs_v2';
         let pollTimer = null;
+        let hasActiveJobs = false;
+        let requestPending = false;
+
+        function stopPolling() {
+            if (pollTimer) window.clearTimeout(pollTimer);
+            pollTimer = null;
+        }
+
+        function schedulePoll(delay = 8000) {
+            if (
+                !hasActiveJobs ||
+                pollTimer ||
+                document.visibilityState === 'hidden'
+            ) return;
+            pollTimer = window.setTimeout(() => {
+                pollTimer = null;
+                checkJobs();
+            }, delay);
+        }
 
         function readDismissed() {
             try {
@@ -448,8 +467,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         async function checkJobs() {
+            if (document.visibilityState === 'hidden' || requestPending) return;
+            requestPending = true;
             try {
-                const resp = await fetch('/api/jobs/notifications');
+                const resp = await fetch('/api/jobs/notifications', {
+                    cache: 'no-store',
+                    credentials: 'same-origin',
+                });
                 if (!resp.ok) return;
                 const data = await resp.json();
                 const dismissed = readDismissed();
@@ -463,16 +487,27 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
 
-                if (data.has_active && !pollTimer) {
-                    pollTimer = setInterval(checkJobs, 8000);
-                } else if (!data.has_active && pollTimer) {
-                    clearInterval(pollTimer);
-                    pollTimer = null;
-                }
-            } catch (_) { }
+                hasActiveJobs = Boolean(data.has_active);
+            } catch (_) {
+                // Keep retrying after transient network or server failures.
+                hasActiveJobs = true;
+            } finally {
+                requestPending = false;
+                schedulePoll();
+            }
         }
 
-        checkJobs();
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') {
+                stopPolling();
+            } else {
+                checkJobs();
+            }
+        });
+
+        window.addEventListener('load', () => {
+            window.setTimeout(checkJobs, 1500);
+        }, { once: true });
     }
 
     initGlobalJobNotifications();

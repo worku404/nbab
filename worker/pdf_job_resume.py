@@ -11,6 +11,7 @@ import time
 from typing import Any
 
 from app.services.book_repository import BookStatus
+from app.services.image_optimizer import optimize_cover_variants
 from app.services.pdf_jobs import JobStatus, PdfJobError
 from worker.chapter_accumulator import (
     VALIDATION_RETRY_TEMPERATURE,
@@ -983,7 +984,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         book_slug=slug,
                         stage_message="Creating draft book before chapter structuring...",
                     )
-                cover_key = f"books/{slug}/cover.webp" if extracted.cover_webp else None
+                cover_key = f"books/{slug}/cover-display.webp" if extracted.cover_webp else None
                 languages = (
                     ["en", "am"]
                     if bilingual
@@ -1020,8 +1021,16 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
             # Upload cover & images once on initial run (skip redundant re-uploads on resume)
             if not checkpoint_exists:
                 if extracted.cover_webp:
+                    cover_variants = optimize_cover_variants(extracted.cover_webp)
                     processor._storage.upload_bytes(
-                        f"books/{slug}/cover.webp", extracted.cover_webp, "image/webp"
+                        f"books/{slug}/cover-display.webp",
+                        cover_variants["display"],
+                        "image/webp",
+                    )
+                    processor._storage.upload_bytes(
+                        f"books/{slug}/cover-thumb.webp",
+                        cover_variants["thumb"],
+                        "image/webp",
                     )
                 for image in extracted.images:
                     processor._storage.upload_bytes(

@@ -1,7 +1,9 @@
+import io
 import json
 import os
 import tempfile
 import pytest
+from PIL import Image
 
 from app.services.books import BookService, BookValidationError, calculate_reading_seconds, format_reading_time
 from app.services.markdown_renderer import render_markdown
@@ -70,7 +72,8 @@ def test_books_catalog_pagination_and_details(client):
     html = resp.data.decode('utf-8')
     assert '48ቱ የሥልጣን ሕጎች' in html
     assert 'ሰዎችን የመያዝና የማሳመን ጥበብ' in html
-    assert '/static/covers/how-to-win-friends-and-influence-people.webp' in html
+    assert '/books/how-to-win-friends-and-influence-people/cover?size=thumb&amp;v=' in html
+    assert 'fonts.googleapis.com' not in html
 
     detail = client.get('/books/how-to-win-friends-and-influence-people')
     assert detail.status_code == 200
@@ -80,6 +83,30 @@ def test_books_catalog_pagination_and_details(client):
 
     missing = client.get('/books/does-not-exist')
     assert missing.status_code == 404
+
+
+def test_static_book_covers_are_resized_and_cacheable(client):
+    from app.routes import _book_cover_url
+
+    slug = 'rich-dad-poor-dad'
+    with client.application.test_request_context():
+        book = client.application.book_service.get_book(slug)
+        cover_url = _book_cover_url(book, 'thumb')
+
+    cover = client.get(cover_url)
+    assert cover.status_code == 200
+    assert cover.mimetype == 'image/webp'
+    assert 'immutable' in cover.headers['Cache-Control']
+    with Image.open(io.BytesIO(cover.data)) as optimized:
+        assert optimized.width <= 240
+        assert optimized.height <= 320
+
+    unversioned = client.get('/static/css/style.css')
+    assert 'max-age=3600' in unversioned.headers['Cache-Control']
+
+    home_html = client.get('/').data.decode('utf-8')
+    assert 'rel="preload" as="image"' in home_html
+    assert 'loading="eager" fetchpriority="high"' in home_html
 
 
 def test_reader_renders_initial_chapter_and_pager_server_side(client):
@@ -195,15 +222,16 @@ def test_markdown_book_reader_and_explicit_language_notice(client):
 def test_rich_dad_poor_dad_wired_end_to_end(client):
     catalog_html = client.get('/books').data.decode('utf-8')
     assert 'ሀብታም አባት፣ ድሃ አባት' in catalog_html
-    assert '/static/covers/rich-dad-poor-dad.webp' in catalog_html
+    assert '/books/rich-dad-poor-dad/cover?size=thumb&amp;v=' in catalog_html
 
     detail = client.get('/books/rich-dad-poor-dad')
     assert detail.status_code == 200
     detail_html = detail.data.decode('utf-8')
     assert 'ሮበርት ቲ. ኪዮሳኪ' in detail_html
 
-    cover = client.get('/static/covers/rich-dad-poor-dad.webp')
+    cover = client.get('/books/rich-dad-poor-dad/cover?size=thumb')
     assert cover.status_code == 200
+    assert cover.mimetype == 'image/webp'
 
     reader = client.get('/books/rich-dad-poor-dad/read?chapter=1')
     assert reader.status_code == 200

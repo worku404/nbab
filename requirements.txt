@@ -5,6 +5,7 @@ psycopg2-binary>=2.9.0
 Markdown==3.10.2
 bleach==6.3.0
 boto3==1.44.18
+pillow==11.2.1
 python-dotenv>=1.0.0
 
 

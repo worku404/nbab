@@ -2,10 +2,17 @@
 
 {% block title %}Nebab | Books in Amharic and English{% endblock %}
 
+{% block extra_head %}
+{{ super() }}
+{% if featured_book %}
+<link rel="preload" as="image" href="{{ featured_book.cover_url }}" fetchpriority="high">
+{% endif %}
+{% endblock %}
+
 {% block content %}
 <div class="home-page">
     {% if recommended_books %}
-    {% set featured_book = recent_books[0] if recent_books else recommended_books[0] %}
+
     <section class="home-feature" aria-labelledby="home-feature-title">
         <div class="home-feature-copy">
             {% if recent_books %}
@@ -32,7 +39,7 @@
             </div>
         </div>
         <a class="home-feature-book" href="/books/{{ featured_book.slug }}" aria-label="{{ featured_book.title_en }}">
-            <img src="{{ featured_book.cover_url }}" alt="" width="260" height="336" fetchpriority="high">
+            <img src="{{ featured_book.cover_url }}" alt="" width="260" height="336" loading="eager" fetchpriority="high">
             <span class="home-feature-book-caption">
                 <strong data-am="{{ featured_book.title_am }}" data-en="{{ featured_book.title_en }}">{{ featured_book.title_am }}</strong>
                 <span data-am="{{ featured_book.author_am }}" data-en="{{ featured_book.author_en }}">{{ featured_book.author_am }}</span>
@@ -60,7 +67,7 @@
         <div class="recent-grid">
             {% for book in recent_books %}
             <a href="/books/{{ book.slug }}/read?chapter={{ book.last_chapter_id }}" class="recent-card">
-                <img src="{{ book.cover_url }}" alt="{{ book.title_en }}" class="recent-cover" width="84" height="110" loading="lazy">
+                <img src="{{ book.cover_thumb_url }}" alt="{{ book.title_en }}" class="recent-cover" width="84" height="110" loading="lazy">
                 <span class="recent-info">
                     <strong class="book-card-title" data-am="{{ book.title_am }}" data-en="{{ book.title_en }}">{{ book.title_am }}</strong>
                     <span class="book-card-author" data-am="{{ book.author_am }}" data-en="{{ book.author_en }}">{{ book.author_am }}</span>
@@ -88,7 +95,7 @@
             {% for book in recommended_books %}
             <a href="/books/{{ book.slug }}" class="book-card">
                 <div class="book-cover-frame">
-                    <img src="{{ book.cover_url }}" alt="{{ book.title_en }}" class="book-cover-img" width="240" height="310" loading="lazy">
+                    <img src="{{ book.cover_thumb_url }}" alt="{{ book.title_en }}" class="book-cover-img" width="240" height="310" loading="lazy">
                 </div>
                 <div class="book-card-body">
                     <h3 class="book-card-title" data-am="{{ book.title_am }}" data-en="{{ book.title_en }}">{{ book.title_am }}</h3>

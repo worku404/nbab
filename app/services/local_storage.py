@@ -81,7 +81,9 @@ class LocalFileStorage(ObjectStorage):
             raise StorageOperationError(f"Failed to delete local object '{object_key}': {exc}") from exc
 
     def delete_prefix(self, prefix: str) -> int:
-        path = self.path_for_key(prefix)
+        if not isinstance(prefix, str):
+            raise StorageOperationError("Object prefix must be a string.", code="INVALID_PREFIX")
+        path = self.path_for_key(prefix.strip().rstrip("/"))
         if not path.exists():
             return 0
         if not path.is_dir():

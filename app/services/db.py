@@ -652,6 +652,25 @@ class DatabaseService:
                 "INSERT INTO schema_migrations (name) VALUES ('v7_bilingual_book_chapters')"
             )
 
+        cursor.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = 'v8_pdf_jobs_book_deleted'"
+        )
+        if cursor.fetchone() is None:
+            if self.is_postgres():
+                cursor.execute(
+                    "ALTER TABLE pdf_jobs ADD COLUMN IF NOT EXISTS book_deleted INTEGER NOT NULL DEFAULT 0"
+                )
+            else:
+                cursor.execute("PRAGMA table_info(pdf_jobs)")
+                cols = {row[1] for row in cursor.fetchall()}
+                if "book_deleted" not in cols:
+                    cursor.execute(
+                        "ALTER TABLE pdf_jobs ADD COLUMN book_deleted INTEGER NOT NULL DEFAULT 0"
+                    )
+            cursor.execute(
+                "INSERT INTO schema_migrations (name) VALUES ('v8_pdf_jobs_book_deleted')"
+            )
+
         conn.commit()
         cursor.close()
 

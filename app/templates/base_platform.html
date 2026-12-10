@@ -63,16 +63,10 @@
             })();
         </script>
 
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-        <link
-            href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Menbere:wght@400;500;600;700&family=Noto+Serif+Ethiopic:wght@400;500;600;700&display=swap"
-            rel="stylesheet"
-        />
 
         <link
             rel="stylesheet"
-            href="{{ url_for('static', filename='css/style.css', v='3.1.0') }}"
+            href="{{ url_for('static', filename='css/style.css', v='4.1.0') }}"
         />
         <link
             rel="stylesheet"
@@ -135,6 +129,13 @@
                         data-am="ግምገማ"
                         data-en="Review"
                         >ግምገማ</a
+                    >
+                    <a
+                        href="/admin/books"
+                        class="nav-pill {% if request.endpoint == 'main.admin_books_page' %}active{% endif %}"
+                        data-am="መጻሕፍትን አስተዳድር"
+                        data-en="Manage Books"
+                        >መጻሕፍትን አስተዳድር</a
                     >
                     {% endif %}
                 </nav>
@@ -284,6 +285,14 @@
                                 data-am="ግምገማ"
                                 data-en="Moderation Queue"
                                 >Moderation Queue</a
+                            >
+                            <a
+                                href="/admin/books"
+                                class="account-menu-item"
+                                role="menuitem"
+                                data-am="መጻሕፍትን አስተዳድር"
+                                data-en="Manage Books"
+                                >Manage Books</a
                             >
                             {% endif %}
                             <div
@@ -652,7 +661,7 @@
             </div>
         </div>
 
-        <script src="{{ url_for('static', filename='js/platform.js', v='3.0.0') }}"></script>
+        <script src="{{ url_for('static', filename='js/platform.js', v='3.1.0') }}"></script>
         {% block scripts %}{% endblock %}
     </body>
 </html>

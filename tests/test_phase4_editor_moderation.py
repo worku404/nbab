@@ -1,4 +1,7 @@
+import io
+
 import pytest
+from PIL import Image
 
 from app import create_app
 
@@ -108,6 +111,70 @@ def test_draft_editor_access_and_editing_lifecycle(phase4_app):
     assert alice.delete("/api/books/alice-draft/chapters/99").status_code == 404
 
 
+def test_cover_upload_stores_optimized_variants_and_preserves_draft_privacy(phase4_app):
+    class CoverStorage:
+        def __init__(self):
+            self.objects = {}
+
+        def upload_bytes(self, key, data, content_type):
+            self.objects[key] = (data, content_type)
+
+        def object_exists(self, key):
+            return key in self.objects
+
+        def download_bytes(self, key):
+            return self.objects[key][0]
+
+        def delete_object(self, key):
+            self.objects.pop(key, None)
+
+    storage = CoverStorage()
+    phase4_app.storage_service = storage
+    guest = phase4_app.test_client()
+    bob = phase4_app.test_client()
+    alice = phase4_app.test_client()
+    _login(bob, "bob")
+    _login(alice, "alice")
+
+    image_output = io.BytesIO()
+    Image.new("RGB", (1200, 1800), "navy").save(image_output, format="PNG")
+    image_bytes = image_output.getvalue()
+
+    assert guest.post("/api/books/alice-draft/cover").status_code == 401
+    assert bob.post("/api/books/alice-draft/cover").status_code == 403
+    bad_upload = alice.post(
+        "/api/books/alice-draft/cover",
+        data={"cover": (io.BytesIO(b"not an image"), "cover.png")},
+        content_type="multipart/form-data",
+    )
+    assert bad_upload.status_code == 400
+    assert storage.objects == {}
+
+    uploaded = alice.post(
+        "/api/books/alice-draft/cover",
+        data={"cover": (io.BytesIO(image_bytes), "cover.png")},
+        content_type="multipart/form-data",
+    )
+    assert uploaded.status_code == 200
+    payload = uploaded.get_json()
+    display_key = payload["book"]["cover_key"]
+    thumb_key = display_key.replace("-display.webp", "-thumb.webp")
+    assert storage.objects[display_key][1] == "image/webp"
+    assert storage.objects[thumb_key][1] == "image/webp"
+
+    for key, max_size in ((display_key, (640, 840)), (thumb_key, (240, 320))):
+        with Image.open(io.BytesIO(storage.objects[key][0])) as optimized:
+            assert optimized.format == "WEBP"
+            assert optimized.width <= max_size[0]
+            assert optimized.height <= max_size[1]
+
+    cover = alice.get(payload["cover_url"])
+    assert cover.status_code == 200
+    assert cover.mimetype == "image/webp"
+    assert "private" in cover.headers["Cache-Control"]
+    assert guest.get(payload["cover_url"]).status_code == 404
+
+
 def test_submit_for_review_and_admin_moderation_workflow(phase4_app):
     guest = phase4_app.test_client()
     alice = phase4_app.test_client()
@@ -133,10 +200,15 @@ def test_submit_for_review_and_admin_moderation_workflow(phase4_app):
         json={"action": "approve"},
     ).status_code == 403
 
-    # Admin sees pending book in queue
+    # Admin sees pending book in the queue and all-books management page
     queue_resp = admin.get("/admin/moderation")
     assert queue_resp.status_code == 200
     assert b"alice-draft" in queue_resp.data
+    assert alice.get("/admin/books").status_code == 403
+    books_resp = admin.get("/admin/books")
+    assert books_resp.status_code == 200
+    assert b"alice-draft" in books_resp.data
+    assert b"js-admin-book-delete" in books_resp.data
 
     # Reject without reason fails loudly with 400
     bad_rej = admin.post(
@@ -165,7 +237,38 @@ def test_submit_for_review_and_admin_moderation_workflow(phase4_app):
     assert guest.get("/books/alice-draft").status_code == 200
 
 
-def test_delete_book_requires_owner_or_admin(phase4_app):
+def test_delete_book_cleans_storage_records_history_and_quota(phase4_app):
+    class FakeStorage:
+        def __init__(self):
+            self.objects = {
+                "books/alice-draft/cover.webp",
+                "uploads/alice/del.pdf",
+            }
+            self.deleted_prefixes = []
+
+        def delete_prefix(self, prefix):
+            self.deleted_prefixes.append(prefix)
+            self.objects = {key for key in self.objects if not key.startswith(prefix)}
+            return 1
+
+        def object_exists(self, key):
+            return key in self.objects
+
+        def delete_object(self, key):
+            self.objects.discard(key)
+
+    class FakeDispatcher:
+        def __init__(self):
+            self.cancelled_job_ids = []
+
+        def cancel_pdf_job(self, job_id):
+            self.cancelled_job_ids.append(job_id)
+            return True
+
+    storage = FakeStorage()
+    dispatcher = FakeDispatcher()
+    phase4_app.storage_service = storage
+    phase4_app.job_dispatcher = dispatcher
     bob = phase4_app.test_client()
     alice = phase4_app.test_client()
     _login(bob, "bob")
@@ -173,17 +276,129 @@ def test_delete_book_requires_owner_or_admin(phase4_app):
 
     with phase4_app.app_context():
         job = phase4_app.pdf_job_repository.create_job("alice", "uploads/alice/del.pdf", 1024)
+        storage.objects.add(f"pdf-jobs/{job['job_id']}/checkpoint.json")
         phase4_app.pdf_job_repository.update_job(
             job["job_id"],
-            status="completed",
+            status="extracting",
             book_slug="alice-draft",
-            stage_message="Ready for draft review",
+            stage_message="Processing book",
         )
+        phase4_app.db_service.execute(
+            "INSERT INTO book_enrollments (username, book_slug) VALUES (?, ?)",
+            ("alice", "alice-draft"),
+        ).close()
+        phase4_app.db_service.execute(
+            "INSERT INTO book_likes (book_slug, like_count) VALUES (?, ?)",
+            ("alice-draft", 1),
+        ).close()
+        phase4_app.db_service.execute(
+            "INSERT INTO user_book_likes (username, book_slug) VALUES (?, ?)",
+            ("alice", "alice-draft"),
+        ).close()
+        phase4_app.db_service.execute(
+            "INSERT INTO chapter_progress (username, book_slug, chapter_id) VALUES (?, ?, ?)",
+            ("alice", "alice-draft", 1),
+        ).close()
+        phase4_app.db_service.execute(
+            "INSERT INTO chapter_likes (book_slug, chapter_id, like_count) VALUES (?, ?, ?)",
+            ("alice-draft", 1, 1),
+        ).close()
+        phase4_app.db_service.execute(
+            "INSERT INTO user_chapter_likes (username, book_slug, chapter_id) VALUES (?, ?, ?)",
+            ("alice", "alice-draft", 1),
+        ).close()
+        phase4_app.db_service.commit()
+        assert phase4_app.pdf_job_repository.count_recent_jobs("alice") == 1
+        assert len(phase4_app.pdf_job_repository.list_user_jobs("alice")) == 1
 
     assert bob.delete("/api/books/alice-draft").status_code == 403
     assert alice.delete("/api/books/alice-draft").status_code == 200
     assert alice.get("/books/alice-draft").status_code == 404
+    assert storage.objects == set()
+    assert "books/alice-draft/" in storage.deleted_prefixes
+    assert f"pdf-jobs/{job['job_id']}/" in storage.deleted_prefixes
+    assert dispatcher.cancelled_job_ids == [job["job_id"]]
 
     job_data = alice.get(f"/api/jobs/{job['job_id']}").get_json()
-    assert job_data["book_slug"] is None
+    assert job_data["book_slug"] == "alice-draft"
+    assert job_data["status"] == "cancelled"
     assert job_data["stage_message"] == "Book deleted"
+
+    with phase4_app.app_context():
+        deleted_job = phase4_app.pdf_job_repository.get_job(job["job_id"])
+        assert deleted_job["book_deleted"] is True
+        assert phase4_app.pdf_job_repository.count_recent_jobs("alice") == 0
+        assert phase4_app.pdf_job_repository.list_user_jobs("alice") == []
+        for table in (
+            "book_enrollments",
+            "book_likes",
+            "user_book_likes",
+            "chapter_progress",
+            "chapter_likes",
+            "user_chapter_likes",
+            "book_chapters",
+        ):
+            cur = phase4_app.db_service.execute(
+                f"SELECT COUNT(*) AS cnt FROM {table} WHERE book_slug = ?",
+                ("alice-draft",),
+            )
+            assert cur.fetchone()["cnt"] == 0
+            cur.close()
+
+    upload_html = alice.get("/upload?lang=en").data.decode("utf-8")
+    assert "2 / 2" in upload_html
+    assert job["job_id"] not in upload_html
+
+
+def test_book_deletion_retries_after_partial_storage_cleanup(phase4_app):
+    from app.services.storage import StorageOperationError
+
+    class FlakyStorage:
+        def __init__(self):
+            self.objects = {
+                "books/alice-draft/cover.webp",
+                "uploads/alice/retry.pdf",
+            }
+            self.fail_artifact_prefix_once = True
+
+        def delete_prefix(self, prefix):
+            if prefix.startswith("pdf-jobs/") and self.fail_artifact_prefix_once:
+                self.fail_artifact_prefix_once = False
+                raise StorageOperationError("temporary storage failure")
+            self.objects = {key for key in self.objects if not key.startswith(prefix)}
+            return 1
+
+        def object_exists(self, key):
+            return key in self.objects
+
+        def delete_object(self, key):
+            self.objects.discard(key)
+
+    phase4_app.storage_service = FlakyStorage()
+    client = phase4_app.test_client()
+    _login(client, "alice")
+    with phase4_app.app_context():
+        phase4_app.pdf_job_repository.create_job(
+            "alice", "uploads/alice/retry.pdf", 1024, is_admin=True
+        )
+        retry_job = phase4_app.pdf_job_repository.get_job_by_storage_key(
+            "uploads/alice/retry.pdf"
+        )
+        phase4_app.pdf_job_repository.update_job(
+            retry_job["job_id"],
+            status="completed",
+            book_slug="alice-draft",
+        )
+        phase4_app.storage_service.objects.add(
+            f"pdf-jobs/{retry_job['job_id']}/checkpoint.json"
+        )
+
+    failed_delete = client.delete("/api/books/alice-draft")
+    assert failed_delete.status_code == 503
+    with phase4_app.app_context():
+        assert phase4_app.book_repository.get_book("alice-draft") is not None
+        assert phase4_app.pdf_job_repository.count_recent_jobs("alice") == 0
+
+    retried_delete = client.delete("/api/books/alice-draft")
+    assert retried_delete.status_code == 200
+    assert phase4_app.storage_service.objects == set()

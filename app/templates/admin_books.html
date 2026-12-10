@@ -1,0 +1,60 @@
+{% extends "base_platform.html" %}
+
+{% block title %}Manage Books — Nebab{% endblock %}
+
+{% block content %}
+<section class="editor-page">
+    <header class="upload-header">
+        <p class="upload-eyebrow" data-am="የአስተዳዳሪ መጻሕፍት አስተዳደር" data-en="ADMIN BOOK MANAGEMENT">
+            {{ 'ADMIN BOOK MANAGEMENT' if ui_lang == 'en' else 'የአስተዳዳሪ መጻሕፍት አስተዳደር' }}
+        </p>
+        <h1 class="upload-title" data-am="መጻሕፍትን አስተዳድር" data-en="Manage Books">
+            {{ 'Manage Books' if ui_lang == 'en' else 'መጻሕፍትን አስተዳድር' }}
+        </h1>
+        <a href="/admin/moderation" class="btn-outline" data-am="ወደ ግምገማ ተመለስ" data-en="Back to moderation">Back to moderation</a>
+    </header>
+
+    <div class="upload-alert upload-alert-error hidden" id="admin-books-error" role="alert"></div>
+
+    {% if not books %}
+    <div class="upload-card" id="admin-books-empty">
+        <p class="upload-card-desc" data-am="ለማስተዳደር መጽሐፍ የለም።" data-en="There are no uploaded books to manage.">
+            {{ 'There are no uploaded books to manage.' if ui_lang == 'en' else 'ለማስተዳደር መጽሐፍ የለም።' }}
+        </p>
+    </div>
+    {% else %}
+    <div class="mod-list" id="admin-books-list">
+        {% for book in books %}
+        <article class="upload-card mod-card" data-slug="{{ book.slug }}" data-title="{{ book.title_en }}">
+            <div class="mod-card-head">
+                <div class="mod-card-identity">
+                    {% if book.cover_static %}
+                    <img src="{{ book.cover_static }}" alt="{{ book.title_en }}" class="mod-card-cover" width="60" height="80">
+                    {% endif %}
+                    <div>
+                        <h2 class="upload-card-title">{{ book.title_en }}</h2>
+                        <p class="upload-card-desc">{{ book.title_am }}</p>
+                        <div class="mod-card-meta">
+                            <span>Owner: <strong>{{ book.owner_username }}</strong></span>
+                            <span>Slug: <strong>{{ book.slug }}</strong></span>
+                        </div>
+                    </div>
+                </div>
+                <span class="job-status-pill status-{{ book.status }}">{{ book.status }}</span>
+            </div>
+
+            <div class="mod-card-links">
+                <a href="/books/{{ book.slug }}" class="btn-outline" data-am="መጽሐፉን እይ" data-en="Preview">Preview</a>
+                <a href="/books/{{ book.slug }}/edit" class="btn-outline" data-am="አርትዕ" data-en="Edit">Edit</a>
+                <button type="button" class="btn-outline btn-danger-outline js-admin-book-delete" data-am="ሰርዝ" data-en="Delete">Delete</button>
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/admin_books.js') }}?v=1.0.0"></script>
+{% endblock %}

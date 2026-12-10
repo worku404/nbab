@@ -451,7 +451,7 @@ class PyMuPdfExtractor(PdfExtractor):
         cover_doc = fitz.open(str(pdf_path))
         try:
             first_pix = cover_doc[0].get_pixmap(dpi=150)
-            cover_webp = self._to_webp_bytes(first_pix.tobytes("png"), max_side=900, quality=85)
+            cover_webp = self._to_webp_bytes(first_pix.tobytes("png"), max_side=640, quality=78)
         finally:
             cover_doc.close()
 

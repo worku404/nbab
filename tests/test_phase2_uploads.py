@@ -32,6 +32,14 @@ class FakeS3Client:
     def generate_presigned_url(self, operation, Params, ExpiresIn):
         return f"https://s3.example/{Params['Bucket']}/{Params['Key']}?op={operation}&exp={ExpiresIn}"
 
+    def put_object(self, Bucket, Key, Body, ContentType):
+        self.objects[Key] = (Body, ContentType)
+
+    def get_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise FakeS3Error("404", 404)
+        return {"Body": io.BytesIO(self.objects[Key][0])}
+
     def head_object(self, Bucket, Key):
         if Key not in self.objects:
             raise FakeS3Error("404", 404)
@@ -367,6 +375,11 @@ def test_start_upload_requires_b2_object_and_valid_dispatcher(phase2_app, monkey
 
 def test_db_book_cover_and_asset_proxy_enforces_privacy_and_safe_paths(phase2_app):
     app, _, _ = phase2_app
+    from PIL import Image
+
+    image_output = io.BytesIO()
+    Image.new("RGB", (900, 1200), "navy").save(image_output, format="WEBP")
+
     with app.app_context():
         app.book_repository.create_book(
             slug="alice-draft-book",
@@ -377,6 +390,9 @@ def test_db_book_cover_and_asset_proxy_enforces_privacy_and_safe_paths(phase2_ap
             status="draft",
             languages=["am"],
         )
+        app.storage_service._get_client().objects[
+            "books/alice-draft-book/cover.webp"
+        ] = (image_output.getvalue(), "image/webp")
 
     guest = app.test_client()
     bob = app.test_client()
@@ -392,17 +408,22 @@ def test_db_book_cover_and_asset_proxy_enforces_privacy_and_safe_paths(phase2_ap
     assert guest.get("/api/books/alice-draft-book/assets/fig1.webp").status_code == 404
     assert bob.get("/api/books/alice-draft-book/assets/fig1.webp").status_code == 404
 
-    # Alice (owner) & Admin get 302 pre-signed B2 URLs with private cache headers
+    # Alice (owner) & Admin receive optimized image bytes with private caching.
     for cl in (alice, admin):
         cover_resp = cl.get("/books/alice-draft-book/cover")
-        assert cover_resp.status_code == 302
-        assert "books/alice-draft-book/cover.webp" in cover_resp.headers["Location"]
+        assert cover_resp.status_code == 200
+        assert cover_resp.mimetype == "image/webp"
         assert "private" in cover_resp.headers["Cache-Control"]
 
         asset_resp = cl.get("/api/books/alice-draft-book/assets/fig1.webp")
         assert asset_resp.status_code == 302
         assert "books/alice-draft-book/images/fig1.webp" in asset_resp.headers["Location"]
         assert "private" in asset_resp.headers["Cache-Control"]
+
+    thumb_resp = alice.get("/books/alice-draft-book/cover?size=thumb")
+    assert thumb_resp.status_code == 200
+    assert thumb_resp.mimetype == "image/webp"
+    assert "books/alice-draft-book/cover-thumb.webp" in app.storage_service._get_client().objects
 
     # Path traversal and disallowed extensions rejected with 400
     assert alice.get("/api/books/alice-draft-book/assets/..%2Fsecret.webp").status_code == 400
@@ -526,7 +547,9 @@ def test_job_notifications_endpoint_requires_auth_and_returns_user_jobs(phase2_a
     alice = app.test_client()
     _login(alice, "alice")
 
-    assert guest.get("/api/jobs/notifications").status_code == 401
+    guest_response = guest.get("/api/jobs/notifications")
+    assert guest_response.status_code == 401
+    assert guest_response.headers["Cache-Control"] == "no-store"
 
     alice.post(
         "/api/uploads/presign",
@@ -534,6 +557,7 @@ def test_job_notifications_endpoint_requires_auth_and_returns_user_jobs(phase2_a
     )
     resp = alice.get("/api/jobs/notifications")
     assert resp.status_code == 200
+    assert resp.headers["Cache-Control"] == "no-store"
     payload = resp.get_json()
     assert payload["has_active"] is True
     assert len(payload["jobs"]) == 1

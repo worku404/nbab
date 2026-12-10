@@ -422,7 +422,7 @@
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.error || 'Could not update the cover.');
                     if (coverImage) {
-                        coverImage.src = data.cover_url + (data.cover_url.includes('?') ? '&' : '?') + 'v=' + Date.now();
+                        coverImage.src = data.cover_url;
                         coverImage.hidden = false;
                     }
                     if (coverPlaceholder) coverPlaceholder.hidden = true;

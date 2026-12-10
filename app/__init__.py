@@ -144,6 +144,15 @@ def create_app(test_config=None):
                 httponly=True,
                 samesite='Lax'
             )
+        if request.path.startswith('/static/'):
+            if request.args.get('v'):
+                response.headers['Cache-Control'] = (
+                    'public, max-age=31536000, immutable'
+                )
+            else:
+                response.headers['Cache-Control'] = (
+                    'public, max-age=3600, stale-while-revalidate=86400'
+                )
         return response
 
     # Register blueprints and routes

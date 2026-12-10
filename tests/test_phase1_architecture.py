@@ -17,6 +17,7 @@ from app.services.pdf_jobs import (
     PdfJobValidationError,
     UploadQuotaExceededError,
 )
+from app.services.local_storage import LocalFileStorage
 from app.services.storage import (
     B2S3Config,
     B2StorageService,
@@ -114,6 +115,18 @@ def test_b2_storage_service_operations_and_validation():
 
     with pytest.raises(StorageOperationError, match="traversal"):
         storage.upload_bytes("../secret.txt", b"x", "text/plain")
+
+
+def test_local_storage_delete_prefix_accepts_trailing_slash(tmp_path):
+    storage = LocalFileStorage(tmp_path / "storage")
+    storage.upload_bytes("books/demo/cover.webp", b"cover", "image/webp")
+    storage.upload_bytes("books/demo/chapters/chapter.webp", b"chapter", "image/webp")
+    storage.upload_bytes("books/demo-copy/cover.webp", b"other", "image/webp")
+
+    assert storage.delete_prefix("books/demo/") == 2
+    assert storage.object_exists("books/demo/cover.webp") is False
+    assert storage.object_exists("books/demo/chapters/chapter.webp") is False
+    assert storage.object_exists("books/demo-copy/cover.webp") is True
 
 
 def test_db_book_privacy_draft_edit_and_admin_approval(app, client):

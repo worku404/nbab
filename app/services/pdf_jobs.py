@@ -71,6 +71,7 @@ class PdfJobRepository:
             "progress_percent": int(row["progress_percent"]),
             "error_message": row["error_message"],
             "translate_to_amharic": bool(row["translate_to_amharic"]),
+            "book_deleted": bool(row["book_deleted"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -127,7 +128,8 @@ class PdfJobRepository:
         cur = self.db_service.execute(
             """
             SELECT COUNT(*) AS cnt FROM pdf_jobs
-            WHERE owner_username = ? AND created_at >= ? AND status != 'failed'
+            WHERE owner_username = ? AND created_at >= ?
+              AND status != 'failed' AND book_deleted = 0
             """,
             (owner_username.strip(), cutoff),
         )
@@ -301,12 +303,61 @@ class PdfJobRepository:
         if not owner_username or not owner_username.strip():
             return []
         cur = self.db_service.execute(
-            "SELECT * FROM pdf_jobs WHERE owner_username = ? ORDER BY created_at DESC LIMIT ?",
+            """
+            SELECT * FROM pdf_jobs
+            WHERE owner_username = ? AND book_deleted = 0
+            ORDER BY created_at DESC LIMIT ?
+            """,
             (owner_username.strip(), limit),
         )
         rows = cur.fetchall()
         cur.close()
         return [self._row_to_dict(row) for row in rows]
+
+    def mark_book_deleted(self, book_slug: str) -> list[dict[str, Any]]:
+        """Tombstone a book's jobs and cancel active workers before storage cleanup."""
+        clean_slug = (book_slug or "").strip()
+        if not clean_slug:
+            raise PdfJobValidationError("book_slug is required.")
+        try:
+            cur = self.db_service.execute(
+                "SELECT job_id, pdf_b2_key, status, error_message FROM pdf_jobs WHERE book_slug = ?",
+                (clean_slug,),
+            )
+            rows = cur.fetchall()
+            cur.close()
+            self.db_service.execute(
+                """
+                UPDATE pdf_jobs
+                SET book_deleted = 1,
+                    status = CASE
+                        WHEN status IN ('uploading', 'queued', 'extracting', 'formatting', 'cancelling')
+                        THEN 'cancelled' ELSE status END,
+                    stage_message = 'Book deleted',
+                    error_message = CASE
+                        WHEN status IN ('uploading', 'queued', 'extracting', 'formatting', 'cancelling')
+                        THEN 'Associated book was deleted' ELSE error_message END,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE book_slug = ?
+                """,
+                (clean_slug,),
+            ).close()
+            self.db_service.commit()
+            return [
+                {
+                    "job_id": str(row["job_id"]),
+                    "pdf_b2_key": str(row["pdf_b2_key"]),
+                    "needs_stop": row["status"] in JobStatus.ACTIVE
+                    or (
+                        row["status"] == JobStatus.CANCELLED
+                        and row["error_message"] == "Associated book was deleted"
+                    ),
+                }
+                for row in rows
+            ]
+        except Exception as exc:
+            self.db_service.rollback()
+            raise PdfJobError(f"Failed marking jobs for deleted book '{clean_slug}': {exc}") from exc
 
     def update_job(
         self,

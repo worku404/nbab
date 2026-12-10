@@ -43,6 +43,14 @@ from worker.toc_detector import (
 )
 
 
+def _tiny_webp_cover() -> bytes:
+    from PIL import Image
+
+    output = io.BytesIO()
+    Image.new("RGB", (2, 3), "navy").save(output, format="WEBP")
+    return output.getvalue()
+
+
 class FakeS3Client:
     def __init__(self):
         self.objects: dict[str, tuple[bytes, str]] = {}
@@ -885,7 +893,7 @@ def test_no_toc_fails_early_before_create_book_and_uploads(tmp_path, monkeypatch
             is_scanned=True,
             raw_markdown="<!-- page 1 -->\nJust unstructured essay lines with no contents list.",
             pdf_meta={},
-            cover_webp=b"RIFFWEBPCOVER",
+            cover_webp=_tiny_webp_cover(),
             images=(ExtractedImage(filename="fig1.webp", data=b"RIFFWEBPFIG"),),
             filename_map={"fig1.png": "fig1.webp"},
             pdf_toc=(),
@@ -1402,7 +1410,7 @@ def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
             is_scanned=False,
             raw_markdown=raw_md,
             pdf_meta={"title": "Power Notes"},
-            cover_webp=b"RIFFWEBPCOVER",
+            cover_webp=_tiny_webp_cover(),
             images=(ExtractedImage(filename="fig1.webp", data=b"RIFFWEBPFIG"),),
             filename_map={"fig1.png": "fig1.webp"},
             pdf_toc=((1, "Chapter 1: Chapter One", 1), (1, "Chapter 2: Chapter Two", 2)),
@@ -1423,7 +1431,8 @@ def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
         assert completed_job["book_slug"] == "power-notes"
         assert completed_job["page_count"] == 12
         assert "uploads/alice/good.pdf" not in fake_s3.objects
-        assert "books/power-notes/cover.webp" in fake_s3.objects
+        assert "books/power-notes/cover-display.webp" in fake_s3.objects
+        assert "books/power-notes/cover-thumb.webp" in fake_s3.objects
         assert "books/power-notes/images/fig1.webp" in fake_s3.objects
 
         saved_book = book_repo.get_book("power-notes")
@@ -1568,7 +1577,7 @@ def test_sequential_streaming_and_subheading_regression(tmp_path, monkeypatch):
             is_scanned=False,
             raw_markdown="\n".join(chunk_texts),
             pdf_meta={},
-            cover_webp=b"RIFFWEBPCOVER",
+            cover_webp=_tiny_webp_cover(),
             images=(),
             filename_map={},
             pdf_toc=((1, "Chapter 1: Know Strategy", 1), (1, "Chapter 2: Quiet Patience", 4)),

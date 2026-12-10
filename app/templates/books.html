@@ -39,7 +39,7 @@
            data-search-text="{{ (book.title_am ~ ' ' ~ book.title_en ~ ' ' ~ book.author_am ~ ' ' ~ book.author_en)|lower }}"
            data-enrolled="{{ 'true' if book.enrolled else 'false' }}">
             <div class="book-cover-frame">
-                <img src="{{ book.cover_url }}" alt="{{ book.title_en }}" class="book-cover-img" width="240" height="310" loading="lazy">
+                <img src="{{ book.cover_thumb_url }}" alt="{{ book.title_en }}" class="book-cover-img" width="240" height="310" loading="lazy">
                 {% if book.enrolled %}
                 <span class="book-status-tag" aria-label="{{ book.progress_percent }}% complete">{{ book.progress_percent }}%</span>
                 {% endif %}
