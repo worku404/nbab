@@ -1,5 +1,6 @@
 import io
 import json
+import logging
 from pathlib import Path
 from typing import Callable, Optional
 from urllib.error import HTTPError
@@ -183,10 +184,15 @@ def test_gemini_formatter_rotates_keys_on_429_and_fails_loudly():
     def always_429(req, timeout):
         raise HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(b""))
 
+    retry_clock = [0.0]
     failing = GeminiFormatter(
         config=cfg,
         urlopen_fn=always_429,
+        clock_fn=lambda: retry_clock[0],
         shuffle_fn=lambda items: None,
+        sleep_fn=lambda seconds: retry_clock.__setitem__(
+            0, retry_clock[0] + seconds
+        ),
     )
     with pytest.raises(GeminiError, match="over quota") as exc_info:
         failing.generate_text("Clean this")
@@ -266,7 +272,11 @@ def test_gemini_cooldown_skips_429_keys_honors_retry_delay_and_expires():
         raise HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(retry_429_body))
 
     many_fmt = GeminiFormatter(
-        config=GeminiConfig(api_keys=("k1", "k2", "k3", "k4", "k5", "k6"), model="gemini-3.5-flash-lite"),
+        config=GeminiConfig(
+            api_keys=("k1", "k2", "k3", "k4", "k5", "k6"),
+            model="gemini-3.5-flash-lite",
+            max_retry_window_seconds=0,
+        ),
         urlopen_fn=all_429_urlopen,
         clock_fn=lambda: now[0],
         shuffle_fn=lambda items: None,
@@ -303,7 +313,11 @@ def test_gemini_400_payload_401_auth_overload_and_404_isolation():
         {"error": {"code": 429, "message": "Model experiencing high demand; temporarily unavailable"}}
     ).encode("utf-8")
     overload_fmt = GeminiFormatter(
-        config=GeminiConfig(api_keys=("k1",), model="gemini-3.5-flash-lite"),
+        config=GeminiConfig(
+            api_keys=("k1",),
+            model="gemini-3.5-flash-lite",
+            max_retry_window_seconds=0,
+        ),
         urlopen_fn=lambda req, timeout: (_ for _ in ()).throw(
             HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(overload_body))
         ),
@@ -315,7 +329,11 @@ def test_gemini_400_payload_401_auth_overload_and_404_isolation():
 
     # 2b. HTTP 503 uses shortened TRANSIENT_COOLDOWN_SECONDS (20s)
     err_503_fmt = GeminiFormatter(
-        config=GeminiConfig(api_keys=("k1",), model="gemini-3.5-flash-lite"),
+        config=GeminiConfig(
+            api_keys=("k1",),
+            model="gemini-3.5-flash-lite",
+            max_retry_window_seconds=0,
+        ),
         urlopen_fn=lambda req, timeout: (_ for _ in ()).throw(
             HTTPError(req.full_url, 503, "Service Unavailable", {}, io.BytesIO(overload_body))
         ),
@@ -641,16 +659,20 @@ def test_toc_detection_uses_level1_bookmarks_without_fallback():
         def extract_toc_from_pages(self, first_pages_md):
             return []
 
-    with pytest.raises(PdfExtractionError, match="No contents heading found"):
-        detect_toc(
-            raw_markdown=body,
-            pdf_toc=(
-                (1, "Book Title", 1),
-                (2, "Introduction", 2),
-                (2, "Chapter 1: First Law", 4),
-            ),
-            formatter=EmptyFormatter(),
-        )
+    result = detect_toc(
+        raw_markdown=body,
+        pdf_toc=(
+            (1, "Book Title", 1),
+            (2, "Introduction", 2),
+            (2, "Chapter 1: First Law", 4),
+        ),
+        formatter=EmptyFormatter(),
+    )
+    assert result.source == "bookmarks"
+    assert [(entry.title, entry.page_hint) for entry in result.entries] == [
+        ("Introduction", 2),
+        ("First Law", 4),
+    ]
 
 
 def test_toc_detection_english_regex_newline_and_dotted_leaders():
@@ -842,8 +864,16 @@ def test_toc_detection_gemini_fallback_drops_hallucinated_and_rejects_invented()
                 },
             ]
 
-    with pytest.raises(PdfExtractionError, match="source text does not occur"):
-        detect_toc(raw_markdown=raw_book, pdf_toc=(), formatter=MostlyHallucinatedFormatter())
+    recovered = detect_toc(
+        raw_markdown=raw_book,
+        pdf_toc=(),
+        formatter=MostlyHallucinatedFormatter(),
+    )
+    assert recovered.source == "regex"
+    assert [entry.title for entry in recovered.entries] == [
+        "First Principle",
+        "Second Principle",
+    ]
 
 
 def test_ambiguous_language_fails_before_create_book_and_uploads(tmp_path, monkeypatch):
@@ -1066,7 +1096,7 @@ def test_accumulator_index_logic_smart_join_and_page_computation():
     assert "About the author" not in c1[1].markdown
 
 
-def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch):
+def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch, caplog):
     toc = [
         TocEntry(1, "1", "First Law", 1),
         TocEntry(2, "2", "Second Law", 2),
@@ -1083,7 +1113,28 @@ def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch):
     )
     window = toc[:3]
 
-    # 1. Empty segments
+    # 1. Empty segments: safely skip known front matter, but recover readable body text.
+    preface_toc = [
+        TocEntry(1, "1", "First Law", 3),
+        TocEntry(2, "2", "Second Law", 9),
+    ]
+    assert validate_chunk_response(
+        {"segments": []},
+        "<!-- page 1 -->\nPreface text before the first chapter.",
+        None,
+        preface_toc,
+        preface_toc,
+        set(),
+    ) == []
+    with pytest.raises(ChunkValidationError, match="non-empty 'segments'"):
+        validate_chunk_response(
+            {"segments": []},
+            "<!-- page 3 -->\nReadable chapter body without a detected title, which must be retained.",
+            None,
+            preface_toc,
+            preface_toc,
+            set(),
+        )
     with pytest.raises(ChunkValidationError, match="non-empty 'segments'"):
         validate_chunk_response({"segments": []}, chunk_md, None, window, toc, set())
 
@@ -1098,99 +1149,119 @@ def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch):
             {1},
         )
 
-    # 3. Skipped chapter index [1, 3]
-    with pytest.raises(ChunkValidationError, match="Skipped chapter"):
-        validate_chunk_response(
-            {
-                "segments": [
-                    {"chapter_index": 1, "title": "", "source_start": "", "markdown": "Opening body sentences."},
-                    {"chapter_index": 3, "title": "Third Law", "source_start": "Second", "markdown": "Continuing ![Fig](images/fig1.png)"},
-                ]
-            },
-            chunk_md,
-            1,
-            window,
-            toc,
-            {1},
-        )
+    # 3. Preserve returned segments even if the formatter skips a TOC index.
+    skipped_chapter = validate_chunk_response(
+        {
+            "segments": [
+                {"chapter_index": 1, "title": "", "source_start": "", "markdown": "Opening body sentences."},
+                {"chapter_index": 3, "title": "Third Law", "source_start": "Second", "markdown": "Continuing ![Fig](images/fig1.png)"},
+            ]
+        },
+        chunk_md,
+        1,
+        window,
+        toc,
+        {1},
+    )
+    assert [segment.chapter_index for segment in skipped_chapter] == [1, 3]
 
-    # 4. Null mid-book (between chapter 1 and chapter 2)
-    with pytest.raises(ChunkValidationError, match="only allowed before"):
-        validate_chunk_response(
-            {
-                "segments": [
-                    {"chapter_index": None, "title": "", "source_start": "", "markdown": "Opening body sentences ![Fig](images/fig1.png)"},
-                ]
-            },
-            chunk_md,
-            1,
-            window,
-            toc,
-            {1},
-        )
+    # 4. Unassigned mid-book text remains attached to the open chapter.
+    mid_book = validate_chunk_response(
+        {
+            "segments": [
+                {"chapter_index": None, "title": "", "source_start": "", "markdown": "Opening body sentences ![Fig](images/fig1.png)"},
+            ]
+        },
+        chunk_md,
+        1,
+        window,
+        toc,
+        {1},
+    )
+    assert len(mid_book) == 1
+    assert mid_book[0].chapter_index == 1
+    assert "Opening body sentences" in mid_book[0].markdown
+    assert "![Fig](images/fig1.png)" in mid_book[0].markdown
 
-    # 5. Coverage outside [0.80, 1.10]
-    with pytest.raises(ChunkValidationError, match="coverage ratio"):
-        validate_chunk_response(
-            {
-                "segments": [
-                    {"chapter_index": 1, "title": "", "source_start": "", "markdown": "Too short ![Fig](images/fig1.png)"},
-                ]
-            },
-            chunk_md,
-            1,
-            window,
-            toc,
-            {1},
-        )
+    # 5. Low coverage is advisory; the validated content is still returned.
+    low_coverage = validate_chunk_response(
+        {
+            "segments": [
+                {"chapter_index": 1, "title": "", "source_start": "", "markdown": "Too short ![Fig](images/fig1.png)"},
+            ]
+        },
+        chunk_md,
+        1,
+        window,
+        toc,
+        {1},
+    )
+    assert len(low_coverage) == 1
+    assert "Too short" in low_coverage[0].markdown
 
-    # 6. Missing or invented image tag
-    with pytest.raises(ChunkValidationError, match="Image tag mismatch"):
-        validate_chunk_response(
-            {
-                "segments": [
-                    {
-                        "chapter_index": 1,
-                        "title": "",
-                        "source_start": "",
-                        "markdown": "First Law\nOpening body sentences that explain the principle clearly across several words.\nSecond Law\nContinuing into the second principle with equal clarity and plenty of text.",
-                    }
-                ]
-            },
-            chunk_md,
-            1,
-            window,
-            toc,
-            {1},
-        )
+    # 6. A valid image omitted by the formatter is restored from source.
+    image_chunk = (
+        "<!-- page 1 -->\n"
+        "First Law\n"
+        "Opening body sentences that explain the principle clearly across several words.\n"
+        "![Fig](images/fig1.png)\n"
+    )
+    image_repaired = validate_chunk_response(
+        {
+            "segments": [
+                {
+                    "chapter_index": 1,
+                    "title": "First Law",
+                    "source_start": "Opening body sentences that explain the principle clearly across several words.",
+                    "markdown": "First Law\nOpening body sentences that explain the principle clearly across several words.",
+                }
+            ]
+        },
+        image_chunk,
+        1,
+        window,
+        toc,
+        {1},
+    )
+    assert len(image_repaired) == 1
+    assert "![Fig](images/fig1.png)" in image_repaired[0].markdown
 
-    # 7. Hallucinated boundary: source_start missing in raw chunk
-    with pytest.raises(ChunkValidationError, match="Hallucinated boundary"):
-        validate_chunk_response(
+    # 7. An unlocatable boundary uses the chunk-page default and retains both segments.
+    boundary_response = {
+        "segments": [
             {
-                "segments": [
-                    {
-                        "chapter_index": 1,
-                        "title": "",
-                        "source_start": "",
-                        "markdown": "Opening body sentences that explain the principle clearly across several words. ![Fig](images/fig1.png)",
-                    },
-                    {
-                        "chapter_index": 2,
-                        "title": "Second Law",
-                        "source_start": "Invented sentence never printed anywhere",
-                        "markdown": "Continuing into the second principle with equal clarity and plenty of text.",
-                    },
-                ]
+                "chapter_index": 1,
+                "title": "",
+                "source_start": "",
+                "markdown": "Opening body sentences that explain the principle clearly across several words. ![Fig](images/fig1.png)",
             },
-            chunk_md,
-            1,
-            window,
-            toc,
-            {1},
+            {
+                "chapter_index": 2,
+                "title": "Second Law",
+                "source_start": "Invented sentence never printed anywhere",
+                "markdown": "Continuing into the second principle with equal clarity and plenty of text.",
+            },
+        ]
+    }
+    caplog.clear()
+    accumulator = ChapterContinuationAccumulator(toc)
+    with caplog.at_level(logging.WARNING, logger="worker.chapter_accumulator"):
+        closed_first = accumulator.apply_chunk_result(
+            boundary_response,
+            chunk_md=chunk_md,
+            window_entries=window,
         )
+    assert "using page 1 as the start-page fallback" in caplog.text
+    assert len(closed_first) == 1
+    assert closed_first[0].chapter_index == 1
+    assert "Opening body sentences" in closed_first[0].markdown
+    closed_last = accumulator.finalize()
+    assert len(closed_last) == 1
+    assert closed_last[0].chapter_index == 2
+    assert "Continuing into the second principle" in closed_last[0].markdown
+    assert closed_last[0].start_page == 1
 
-    # 8. End-to-end: failure triggers ONCE retry, second failure marks job FAILED
+    # 8. After retry and bisection, retain the raw chunk instead of failing the job.
     monkeypatch.delenv("NEON_DB", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     app = create_app(
@@ -1225,10 +1296,20 @@ def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch):
             }
 
         def process_structured_chunk(
-            self, chunk_md, open_index, window_entries, chunk_index, total_chunks, retry_reason=None, temperature=0.1
+            self,
+            chunk_md,
+            open_index,
+            window_entries,
+            chunk_index,
+            total_chunks,
+            retry_reason=None,
+            temperature=0.1,
+            request_attempt=1,
+            text_only_scanned_pdf=False,
+            previous_tail="",
         ):
             self.calls.append((retry_reason, temperature))
-            return {"segments": [{"chapter_index": 1, "title": "First Law", "source_start": "Opening", "markdown": "Too short."}]}
+            return {"segments": []}
 
     formatter = AlwaysBadChunkFormatter()
     with app.app_context():
@@ -1251,15 +1332,22 @@ def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch):
             extractor=FakeExtractor(extracted),
             formatter=formatter,
         )
-        with pytest.raises(ChapterAssemblyError, match="failed validation after retry"):
-            processor.process_job(job["job_id"])
+        processor.process_job(job["job_id"])
 
         assert len(formatter.calls) == 2
         assert formatter.calls[0][0] is None
         assert formatter.calls[1][0] is not None and formatter.calls[1][1] == 0.0
-        assert app.pdf_job_repository.get_job(job["job_id"])["status"] == JobStatus.FAILED
+        recovered_job = app.pdf_job_repository.get_job(job["job_id"])
+        assert recovered_job["status"] == JobStatus.COMPLETED
+        recovered_chapter = app.book_repository.get_chapter(
+            recovered_job["book_slug"], 1, language="en"
+        )
+        assert recovered_chapter is not None
+        assert "First Law" in recovered_chapter["body"]
+        assert "Second Law" in recovered_chapter["body"]
+        assert "Raw source text was retained" in recovered_chapter["review_note"]
 
-        # 9. Retry succeeds when attempt 2 returns valid segments; missing chapter fails at end.
+        # 9. A valid retry completes even when a TOC entry remains unplaced.
         class FlakyThenValidFormatter(GeminiFormatter):
             def __init__(self):
                 super().__init__(config=GeminiConfig(api_keys=("k1",)))
@@ -1269,11 +1357,21 @@ def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch):
                 return {"title_en": "Missing End", "title_am": "ጎደሎ", "languages": ["en"]}
 
             def process_structured_chunk(
-                self, chunk_md, open_index, window_entries, chunk_index, total_chunks, retry_reason=None, temperature=0.1
+                self,
+                chunk_md,
+                open_index,
+                window_entries,
+                chunk_index,
+                total_chunks,
+                retry_reason=None,
+                temperature=0.1,
+                request_attempt=1,
+                text_only_scanned_pdf=False,
+                previous_tail="",
             ):
                 self.calls.append((retry_reason, temperature))
                 if retry_reason is None:
-                    return {"segments": [{"chapter_index": 1, "title": "First Law", "source_start": "Opening", "markdown": "Bad"}]}
+                    return {"segments": []}
                 # Valid for chapter 1 ONLY, omitting chapter 2!
                 return {
                     "segments": [
@@ -1300,11 +1398,17 @@ def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch):
             extractor=FakeExtractor(extracted),
             formatter=flaky_fmt,
         )
-        with pytest.raises(ChapterAssemblyError, match="Missing TOC chapters after final chunk: Second Law"):
-            missing_proc.process_job(job_missing["job_id"])
+        missing_proc.process_job(job_missing["job_id"])
         assert len(flaky_fmt.calls) == 2
         assert flaky_fmt.calls[1][1] == 0.0
-        assert app.pdf_job_repository.get_job(job_missing["job_id"])["status"] == JobStatus.FAILED
+        completed_with_review = app.pdf_job_repository.get_job(job_missing["job_id"])
+        assert completed_with_review["status"] == JobStatus.COMPLETED
+        assert "review" in completed_with_review["stage_message"].lower()
+        retained_chapter = app.book_repository.get_chapter(
+            completed_with_review["book_slug"], 1, language="en"
+        )
+        assert retained_chapter is not None
+        assert "TOC chapter 2" in retained_chapter["review_note"]
 
 
 def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):

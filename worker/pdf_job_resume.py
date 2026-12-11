@@ -265,7 +265,6 @@ def _process_chunk_with_recovery(
     translate_to_amharic: bool = False,
     formatter: Any = None,
     expected_segment_indices: list[int | None] | None = None,
-    require_structured: bool = False,
 ) -> tuple[list[ClosedChapter], str, list[int | None]]:
     """
     Structure one chunk with:
@@ -328,7 +327,6 @@ def _process_chunk_with_recovery(
             depth=depth + 1,
             translate_to_amharic=translate_to_amharic,
             formatter=active_formatter,
-            require_structured=require_structured,
         )
         closed_right, tail_after_right, indices_right = _process_chunk_with_recovery(
             processor=processor,
@@ -344,7 +342,6 @@ def _process_chunk_with_recovery(
             depth=depth + 1,
             translate_to_amharic=translate_to_amharic,
             formatter=active_formatter,
-            require_structured=require_structured,
         )
         return closed_left + closed_right, tail_after_right, indices_left + indices_right
 
@@ -376,7 +373,7 @@ def _process_chunk_with_recovery(
         bisected = _run_bisected("max_tokens")
         if bisected is not None:
             return bisected
-        if require_structured or expected_segment_indices is not None:
+        if expected_segment_indices is not None:
             raise
         logger.warning(
             "Chunk %d/%d truncated at max bisect depth; retaining raw text with review note.",
@@ -454,12 +451,6 @@ def _process_chunk_with_recovery(
             bisected = _run_bisected(_validation_kind(retry_exc))
             if bisected is not None:
                 return bisected
-            if require_structured and not (
-                isinstance(first_exc, FormatterRecoverableRequestError)
-                or isinstance(retry_exc, FormatterRecoverableRequestError)
-            ):
-                raise
-
             logger.warning(
                 "PDF chunk %d/%d failed after retry and bisection (%s); retaining raw text for review.",
                 chunk_index + 1,
@@ -1292,7 +1283,6 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                             is_final_chunk=is_final_chunk,
                             previous_tail=context_tail,
                             formatter=processor._formatter,
-                            require_structured=True,
                         )
                         translation_parts, next_chapter_id = processor._build_bilingual_translation_parts(
                             job_id=job_id,

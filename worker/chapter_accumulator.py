@@ -197,9 +197,38 @@ def validate_chunk_response(
 
     input_chars = _count_non_whitespace(_strip_markers_and_images(chunk_md))
     if not raw_segments:
-        if input_chars < 15 or open_index is None:
+        if input_chars < 15:
             return []
-        raise EmptyCleanedChunkError("Formatter returned an empty 'segments' list for readable chapter text.")
+        if open_index is None:
+            readable_lines = _IMAGE_TAG_RE.sub(
+                " ", _HTML_COMMENT_RE.sub(" ", chunk_md)
+            ).splitlines()
+            has_chapter_heading = any(
+                normalize_for_match(entry.title)
+                in normalize_for_match(line.lstrip("# ").strip())
+                or title_matches_line(entry.title, line.lstrip("# ").strip())
+                for line in readable_lines
+                if line.strip()
+                for entry in window_entries
+                if normalize_for_match(entry.title)
+            )
+            if not has_chapter_heading:
+                first_page_hint = next(
+                    (entry.page_hint for entry in all_toc_entries if entry.page_hint is not None),
+                    None,
+                )
+                source_pages = [
+                    int(marker.group(1)) for marker in _PAGE_MARKER_RE.finditer(chunk_md)
+                ]
+                if (
+                    first_page_hint is not None
+                    and source_pages
+                    and max(source_pages) < first_page_hint
+                ):
+                    return []
+        raise EmptyCleanedChunkError(
+            "Formatter must return non-empty 'segments' for readable chapter text."
+        )
 
     last_toc_index = all_toc_entries[-1].index
     window_set = {entry.index for entry in window_entries}
@@ -255,7 +284,6 @@ def validate_chunk_response(
             raise ChunkValidationError(
                 f"Non-ascending chapter_index {ch_idx} after {prev_non_null}."
             )
-
         prev_non_null = ch_idx
         if ch_idx == last_toc_index:
             has_reached_last_chapter = True
@@ -520,6 +548,13 @@ class ChapterContinuationAccumulator:
                 pos = _locate_source_start_in_chunk(seg.source_start, chunk_md, search_from=cursor)
                 if pos is None:
                     pos = _locate_source_start_in_chunk(seg.source_start, chunk_md, search_from=0)
+                if pos is None:
+                    logger.warning(
+                        "Could not locate chapter %d source_start; using page %d "
+                        "as the start-page fallback.",
+                        seg.chapter_index,
+                        chunk_first_page,
+                    )
                 seg_positions.append(pos)
                 if pos is not None:
                     cursor = pos

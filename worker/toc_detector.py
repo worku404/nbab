@@ -890,11 +890,23 @@ def _detect_from_gemini(
                 return None
 
     sanitized = _sanitize_toc_entries(raw_items if isinstance(raw_items, list) else [])
-    active, all_marked = apply_skip_filter(sanitized)
+    grounded = [
+        entry
+        for entry in sanitized
+        if title_in_page_text(entry.title, toc_pages_md)
+    ]
+    dropped = len(sanitized) - len(grounded)
+    if dropped:
+        logger.warning(
+            "Dropped %d TOC formatter entries not present in preview source text.",
+            dropped,
+        )
+    active, all_marked = apply_skip_filter(grounded)
     logger.info(
-        "TOC formatter response sanitized: raw=%d sanitized=%d active=%d",
+        "TOC formatter response sanitized: raw=%d sanitized=%d grounded=%d active=%d",
         len(raw_items) if isinstance(raw_items, list) else 0,
         len(sanitized),
+        len(grounded),
         len(active),
     )
     if len(active) < TOC_MIN_ENTRIES:

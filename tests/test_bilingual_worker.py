@@ -843,7 +843,6 @@ def test_structured_400_retries_bisects_and_retains_source_for_bilingual_review(
         is_final_chunk=True,
         previous_tail="",
         formatter=formatter,
-        require_structured=True,
     )
 
     assert len(formatter.calls) > 2
@@ -953,7 +952,7 @@ def test_bilingual_processor_requires_groq_source_and_gemini_translation(app) ->
 def test_oversized_bilingual_chapter_parts_are_split_from_english_source(app) -> None:
     body = " ".join(
         (letter * 2100) + "."
-        for letter in ("A", "B", "C", "D", "E", "F", "G")
+        for letter in ("A", "B", "C", "D", "E", "F", "G", "H")
     )
     chapter = ClosedChapter(
         title="Long Chapter",
