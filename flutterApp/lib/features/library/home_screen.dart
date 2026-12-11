@@ -630,68 +630,64 @@ class _RecentBookCard extends StatelessWidget {
               ),
               const SizedBox(width: 14),
               Expanded(
-                child: SizedBox(
-                  height: 98,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        localizedBookText(book, 'title', language),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      localizedBookText(book, 'title', language),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        localizedBookText(book, 'author', language),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      localizedBookText(book, 'author', language),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
                       ),
-                      const Spacer(),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: LinearProgressIndicator(
-                          value: total > 0
-                              ? (completed / total).clamp(0.0, 1.0)
-                              : 0,
-                          minHeight: 7,
-                          backgroundColor: colors.surfaceContainerHighest,
-                        ),
+                    ),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: total > 0
+                            ? (completed / total).clamp(0.0, 1.0)
+                            : 0,
+                        minHeight: 7,
+                        backgroundColor: colors.surfaceContainerHighest,
                       ),
-                      const SizedBox(height: 5),
-                      Text(
-                        total > 0
-                            ? '$completed/$total · $percent%'
-                            : localized(
-                                language,
-                                'Reading in progress',
-                                'በንባብ ላይ',
-                              ),
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontSize: 11,
-                        ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      total > 0
+                          ? '$completed/$total · $percent%'
+                          : localized(
+                              language,
+                              'Reading in progress',
+                              'በንባብ ላይ',
+                            ),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontSize: 11,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        localized(
-                          language,
-                          'Continue reading →',
-                          'ማንበብ ይቀጥሉ →',
-                        ),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.primary,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                        ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      localized(language, 'Continue reading →', 'ማንበብ ይቀጥሉ →'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ],

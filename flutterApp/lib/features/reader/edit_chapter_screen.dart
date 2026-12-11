@@ -764,123 +764,86 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
             const SizedBox(width: 4),
           ],
         ),
-        body: CustomScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            Icons.phone_android,
-                            color: colors.primary,
-                            size: 20,
+        body: Column(
+          children: [
+            Material(
+              color: colors.surface,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: _buildFormattingToolbar(context),
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: _titleController,
+                      enabled: !_saving && !_switchingChapter,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        labelText: _t('Chapter title', 'የምዕራፍ ርዕስ'),
+                      ),
+                    ),
+                    if (_switchingChapter) ...[
+                      const SizedBox(height: 12),
+                      const LinearProgressIndicator(),
+                    ],
+                    if (_error != null) ...[
+                      const SizedBox(height: 12),
+                      Text(_error!, style: TextStyle(color: colors.error)),
+                    ],
+                    const SizedBox(height: 12),
+                    if (_showPreview)
+                      _buildMarkdownPreview(context)
+                    else
+                      TextField(
+                        controller: _bodyController,
+                        focusNode: _bodyFocusNode,
+                        enabled: !_saving && !_switchingChapter,
+                        minLines: 20,
+                        maxLines: null,
+                        keyboardType: TextInputType.multiline,
+                        textCapitalization: TextCapitalization.sentences,
+                        scrollPadding: const EdgeInsets.only(bottom: 120),
+                        decoration: InputDecoration(
+                          labelText: _t('Chapter content', 'የምዕራፍ ይዘት'),
+                          alignLabelWithHint: true,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              _t(
-                                'This Android app saves your edits on this device first. '
-                                    'When online, it syncs them; if the server changed, the '
-                                    'earlier server copy is kept here for recovery.',
-                                'ይህ የAndroid መተግበሪያ ለውጦችዎን መጀመሪያ በዚህ መሣሪያ ላይ '
-                                    'ያስቀምጣል። ከመስመር ላይ ሲሆኑ ያመሳስላቸዋል፤ አገልጋዩ ከተቀየረ፣ '
-                                    'የቀድሞው የአገልጋይ ቅጂ ለመመለስ እዚህ ይቀመጣል።',
-                              ),
-                              style: Theme.of(context).textTheme.bodyMedium,
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(
+                              color: colors.outlineVariant,
                             ),
                           ),
-                        ],
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(
+                              color: colors.primary,
+                              width: 1.5,
+                            ),
+                          ),
+                          errorBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: colors.error),
+                          ),
+                          focusedErrorBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(
+                              color: colors.error,
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _titleController,
-                    enabled: !_saving && !_switchingChapter,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      labelText: _t('Chapter title', 'የምዕራፍ ርዕስ'),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                ]),
-              ),
-            ),
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: _PinnedFormattingToolbarDelegate(
-                height: _showPreview ? 88 : 136,
-                child: Material(
-                  color: Theme.of(context).colorScheme.surface,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    child: _buildFormattingToolbar(context),
-                  ),
+                  ],
                 ),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  if (_showPreview)
-                    _buildMarkdownPreview(context)
-                  else
-                    TextField(
-                      controller: _bodyController,
-                      focusNode: _bodyFocusNode,
-                      enabled: !_saving && !_switchingChapter,
-                      minLines: 14,
-                      maxLines: null,
-                      keyboardType: TextInputType.multiline,
-                      textCapitalization: TextCapitalization.sentences,
-                      scrollPadding: const EdgeInsets.only(bottom: 120),
-                      decoration: InputDecoration(
-                        labelText: _t('Chapter content', 'የምዕራፍ ይዘት'),
-                        alignLabelWithHint: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: colors.outlineVariant),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(
-                            color: colors.primary,
-                            width: 1.5,
-                          ),
-                        ),
-                        errorBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: colors.error),
-                        ),
-                        focusedErrorBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(
-                            color: colors.error,
-                            width: 1.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (_switchingChapter) ...[
-                    const SizedBox(height: 12),
-                    const LinearProgressIndicator(),
-                  ],
-                  if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    Text(_error!, style: TextStyle(color: colors.error)),
-                  ],
-                ]),
               ),
             ),
           ],
@@ -910,31 +873,4 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
       ),
     );
   }
-}
-
-class _PinnedFormattingToolbarDelegate extends SliverPersistentHeaderDelegate {
-  const _PinnedFormattingToolbarDelegate({
-    required this.height,
-    required this.child,
-  });
-
-  final double height;
-  final Widget child;
-
-  @override
-  double get minExtent => height;
-
-  @override
-  double get maxExtent => height;
-
-  @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) => child;
-
-  @override
-  bool shouldRebuild(_PinnedFormattingToolbarDelegate oldDelegate) =>
-      height != oldDelegate.height || child != oldDelegate.child;
 }
