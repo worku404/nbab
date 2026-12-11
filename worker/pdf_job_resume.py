@@ -25,6 +25,7 @@ from worker.chapter_contract import ChapterPart
 from worker.chapter_validation import validate_translation_response
 from worker.formatter_errors import (
     FormatterMalformedResponseError,
+    FormatterRecoverableRequestError,
     FormatterTruncatedResponseError,
 )
 from worker.formatter_settings import DEFAULT_LOOKAHEAD
@@ -154,9 +155,47 @@ def _translate_chapter_part_with_retry(
     raise AssertionError("Translation retry loop exited without a result.")
 
 
+def _mark_translation_source_for_review(
+    processor: Any,
+    slug: str,
+    part: ChapterPart,
+) -> None:
+    """Keep the saved English source visibly reviewable when its translation cannot be generated."""
+    source = processor._book_repo.get_chapter(slug, part.chapter_id, language="en")
+    if not source:
+        raise PdfJobError(
+            f"English source for translation part {part.part_id} is not saved.",
+            code="BILINGUAL_SOURCE_MISSING",
+        )
+    note = (
+        "Amharic translation could not be generated after a recoverable provider request error. "
+        "English source was retained; review and translate this chapter manually."
+    )
+    existing_note = str(source.get("review_note") or "").strip()
+    if note in existing_note:
+        return
+    combined_note = " ".join(filter(None, (existing_note, note)))
+    processor._book_repo.upsert_appended_chapters(
+        slug,
+        [
+            {
+                "id": part.chapter_id,
+                "language": "en",
+                "title": source["title"],
+                "body_markdown": source["body"],
+                "review_note": combined_note,
+            }
+        ],
+    )
+
+
 def _validation_kind(exc: Exception) -> str:
     if isinstance(exc, FormatterTruncatedResponseError):
         return "max_tokens"
+    if isinstance(exc, FormatterRecoverableRequestError):
+        if exc.provider_code.lower() == "json_validate_failed" or exc.structured_output:
+            return "structured_output_validation"
+        return "recoverable_http_400"
     if isinstance(exc, FormatterMalformedResponseError):
         return "malformed_response"
     return "validation"
@@ -366,7 +405,10 @@ def _process_chunk_with_recovery(
             bisected = _run_bisected(_validation_kind(retry_exc))
             if bisected is not None:
                 return bisected
-            if require_structured:
+            if require_structured and not (
+                isinstance(first_exc, FormatterRecoverableRequestError)
+                or isinstance(retry_exc, FormatterRecoverableRequestError)
+            ):
                 raise
 
             logger.warning(
@@ -1072,6 +1114,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 },
             )
 
+            translation_recovery_count = 0
             for idx in range(next_chunk_index, total_chunks):
                 chunk_md = chunks[idx]
                 processor._ensure_not_cancelled(job_id)
@@ -1198,9 +1241,27 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                                 "part_count": part.part_count,
                             },
                         )
-                        translated_title, translated_markdown = _translate_chapter_part_with_retry(
-                            processor, job_id, part
-                        )
+                        try:
+                            translated_title, translated_markdown = _translate_chapter_part_with_retry(
+                                processor, job_id, part
+                            )
+                        except FormatterRecoverableRequestError as translation_exc:
+                            _mark_translation_source_for_review(processor, slug, part)
+                            translation_recovery_count += 1
+                            _emit_event(
+                                processor,
+                                job_id,
+                                "translation_fallback_retained",
+                                "translation",
+                                "English source was retained because Amharic translation failed; review is required",
+                                {
+                                    "chapter_id": part.chapter_id,
+                                    "source_chapter_index": part.source_chapter_index,
+                                    "part_index": part.part_index,
+                                    "failure_kind": _validation_kind(translation_exc),
+                                },
+                            )
+                            continue
                         processor._persist_bilingual_amharic_part(
                             slug, part, translated_title, translated_markdown
                         )
@@ -1330,6 +1391,10 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 final_stage_msg = f"Ready for draft review ({len(missing)} TOC entries need review)"
             else:
                 final_stage_msg = "Ready for draft review"
+            if translation_recovery_count:
+                final_stage_msg += (
+                    f" ({translation_recovery_count} Amharic translation(s) need review)"
+                )
 
             processor._job_repo.update_job(
                 job_id,

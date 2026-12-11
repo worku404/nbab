@@ -10,8 +10,8 @@ from typing import Callable, Optional
 from worker.language_detection import LANGUAGE_AMHARIC, detect_primary_language
 
 
-CHAPTER_SPLIT_TARGET_CHARS = 2000
-CHAPTER_SPLIT_MAX_CHARS = 3500
+CHAPTER_SPLIT_TARGET_CHARS = 3500
+CHAPTER_SPLIT_MAX_CHARS = 7000
 
 _IMAGE_LINK_RE = re.compile(r"!\[([^\]]*)\]\((?:images/)?([^)\s]+)\)")
 _MARKDOWN_SPAN_RE = re.compile(r"!?\[[^\]]*\]\([^)]+\)")

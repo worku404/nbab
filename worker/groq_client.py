@@ -10,17 +10,23 @@ import os
 import re
 import threading
 import time
-from typing import Any, Callable, Mapping, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional, Sequence
 
-if False:  # pragma: no cover - imported only for type checking
+if TYPE_CHECKING:
     from worker.toc_detector import TocEntry
 
 from worker.formatter_errors import (
     FormatterMalformedResponseError,
+    FormatterRecoverableRequestError,
     FormatterTruncatedResponseError,
 )
 from worker.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
-from worker.language_detection import LANGUAGE_MIXED, SUPPORTED_LANGUAGE_MODES
+from worker.language_detection import (
+    LANGUAGE_AMHARIC,
+    LANGUAGE_ENGLISH,
+    LANGUAGE_MIXED,
+    SUPPORTED_LANGUAGE_MODES,
+)
 from worker.prompts import (
     METADATA_SCHEMA,
     STRUCTURED_CHUNK_SCHEMA,
@@ -109,6 +115,35 @@ class GroqMalformedResponseError(GroqError, FormatterMalformedResponseError):
     """Groq returned a response that could not be parsed or used."""
 
 
+class GroqRecoverableBadRequestError(GroqError, FormatterRecoverableRequestError):
+    """A Groq HTTP 400 that can be handled by bounded request-level recovery."""
+
+    def __init__(
+        self,
+        message: str,
+        diagnostics: Optional[Mapping[str, object]] = None,
+        *,
+        structured_output: bool = False,
+    ) -> None:
+        self.diagnostics = dict(diagnostics or {})
+        FormatterRecoverableRequestError.__init__(
+            self,
+            message,
+            http_status=400,
+            provider_code=str(self.diagnostics.get("provider_code") or ""),
+            structured_output=structured_output,
+        )
+
+
+class GroqStructuredOutputError(GroqRecoverableBadRequestError):
+    """Groq rejected generated structured output with json_validate_failed."""
+
+    def __init__(
+        self, message: str, diagnostics: Optional[Mapping[str, object]] = None
+    ) -> None:
+        super().__init__(message, diagnostics, structured_output=True)
+
+
 class GroqTruncatedResponseError(
     GroqMalformedResponseError, FormatterTruncatedResponseError
 ):
@@ -130,6 +165,10 @@ def _failure_kind(exc: Exception) -> str:
         return "retry_window_exhausted"
     if isinstance(exc, GroqTruncatedResponseError):
         return "max_tokens"
+    if isinstance(exc, GroqStructuredOutputError):
+        return "structured_output_validation"
+    if isinstance(exc, GroqRecoverableBadRequestError):
+        return "recoverable_http_400"
     if isinstance(exc, GroqKeyRejectedError):
         return "key_rejected"
     if isinstance(exc, GroqPermissionError):
@@ -143,7 +182,7 @@ def _failure_kind(exc: Exception) -> str:
     return f"http_{match.group(1)}" if match else type(exc).__name__
 
 
-def _provider_error_diagnostics(raw_body: str, status: int, headers: object) -> dict[str, object]:
+def _provider_error_diagnostics(raw_body: str, status: int, headers: Any) -> dict[str, object]:
     """Extract bounded, non-secret API error and rate-limit details."""
     result: dict[str, object] = {"http_status": status}
     try:
@@ -158,6 +197,9 @@ def _provider_error_diagnostics(raw_body: str, status: int, headers: object) -> 
             result["provider_code"] = _safe_text(error["code"], 80)
         if error.get("message"):
             result["provider_message"] = _safe_text(error["message"])
+        failed_generation = error.get("failed_generation")
+        if isinstance(failed_generation, str):
+            result["failed_generation_chars"] = len(failed_generation)
 
     if "provider_message" not in result and raw_body.strip():
         # Cloudflare edge denials can be plain text or HTML rather than Groq's
@@ -218,7 +260,7 @@ def _provider_cause(diagnostics: Mapping[str, object]) -> str:
 
 def _retry_after_seconds(diagnostics: Mapping[str, object]) -> Optional[float]:
     raw = diagnostics.get("retry_after")
-    if raw is None:
+    if raw is None or isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
         return None
     try:
         return min(MAX_RETRY_AFTER_SECONDS, max(0.0, float(raw)))
@@ -720,12 +762,25 @@ class GroqFormatter:
                 raise GroqRateLimitError(
                     f"Groq API temporary HTTP {status}: {cause}", diagnostics
                 ) from exc
-            response_text = str(diagnostics.get("provider_message") or "").lower()
+            response_text = " ".join(
+                str(diagnostics.get(field) or "").lower()
+                for field in ("provider_message", "provider_code")
+            )
             if status == 400 and any(
                 term in response_text for term in ("api key", "api_key", "invalid_api_key")
             ):
                 raise GroqKeyRejectedError(
                     f"Groq API key invalid (HTTP 400): {cause}", diagnostics
+                ) from exc
+            if status == 400:
+                error_cls = (
+                    GroqStructuredOutputError
+                    if str(diagnostics.get("provider_code") or "").lower()
+                    == "json_validate_failed"
+                    else GroqRecoverableBadRequestError
+                )
+                raise error_cls(
+                    f"Groq API returned a recoverable HTTP 400: {cause}", diagnostics
                 ) from exc
             raise GroqError(f"Groq API failed with HTTP {status}: {cause}") from exc
 
@@ -772,7 +827,34 @@ class GroqFormatter:
             language_mode=self._language_mode,
             source_mode=self._source_mode,
         )
-        raw = self.generate_text(prompt, temperature=0.1, response_schema=METADATA_SCHEMA, request_label="metadata")
+        try:
+            raw = self.generate_text(
+                prompt,
+                temperature=0.1,
+                response_schema=METADATA_SCHEMA,
+                request_label="metadata",
+            )
+        except FormatterRecoverableRequestError as first_exc:
+            retry_prompt = (
+                f"PREVIOUS ATTEMPT ISSUE: {first_exc}\n"
+                "Return only a JSON object matching the requested metadata schema. "
+                "Do not include extra properties or prose.\n\n"
+                f"{prompt}"
+            )
+            try:
+                raw = self.generate_text(
+                    retry_prompt,
+                    temperature=0.1,
+                    response_schema=METADATA_SCHEMA,
+                    request_label="metadata",
+                    semantic_attempt=2,
+                )
+            except FormatterRecoverableRequestError as retry_exc:
+                logger.warning(
+                    "Groq metadata extraction failed after one guided retry; using PDF metadata defaults: %s",
+                    retry_exc,
+                )
+                return self._fallback_metadata(pdf_meta)
         parsed = _parse_json(raw, "metadata")
         if not isinstance(parsed, dict):
             raise GroqMalformedResponseError("Groq metadata response must be a JSON object.")
@@ -785,6 +867,26 @@ class GroqFormatter:
         parsed["chapter_label_en"] = str(parsed.get("chapter_label_en") or "Chapter").strip() or "Chapter"
         parsed["chapter_label_am"] = str(parsed.get("chapter_label_am") or "ምዕራፍ").strip() or "ምዕራፍ"
         return parsed
+
+    def _fallback_metadata(self, pdf_meta: Mapping[str, object]) -> dict[str, Any]:
+        title = str(pdf_meta.get("title") or "Untitled Book").strip() or "Untitled Book"
+        author = str(pdf_meta.get("author") or "").strip()
+        languages = (
+            ["am"]
+            if self._language_mode == LANGUAGE_AMHARIC
+            else (["en"] if self._language_mode == LANGUAGE_ENGLISH else ["en", "am"])
+        )
+        return {
+            "title_en": title,
+            "title_am": title,
+            "author_en": author,
+            "author_am": author,
+            "description_en": "",
+            "description_am": "",
+            "languages": languages,
+            "chapter_label_en": "Chapter",
+            "chapter_label_am": "ምዕራፍ",
+        }
 
     def extract_toc_from_pages(
         self, toc_pages_md: str, retry_reason: Optional[str] = None

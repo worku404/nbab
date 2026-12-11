@@ -286,7 +286,10 @@ document.addEventListener("DOMContentLoaded", () => {
   let isLoadingBackgroundMusic = false;
   let streamRevision = 0;
   let isAppendingChapter = false;
+  let isPrependingChapter = false;
   let failedAppendAfterChapter = null;
+  let failedPrependBeforeChapter = null;
+  let lastReaderScrollTop = readerViewport ? readerViewport.scrollTop : 0;
   const completionAttempts = new Set();
 
   let completedLaws = new Set();
@@ -1229,8 +1232,18 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  function previousSidebarChapterId(firstChapterId) {
+    return adjacentSidebarChapterId(firstChapterId, -1);
+  }
+
   function nextSidebarChapterId(lastChapterId) {
     return adjacentSidebarChapterId(lastChapterId, 1);
+  }
+
+  function isNearStreamTop() {
+    const viewportRect = readerViewport.getBoundingClientRect();
+    const streamRect = readerChapters.getBoundingClientRect();
+    return streamRect.top >= viewportRect.top - 40;
   }
 
   function isNearStreamBottom() {
@@ -1240,6 +1253,65 @@ document.addEventListener("DOMContentLoaded", () => {
       streamRect.bottom - viewportRect.bottom <=
       readerViewport.clientHeight * 1.5
     );
+  }
+
+  function prependStreamRetry(message) {
+    const status = document.createElement("div");
+    status.className = "reader-stream-status";
+    status.setAttribute("role", "status");
+    const label = document.createElement("p");
+    label.textContent = message;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "reader-stream-retry";
+    retry.textContent = currentLang === "en" ? "Retry" : "እንደገና ይሞክሩ";
+    retry.addEventListener("click", () => {
+      failedPrependBeforeChapter = null;
+      status.remove();
+      prependPreviousChapter();
+    });
+    status.append(label, retry);
+    const firstChapter = readerChapters.querySelector(".reader-chapter");
+    readerChapters.insertBefore(status, firstChapter || readerChapters.firstChild);
+  }
+
+  async function prependPreviousChapter() {
+    if (
+      isPrependingChapter ||
+      !isNearStreamTop() ||
+      !readerChapters.querySelector(".reader-chapter")
+    )
+      return;
+
+    const revision = streamRevision;
+    const firstChapter = readerChapters.querySelector(".reader-chapter");
+    const firstId = Number(firstChapter.dataset.chapterId);
+    if (failedPrependBeforeChapter === firstId) return;
+    const previousId = previousSidebarChapterId(firstId);
+    if (previousId === null) return;
+
+    isPrependingChapter = true;
+    try {
+      const data = await fetchChapterData(previousId);
+      if (revision !== streamRevision) return;
+      const currentFirstChapter = readerChapters.querySelector(".reader-chapter");
+      if (!currentFirstChapter) return;
+      readerChapters.insertBefore(createChapterCard(data), currentFirstChapter);
+      failedPrependBeforeChapter = null;
+      updateActiveChapterFromScroll();
+      updateReadProgress();
+    } catch (error) {
+      if (revision === streamRevision) {
+        failedPrependBeforeChapter = firstId;
+        prependStreamRetry(
+          currentLang === "en"
+            ? "Unable to load the previous chapter."
+            : "ያለፈውን ምዕራፍ መጫን አልተቻለም።",
+        );
+      }
+    } finally {
+      if (revision === streamRevision) isPrependingChapter = false;
+    }
   }
 
   async function appendNextChapters() {
@@ -1291,7 +1363,10 @@ document.addEventListener("DOMContentLoaded", () => {
     streamRevision += 1;
     const revision = streamRevision;
     isAppendingChapter = false;
+    isPrependingChapter = false;
     failedAppendAfterChapter = null;
+    failedPrependBeforeChapter = null;
+    lastReaderScrollTop = 0;
     showStreamStatus(strings().chapterLoading);
     readerViewport.scrollTop = 0;
     try {
@@ -1611,6 +1686,9 @@ document.addEventListener("DOMContentLoaded", () => {
         scrollUpdatePending = true;
         window.requestAnimationFrame(() => {
           scrollUpdatePending = false;
+          const currentScrollTop = readerViewport.scrollTop;
+          const scrollingUp = currentScrollTop < lastReaderScrollTop;
+          lastReaderScrollTop = currentScrollTop;
           const chapterBeforeScroll = activeChapterCard();
           const viewportBottom = readerViewport.getBoundingClientRect().bottom;
           if (
@@ -1633,6 +1711,7 @@ document.addEventListener("DOMContentLoaded", () => {
           ) {
             completeCurrentLaw(currentLawId);
           }
+          if (scrollingUp) prependPreviousChapter();
           appendNextChapters();
         });
       },

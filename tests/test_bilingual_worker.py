@@ -2,15 +2,23 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
 from app.services.pdf_jobs import JobStatus, PdfJobError
-from worker.chapter_accumulator import ChunkValidationError, ClosedChapter
+from worker.chapter_accumulator import (
+    ChapterContinuationAccumulator,
+    ChunkValidationError,
+    ClosedChapter,
+)
 from worker.chapter_contract import ChapterPart, calculate_source_hash
 from worker.chapter_validation import validate_translation_response
-from worker.formatter_errors import FormatterAlignmentError
+from worker.formatter_errors import (
+    FormatterAlignmentError,
+    FormatterRecoverableRequestError,
+)
 from worker.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
 from worker.gemini_client import GeminiConfig
 from worker.groq_client import (
@@ -18,11 +26,20 @@ from worker.groq_client import (
     GroqConfig,
     GroqConfigError,
     GroqFormatter,
+    GroqKeyRejectedError,
     GroqRateLimitError,
+    GroqRecoverableBadRequestError,
     GroqRetryWindowExceededError,
+    GroqStructuredOutputError,
 )
 from worker.pdf_pipeline import ExtractedBook, PdfExtractor, PdfJobProcessor
-from worker.pdf_job_resume import _structured_segment_indices, _validate_segment_alignment
+from worker.pdf_job_resume import (
+    _mark_translation_source_for_review,
+    _process_chunk_with_recovery,
+    _structured_segment_indices,
+    _translate_chapter_part_with_retry,
+    _validate_segment_alignment,
+)
 from worker.toc_detector import TocDetectionResult, TocEntry
 
 
@@ -323,6 +340,234 @@ def test_groq_retry_window_caps_attempt_time_and_total_retry_time(monkeypatch) -
     assert clock.now == 5.0
 
 
+def test_groq_http_400s_are_classified_for_recovery_without_mislabeling_keys() -> None:
+    class FakeStatusError(Exception):
+        def __init__(self, body: str) -> None:
+            super().__init__("bad request")
+            self.status_code = 400
+            self.response = SimpleNamespace(text=body, headers={})
+
+    class FakeRateLimitError(Exception):
+        pass
+
+    class FakeAuthenticationError(Exception):
+        pass
+
+    class FakePermissionDeniedError(Exception):
+        pass
+
+    class FakeAPITimeoutError(Exception):
+        pass
+
+    class FakeAPIConnectionError(Exception):
+        pass
+
+    class FakeSDK:
+        RateLimitError = FakeRateLimitError
+        AuthenticationError = FakeAuthenticationError
+        PermissionDeniedError = FakePermissionDeniedError
+        APITimeoutError = FakeAPITimeoutError
+        APIConnectionError = FakeAPIConnectionError
+        APIStatusError = FakeStatusError
+
+    def failing_formatter(body: str) -> GroqFormatter:
+        formatter = GroqFormatter(
+            config=GroqConfig(
+                api_keys=("test-groq-key",),
+                api_key_names=("GROQ_API_KEY",),
+            )
+        )
+
+        def fail_create(**_kwargs: Any) -> None:
+            raise FakeStatusError(body)
+
+        fake_client = SimpleNamespace(
+            with_options=lambda **_kwargs: SimpleNamespace(
+                chat=SimpleNamespace(
+                    completions=SimpleNamespace(
+                        with_raw_response=SimpleNamespace(create=fail_create)
+                    )
+                )
+            )
+        )
+        formatter._groq_sdk = cast(Any, FakeSDK)
+        formatter._client = cast(Any, fake_client)
+        return formatter
+
+    structured = failing_formatter(
+        json.dumps(
+            {
+                "error": {
+                    "code": "json_validate_failed",
+                    "message": "Generated JSON did not match the schema",
+                    "failed_generation": "private generated text",
+                }
+            }
+        )
+    )
+    with pytest.raises(GroqStructuredOutputError) as structured_error:
+        structured._call_api(
+            "test-groq-key", "prompt", 0.1, None, "structured_chunk=1", 1, 1, None, 30
+        )
+    assert isinstance(structured_error.value, FormatterRecoverableRequestError)
+    assert structured_error.value.provider_code == "json_validate_failed"
+    assert structured_error.value.diagnostics["failed_generation_chars"] == len(
+        "private generated text"
+    )
+    assert "private generated text" not in str(structured_error.value)
+
+    other_bad_request = failing_formatter(
+        '{"error":{"code":"invalid_request_error","message":"Unsupported request option"}}'
+    )
+    with pytest.raises(GroqRecoverableBadRequestError) as request_error:
+        other_bad_request._call_api(
+            "test-groq-key", "prompt", 0.1, None, "metadata", 1, 1, None, 30
+        )
+    assert request_error.value.http_status == 400
+    assert request_error.value.provider_code == "invalid_request_error"
+
+    invalid_key = failing_formatter(
+        '{"error":{"code":"invalid_api_key","message":"Invalid API key"}}'
+    )
+    with pytest.raises(GroqKeyRejectedError):
+        invalid_key._call_api(
+            "test-groq-key", "prompt", 0.1, None, "metadata", 1, 1, None, 30
+        )
+
+
+def test_groq_metadata_400_retries_once_then_uses_pdf_metadata(monkeypatch) -> None:
+    formatter = GroqFormatter(
+        config=GroqConfig(
+            api_keys=("test-groq-key",),
+            api_key_names=("GROQ_API_KEY",),
+        )
+    )
+    calls: list[dict[str, Any]] = []
+
+    def reject_metadata(prompt: str, **kwargs: Any) -> str:
+        calls.append({"prompt": prompt, **kwargs})
+        raise GroqStructuredOutputError(
+            "Groq API returned a recoverable HTTP 400: code=json_validate_failed"
+        )
+
+    monkeypatch.setattr(formatter, "generate_text", reject_metadata)
+    metadata = formatter.extract_metadata("front matter", {"title": "PDF title", "author": "PDF author"})
+
+    assert len(calls) == 2
+
+    assert calls[1]["semantic_attempt"] == 2
+    assert "PREVIOUS ATTEMPT ISSUE" in calls[1]["prompt"]
+    assert metadata["title_en"] == "PDF title"
+    assert metadata["author_en"] == "PDF author"
+    assert metadata["description_en"] == ""
+
+
+def test_structured_400_retries_bisects_and_retains_source_for_bilingual_review() -> None:
+    source_parts = [
+        f"Retention sentence number {index} includes unique source content for review."
+        for index in range(20)
+    ]
+    chunk_md = "<!-- page 1 -->\n\n".join(source_parts)
+
+    class AlwaysBadRequestFormatter:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+        def process_structured_chunk(self, **kwargs: Any) -> dict[str, Any]:
+            self.calls.append(kwargs)
+            raise GroqStructuredOutputError(
+                "Groq API returned a recoverable HTTP 400: code=json_validate_failed"
+            )
+
+    formatter = AlwaysBadRequestFormatter()
+    processor = SimpleNamespace(
+        _formatter=formatter,
+        _job_repo=SimpleNamespace(add_event=lambda *_args, **_kwargs: None),
+    )
+    accumulator = ChapterContinuationAccumulator([TocEntry(1, "1", "First Chapter", 1)])
+    closed, _tail, _indices = _process_chunk_with_recovery(
+        processor=processor,
+        job_id="job-400",
+        accumulator=accumulator,
+        chunk_md=chunk_md,
+        chunk_index=0,
+        total_chunks=1,
+        is_scanned=False,
+        text_only_scanned_pdf=True,
+        is_final_chunk=True,
+        previous_tail="",
+        formatter=formatter,
+        require_structured=True,
+    )
+
+    assert len(formatter.calls) > 2
+    assert formatter.calls[1]["request_attempt"] == 2
+    assert len(closed) == 1
+    assert all(part in closed[0].markdown for part in source_parts)
+    assert "Raw source text was retained" in closed[0].review_note
+
+
+def test_bilingual_translation_400_retries_and_keeps_english_source_for_review() -> None:
+    part = ChapterPart(
+        job_id="translation-400",
+        chapter_id=1,
+        source_chapter_index=1,
+        part_index=1,
+        part_count=1,
+        title_en="Chapter One",
+        source_markdown="Original English source remains available.",
+        source_hash=calculate_source_hash(
+            source_chapter_index=1,
+            part_index=1,
+            source_markdown="Original English source remains available.",
+        ),
+        start_page=1,
+        end_page=1,
+    )
+
+    class AlwaysBadRequestTranslationFormatter:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+        def translate_chapter_part(self, chapter_part: ChapterPart, **kwargs: Any) -> dict[str, str]:
+            self.calls.append(kwargs)
+            raise GroqStructuredOutputError(
+                "Groq API returned a recoverable HTTP 400: code=json_validate_failed"
+            )
+
+    source_row = {
+        "title": "Chapter One",
+        "body": part.source_markdown,
+        "review_note": "",
+    }
+    writes: list[list[dict[str, Any]]] = []
+
+    class FakeBookRepository:
+        def get_chapter(self, _slug: str, _chapter_id: int, language: str) -> dict[str, str] | None:
+            return source_row if language == "en" else None
+
+        def upsert_appended_chapters(self, _slug: str, rows: list[dict[str, Any]]) -> None:
+            writes.append(rows)
+            source_row["review_note"] = rows[0]["review_note"]
+
+    formatter = AlwaysBadRequestTranslationFormatter()
+    processor = SimpleNamespace(
+        _translation_formatter=formatter,
+        _ensure_not_cancelled=lambda _job_id: None,
+        _book_repo=FakeBookRepository(),
+    )
+    with pytest.raises(GroqStructuredOutputError):
+        _translate_chapter_part_with_retry(processor, "translation-400", part)
+
+    _mark_translation_source_for_review(processor, "book", part)
+
+    assert len(formatter.calls) == 2
+    assert formatter.calls[1]["request_attempt"] == 2
+    assert len(writes) == 1
+    assert writes[0][0]["body_markdown"] == part.source_markdown
+    assert "Amharic translation could not be generated" in source_row["review_note"]
+
+
 def test_bilingual_segment_alignment_ignores_blank_chapter_content() -> None:
     source = {
         "segments": [
@@ -362,7 +607,7 @@ def test_bilingual_processor_requires_groq_source_and_gemini_translation(app) ->
 def test_oversized_bilingual_chapter_parts_are_split_from_english_source(app) -> None:
     body = " ".join(
         (letter * 2100) + "."
-        for letter in ("A", "B", "C")
+        for letter in ("A", "B", "C", "D", "E", "F", "G")
     )
     chapter = ClosedChapter(
         title="Long Chapter",
