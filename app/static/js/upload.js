@@ -1,4 +1,4 @@
-/* PDF Upload & Direct Storage Transfer (v3.0.0) */
+/* PDF Upload & Direct Storage Transfer (v3.0.2) */
 (function () {
     'use strict';
 
@@ -50,6 +50,7 @@
         if (!form) return;
 
         const fileInput = document.getElementById('pdf-file-input');
+        const sourceLanguageSelect = document.getElementById('pdf-source-language');
         const dropzone = document.getElementById('pdf-dropzone');
         const fileNameEl = document.getElementById('pdf-file-name');
         const fileMetaEl = document.getElementById('pdf-file-meta');
@@ -200,6 +201,7 @@
                         filename: selectedFile.name,
                         file_size_bytes: selectedFile.size,
                         content_type: 'application/pdf',
+                        source_language: sourceLanguageSelect ? sourceLanguageSelect.value : 'auto',
                     }),
                 });
                 const presignData = await presignResp.json();

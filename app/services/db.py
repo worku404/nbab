@@ -267,6 +267,7 @@ class DatabaseService:
                     progress_percent INTEGER NOT NULL DEFAULT 0,
                     error_message TEXT,
                     translate_to_amharic INTEGER NOT NULL DEFAULT 0,
+                    source_language VARCHAR(8) NOT NULL DEFAULT 'auto',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (owner_username) REFERENCES users(username) ON DELETE CASCADE
@@ -440,6 +441,7 @@ class DatabaseService:
                     progress_percent INTEGER NOT NULL DEFAULT 0,
                     error_message TEXT,
                     translate_to_amharic INTEGER NOT NULL DEFAULT 0,
+                    source_language TEXT NOT NULL DEFAULT 'auto',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (owner_username) REFERENCES users(username) ON DELETE CASCADE
@@ -669,6 +671,25 @@ class DatabaseService:
                     )
             cursor.execute(
                 "INSERT INTO schema_migrations (name) VALUES ('v8_pdf_jobs_book_deleted')"
+            )
+
+        cursor.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = 'v9_pdf_jobs_source_language'"
+        )
+        if cursor.fetchone() is None:
+            if self.is_postgres():
+                cursor.execute(
+                    "ALTER TABLE pdf_jobs ADD COLUMN IF NOT EXISTS source_language VARCHAR(8) NOT NULL DEFAULT 'auto'"
+                )
+            else:
+                cursor.execute("PRAGMA table_info(pdf_jobs)")
+                cols = {row[1] for row in cursor.fetchall()}
+                if "source_language" not in cols:
+                    cursor.execute(
+                        "ALTER TABLE pdf_jobs ADD COLUMN source_language TEXT NOT NULL DEFAULT 'auto'"
+                    )
+            cursor.execute(
+                "INSERT INTO schema_migrations (name) VALUES ('v9_pdf_jobs_source_language')"
             )
 
         conn.commit()

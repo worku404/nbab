@@ -34,23 +34,20 @@ endblock %} {% block content %}
                 </span>
                 <div class="upload-promise-copy">
                     <strong
-                        data-am="Automatic የአማርኛ ትርጉም"
-                        data-en="Automatic Amharic translation"
+                        data-am="ለቋንቋው የሚስማማ ሂደት"
+                        data-en="Language-aware processing"
                     >
-                        {{ 'Automatic Amharic translation' if ui_lang == 'en'
-                        else 'Automatic የአማርኛ ትርጉም' }}
+                        {{ 'Language-aware processing' if ui_lang == 'en' else
+                        'ለቋንቋው የሚስማማ ሂደት' }}
                     </strong>
                     <p
-                        data-am="የጸዳውን የእንግሊዝኛ ዋና
-                        ጽሑፍና ሙሉ የአማርኛ ትርጉሙን ለማግኘት የእንግሊዝኛ PDF ያስገቡ።"
-                        data-en="Upload an English PDF to get a cleaned version of
-                        the original English text and its complete Amharic
-                        translation."
+                        data-am="የእንግሊዝኛ PDF በእንግሊዝኛና በአማርኛ ይዘጋጃል፤ የአማርኛ PDF ደግሞ በአማርኛው ይጸዳል።"
+                        data-en="English PDFs keep the English text and get an Amharic translation; Amharic PDFs are cleaned in Amharic."
                     >
-                        {{ 'Upload an English PDF to get a cleaned version of
-                        the original English text and its complete Amharic
-                        translation.' if ui_lang == 'en' else 'የጸዳውን የእንግሊዝኛ ዋና
-                        ጽሑፍና ሙሉ የአማርኛ ትርጉሙን ለማግኘት የእንግሊዝኛ PDF ያስገቡ።' }}
+                        {{ 'English PDFs keep the English text and get an Amharic
+                        translation; Amharic PDFs are cleaned in Amharic.' if
+                        ui_lang == 'en' else 'የእንግሊዝኛ PDF በእንግሊዝኛና በአማርኛ ይዘጋጃል፤
+                        የአማርኛ PDF ደግሞ በአማርኛው ይጸዳል።' }}
                     </p>
                 </div>
             </li>
@@ -182,6 +179,25 @@ endblock %} {% block content %}
             data-max-bytes="{{ max_size_mb * 1024 * 1024 }}"
             data-blocked="{{ 'true' if (active_job or (not is_admin and remaining_today == 0)) else 'false' }}"
         >
+            <div class="form-group upload-source-language-field">
+                <label
+                    for="pdf-source-language"
+                    data-am="የመጽሐፉ ቋንቋ"
+                    data-en="Book language"
+                    >{{ 'Book language' if ui_lang == 'en' else 'የመጽሐፉ ቋንቋ' }}</label
+                >
+                <select id="pdf-source-language" name="source_language">
+                    <option value="auto" data-am="በራስ-ሰር ይለይ" data-en="Detect automatically">
+                        {{ 'Detect automatically' if ui_lang == 'en' else 'በራስ-ሰር ይለይ' }}
+                    </option>
+                    <option value="en" data-am="እንግሊዝኛ — ወደ አማርኛም ተርጉም" data-en="English — also translate to Amharic">
+                        {{ 'English — also translate to Amharic' if ui_lang == 'en' else 'እንግሊዝኛ — ወደ አማርኛም ተርጉም' }}
+                    </option>
+                    <option value="am" data-am="አማርኛ — በአማርኛው አጽዳ" data-en="Amharic — clean the original">
+                        {{ 'Amharic — clean the original' if ui_lang == 'en' else 'አማርኛ — በአማርኛው አጽዳ' }}
+                    </option>
+                </select>
+            </div>
             <label
                 for="pdf-file-input"
                 class="upload-dropzone"
@@ -361,5 +377,5 @@ endblock %} {% block content %}
     {% endif %} {% endif %}
 </section>
 {% endblock %} {% block scripts %}
-<script src="{{ url_for('static', filename='js/upload.js') }}?v=3.0.1"></script>
+<script src="{{ url_for('static', filename='js/upload.js') }}?v=3.0.2"></script>
 {% endblock %}

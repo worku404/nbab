@@ -22,7 +22,11 @@ from worker.chapter_builder import ChapterBuilder
 from worker.chapter_contract import ChapterPart, calculate_source_hash
 from worker.formatter_protocol import TextFormatter, TranslationFormatter
 from worker.pdf_job_artifacts import PersistedPdfArtifacts
-from worker.language_detection import LANGUAGE_ENGLISH, detect_primary_language
+from worker.language_detection import (
+    LANGUAGE_AMHARIC,
+    LANGUAGE_ENGLISH,
+    detect_primary_language,
+)
 from worker.toc_detector import (
     TOC_BACK_SCAN_PAGES,
     TOC_SCAN_MAX_PAGES,
@@ -40,6 +44,10 @@ PDF_EXTRACTION_MAX_WORKERS = 3
 ENGLISH_ONLY_TRANSLATION_ERROR = (
     "The provided PDF is Amharic or unknown book. "
     "Upload another book and try again (only English books are supported)."
+)
+LANGUAGE_SELECTION_ERROR = (
+    "Could not confidently identify this PDF as English or Amharic. "
+    "Choose the source language and upload again."
 )
 
 
@@ -88,6 +96,7 @@ class PdfExtractor(ABC):
         language_callback: Optional[Callable[[str, str], None]] = None,
         preview_progress_callback: Optional[Callable[[int, int], None]] = None,
         require_english_only: bool = False,
+        allow_amharic_native: bool = False,
     ) -> TocDetectionResult:
         """Detect TOC from bookmarks or bounded preview pages; returns source='none' if absent."""
 
@@ -214,6 +223,7 @@ class PyMuPdfExtractor(PdfExtractor):
         language_callback: Optional[Callable[[str, str], None]] = None,
         preview_progress_callback: Optional[Callable[[int, int], None]] = None,
         require_english_only: bool = False,
+        allow_amharic_native: bool = False,
     ) -> TocDetectionResult:
         if hasattr(formatter, "set_prompt_context"):
             formatter.set_prompt_context("mixed", "mixed")
@@ -241,7 +251,7 @@ class PyMuPdfExtractor(PdfExtractor):
                     doc[i].get_text("text")
                     for i in range(min(page_count, TOC_SCAN_MAX_PAGES))
                 ).strip()
-                if require_english_only
+                if require_english_only or allow_amharic_native
                 else ""
             )
         finally:
@@ -250,16 +260,19 @@ class PyMuPdfExtractor(PdfExtractor):
         # Fast path: check embedded PDF bookmarks before running any preview OCR
         bookmark_check = detect_toc(raw_markdown="", pdf_toc=pdf_toc, formatter=formatter)
         if bookmark_check.source == "bookmarks" and bookmark_check.entries:
-            if not require_english_only:
+            if not require_english_only and not allow_amharic_native:
                 return bookmark_check
             if quick_preview_text:
                 quick_lang = detect_primary_language(quick_preview_text)
                 if (quick_lang.ethiopic_letters + quick_lang.latin_letters) >= 20:
-                    if quick_lang.mode != LANGUAGE_ENGLISH:
-                        raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)
                     if language_callback is not None:
                         language_callback(quick_lang.mode, "opening_pages")
-                    return bookmark_check
+                    if require_english_only and quick_lang.mode != LANGUAGE_ENGLISH:
+                        raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)
+                    if quick_lang.mode == LANGUAGE_ENGLISH or (
+                        allow_amharic_native and quick_lang.mode == LANGUAGE_AMHARIC
+                    ):
+                        return bookmark_check
 
         mod = self._load_extractor_module()
         preview_dir = work_dir / "toc_preview"

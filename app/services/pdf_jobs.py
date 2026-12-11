@@ -71,6 +71,7 @@ class PdfJobRepository:
             "progress_percent": int(row["progress_percent"]),
             "error_message": row["error_message"],
             "translate_to_amharic": bool(row["translate_to_amharic"]),
+            "source_language": str(row["source_language"] or "auto"),
             "book_deleted": bool(row["book_deleted"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
@@ -145,9 +146,17 @@ class PdfJobRepository:
         pdf_sha256: Optional[str] = None,
         is_admin: bool = False,
         translate_to_amharic: bool = False,
+        source_language: str = "auto",
     ) -> dict[str, Any]:
         if not isinstance(translate_to_amharic, bool):
             raise PdfJobValidationError("translate_to_amharic must be a boolean.")
+        if not isinstance(source_language, str) or source_language.strip().lower() not in {"auto", "en", "am"}:
+            raise PdfJobValidationError("source_language must be 'auto', 'en', or 'am'.")
+        source_language = source_language.strip().lower()
+        if source_language == "am" and translate_to_amharic:
+            raise PdfJobValidationError(
+                "An Amharic source cannot also request English-to-Amharic translation."
+            )
         self.validate_upload_request(owner_username, file_size_bytes, is_admin=is_admin)
         if not pdf_b2_key or not pdf_b2_key.strip():
             raise PdfJobValidationError("pdf_b2_key is required.")
@@ -159,8 +168,8 @@ class PdfJobRepository:
                 INSERT INTO pdf_jobs (
                     job_id, owner_username, pdf_b2_key, pdf_sha256,
                     file_size_bytes, status, stage_message, progress_percent,
-                    translate_to_amharic
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    translate_to_amharic, source_language
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     job_id,
@@ -172,6 +181,7 @@ class PdfJobRepository:
                     "Waiting for PDF upload",
                     0,
                     1 if translate_to_amharic else 0,
+                    source_language,
                 ),
             )
             cur.close()
@@ -368,6 +378,7 @@ class PdfJobRepository:
         book_slug: Optional[str] = None,
         page_count: Optional[int] = None,
         is_scanned: Optional[bool] = None,
+        source_language: Optional[str] = None,
         error_message: Optional[str] = None,
         clear_error: bool = False,
         allow_from_failed: bool = False,
@@ -391,6 +402,13 @@ class PdfJobRepository:
             fields["page_count"] = page_count
         if is_scanned is not None:
             fields["is_scanned"] = 1 if is_scanned else 0
+        if source_language is not None:
+            if not isinstance(source_language, str):
+                raise PdfJobValidationError("source_language must be 'auto', 'en', or 'am'.")
+            normalized_language = source_language.strip().lower()
+            if normalized_language not in {"auto", "en", "am"}:
+                raise PdfJobValidationError("source_language must be 'auto', 'en', or 'am'.")
+            fields["source_language"] = normalized_language
         if error_message is not None:
             fields["error_message"] = error_message
         elif clear_error or status == JobStatus.COMPLETED:

@@ -60,7 +60,7 @@ def _make_storage(fake_s3):
     )
 
 
-def test_presign_and_upload_page_support_translate_to_amharic(tmp_path, monkeypatch):
+def test_presign_and_upload_page_support_source_language(tmp_path, monkeypatch):
     monkeypatch.delenv("NEON_DB", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setenv("PDF_RUNTIME", "local")
@@ -83,8 +83,9 @@ def test_presign_and_upload_page_support_translate_to_amharic(tmp_path, monkeypa
 
     page_html = client.get("/upload").data.decode("utf-8")
     assert 'id="upload-submit-btn"' in page_html
-    assert 'id="upload-translate-btn"' in page_html
-    assert "Translate English" in page_html
+    assert 'id="pdf-source-language"' in page_html
+    assert 'value="en"' in page_html
+    assert 'value="am"' in page_html
 
     bad_resp = client.post(
         "/api/uploads/presign",
@@ -103,7 +104,7 @@ def test_presign_and_upload_page_support_translate_to_amharic(tmp_path, monkeypa
             "filename": "english.pdf",
             "file_size_bytes": 2048,
             "content_type": "application/pdf",
-            "translate_to_amharic": True,
+            "source_language": "en",
         },
     )
     assert ok_resp.status_code == 200
@@ -112,7 +113,7 @@ def test_presign_and_upload_page_support_translate_to_amharic(tmp_path, monkeypa
     with app.app_context():
         job = app.pdf_job_repository.get_job(job_id)
         assert job is not None
-        assert job["translate_to_amharic"] is True
+        assert job["source_language"] == "en"
 
         with pytest.raises(PdfJobValidationError, match="boolean"):
             app.pdf_job_repository.create_job(
@@ -216,19 +217,33 @@ def test_pymupdf_detect_toc_rejects_amharic_with_bookmarks_early(tmp_path):
     page1.insert_text((72, 72), "Amharic test")
     # Insert Ethiopic directly via unicode-capable font or htmlbox if available
     page2 = doc.new_page()
-    page2.insert_htmlbox(fitz.Rect(72, 72, 500, 300), "<p>ይህ የአማርኛ መጽሐፍ ነው። በዚህ ምዕራፍ ውስጥ ስለ ትኩረት እና ትዕግሥት እንማራለን።</p>")
+    amharic_preview = "ይህ የአማርኛ መጽሐፍ ነው። በዚህ ምዕራፍ ውስጥ ስለ ትኩረት እና ትዕግሥት እንማራለን።"
+    page2.insert_htmlbox(
+        fitz.Rect(72, 72, 500, 300),
+        f"<p>{amharic_preview} {amharic_preview} {amharic_preview}</p>",
+    )
     doc.set_toc([[1, "Chapter 1", 1], [1, "Chapter 2", 2]])
     doc.save(str(pdf_path))
     doc.close()
 
     extractor = PyMuPdfExtractor()
+    formatter = GeminiFormatter(config=GeminiConfig(api_keys=("k1",)))
     with pytest.raises(PdfExtractionError, match="only English books are supported"):
         extractor.detect_toc(
             pdf_path,
             tmp_path / "work",
-            formatter=GeminiFormatter(config=GeminiConfig(api_keys=("k1",))),
+            formatter=formatter,
             require_english_only=True,
         )
+
+    native_result = extractor.detect_toc(
+        pdf_path,
+        tmp_path / "native-work",
+        formatter=formatter,
+        allow_amharic_native=True,
+    )
+    assert native_result.source == "bookmarks"
+    assert len(native_result.entries) == 2
 
 
 def test_translate_job_rejects_amharic_and_translates_english_end_to_end(tmp_path, monkeypatch):
@@ -258,6 +273,7 @@ def test_translate_job_rejects_amharic_and_translates_english_end_to_end(tmp_pat
             language_callback=None,
             preview_progress_callback=None,
             require_english_only=False,
+            allow_amharic_native=False,
         ):
             if require_english_only and "ይህ" in self._extracted.raw_markdown:
                 raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)

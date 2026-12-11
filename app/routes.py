@@ -1034,6 +1034,7 @@ def presign_pdf_upload():
             file_size_bytes=raw_size,
             pdf_sha256=pdf_sha256,
             is_admin=is_admin,
+            source_language=data.get('source_language', 'auto'),
         )
     except PdfJobValidationError as exc:
         return jsonify({'error': str(exc)}), 400

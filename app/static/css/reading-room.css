@@ -1228,6 +1228,20 @@ html[lang="am"] .upload-eyebrow {
     gap: 1rem;
 }
 
+.upload-source-language-field {
+    margin-bottom: 0.25rem;
+}
+
+.upload-source-language-field select {
+    width: 100%;
+    min-height: 46px;
+    padding: 0.65rem 0.9rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: 10px;
+    background: var(--paper);
+    color: var(--ink);
+}
+
 .upload-card-title {
     font-family: var(--font-display);
     font-size: 1.25rem;

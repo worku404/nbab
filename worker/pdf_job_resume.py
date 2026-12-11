@@ -30,9 +30,14 @@ from worker.formatter_errors import (
     FormatterTruncatedResponseError,
 )
 from worker.formatter_settings import DEFAULT_LOOKAHEAD
-from worker.language_detection import LANGUAGE_ENGLISH, LANGUAGE_MIXED, detect_primary_language
+from worker.language_detection import (
+    LANGUAGE_AMHARIC,
+    LANGUAGE_ENGLISH,
+    LANGUAGE_MIXED,
+    detect_primary_language,
+)
 from worker.pdf_job_artifacts import PersistedPdfArtifacts, build_archive, read_archive
-from worker.pdf_pipeline import ENGLISH_ONLY_TRANSLATION_ERROR
+from worker.pdf_pipeline import ENGLISH_ONLY_TRANSLATION_ERROR, LANGUAGE_SELECTION_ERROR
 from worker.toc_detector import (
     TOC_SCAN_MAX_PAGES,
     PdfExtractionError,
@@ -519,8 +524,21 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
     job = processor._job_repo.get_job(job_id)
     if not job:
         raise PdfJobError(f"PDF job '{job_id}' not found.", code="JOB_NOT_FOUND")
-    bilingual = processor._translation_formatter is not None
-    translate_to_amharic = bool(job.get("translate_to_amharic", False)) and not bilingual
+    requested_source_language = str(job.get("source_language") or "auto").strip().lower()
+    if requested_source_language not in {"auto", "en", "am"}:
+        raise PdfJobError(
+            f"PDF job {job_id} has an unsupported source language '{requested_source_language}'."
+        )
+    requested_translation = bool(job.get("translate_to_amharic", False))
+    native_amharic = requested_source_language == "am"
+    if native_amharic and requested_translation:
+        raise PdfJobError(
+            "An Amharic source cannot also request English-to-Amharic translation."
+        )
+    bilingual = processor._translation_formatter is not None and not native_amharic
+    translate_to_amharic = requested_translation and not bilingual
+    auto_language_route = requested_source_language == "auto" and not requested_translation
+    require_english_source = requested_source_language == "en" or requested_translation
     if job["status"] == JobStatus.CANCELLING:
         # A remote workflow may start after the user already requested cancel.
         # Confirm that state here so it cannot remain "Cancelling" forever.
@@ -606,7 +624,9 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
         processor._formatter.set_cancel_check(lambda: processor._ensure_not_cancelled(job_id))
     if bilingual:
         translation_formatter = processor._translation_formatter
-        if not callable(getattr(translation_formatter, "translate_chapter_part", None)):
+        if translation_formatter is None or not callable(
+            getattr(translation_formatter, "translate_chapter_part", None)
+        ):
             raise TypeError("The bilingual translation formatter must translate canonical chapter parts.")
         if hasattr(translation_formatter, "set_retry_observer"):
             translation_formatter.set_retry_observer(observe_provider_retry)
@@ -683,6 +703,8 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 language_mode = artifacts.language_mode or detect_primary_language(
                     artifacts.cleaned_markdown
                 ).mode
+                if native_amharic:
+                    language_mode = LANGUAGE_AMHARIC
                 source_mode = "ocr" if artifacts.is_scanned else "native"
                 if hasattr(processor._formatter, "set_prompt_context"):
                     if translate_to_amharic:
@@ -691,7 +713,11 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         )
                     else:
                         processor._formatter.set_prompt_context(language_mode, source_mode)
-                if bilingual and hasattr(processor._translation_formatter, "set_prompt_context"):
+                if (
+                    bilingual
+                    and processor._translation_formatter is not None
+                    and hasattr(processor._translation_formatter, "set_prompt_context")
+                ):
                     processor._translation_formatter.set_prompt_context(
                         language_mode, source_mode, translate_to_amharic=True
                     )
@@ -779,23 +805,15 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         {"language_mode": language_mode, "sample": sample},
                     )
 
-                if translate_to_amharic or bilingual:
-                    toc_result = processor._extractor.detect_toc(
-                        local_pdf,
-                        work_dir,
-                        processor._formatter,
-                        language_callback=report_detected_language,
-                        preview_progress_callback=report_toc_preview_progress,
-                        require_english_only=True,
-                    )
-                else:
-                    toc_result = processor._extractor.detect_toc(
-                        local_pdf,
-                        work_dir,
-                        processor._formatter,
-                        language_callback=report_detected_language,
-                        preview_progress_callback=report_toc_preview_progress,
-                    )
+                toc_result = processor._extractor.detect_toc(
+                    local_pdf,
+                    work_dir,
+                    processor._formatter,
+                    language_callback=report_detected_language,
+                    preview_progress_callback=report_toc_preview_progress,
+                    require_english_only=require_english_source,
+                    allow_amharic_native=native_amharic or auto_language_route,
+                )
                 processor._ensure_not_cancelled(job_id)
 
                 if toc_result.entries:
@@ -909,7 +927,30 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
 
                 language_detection = detect_primary_language(cleaned_raw)
                 language_mode = language_detection.mode
-                if (translate_to_amharic or bilingual) and language_mode != LANGUAGE_ENGLISH:
+                if native_amharic:
+                    language_mode = LANGUAGE_AMHARIC
+                    bilingual = False
+                elif auto_language_route:
+                    if language_mode == LANGUAGE_AMHARIC:
+                        native_amharic = True
+                        bilingual = False
+                        language_mode = LANGUAGE_AMHARIC
+                        processor._job_repo.update_job(
+                            job_id,
+                            status=JobStatus.EXTRACTING,
+                            source_language="am",
+                            return_updated=False,
+                        )
+                    elif language_mode == LANGUAGE_ENGLISH:
+                        processor._job_repo.update_job(
+                            job_id,
+                            status=JobStatus.EXTRACTING,
+                            source_language="en",
+                            return_updated=False,
+                        )
+                    else:
+                        raise PdfExtractionError(LANGUAGE_SELECTION_ERROR)
+                elif require_english_source and language_mode != LANGUAGE_ENGLISH:
                     raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)
                 report_detected_language(language_mode, "full_document")
                 source_mode = "ocr" if extracted.is_scanned else "native"
@@ -920,7 +961,11 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         )
                     else:
                         processor._formatter.set_prompt_context(language_mode, source_mode)
-                if bilingual and hasattr(processor._translation_formatter, "set_prompt_context"):
+                if (
+                    bilingual
+                    and processor._translation_formatter is not None
+                    and hasattr(processor._translation_formatter, "set_prompt_context")
+                ):
                     processor._translation_formatter.set_prompt_context(
                         language_mode, source_mode, translate_to_amharic=True
                     )
@@ -1091,7 +1136,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     if bilingual
                     else (
                         ["am"]
-                        if translate_to_amharic
+                        if translate_to_amharic or native_amharic
                         else [str(lang).strip().lower() for lang in meta["languages"] if str(lang).strip()]
                     )
                 )
@@ -1143,7 +1188,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 if bilingual
                 else (
                     ["am"]
-                    if translate_to_amharic
+                    if translate_to_amharic or native_amharic
                     else [str(lang).strip().lower() for lang in meta["languages"] if str(lang).strip()]
                 )
             )

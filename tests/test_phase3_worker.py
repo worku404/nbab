@@ -102,6 +102,7 @@ class FakeExtractor(PdfExtractor):
         language_callback: Optional[Callable[[str, str], None]] = None,
         preview_progress_callback: Optional[Callable[[int, int], None]] = None,
         require_english_only: bool = False,
+        allow_amharic_native: bool = False,
     ) -> TocDetectionResult:
         if isinstance(self._result, Exception):
             raise self._result
@@ -845,7 +846,7 @@ def test_toc_detection_gemini_fallback_drops_hallucinated_and_rejects_invented()
         detect_toc(raw_markdown=raw_book, pdf_toc=(), formatter=MostlyHallucinatedFormatter())
 
 
-def test_no_toc_fails_early_before_create_book_and_uploads(tmp_path, monkeypatch):
+def test_ambiguous_language_fails_before_create_book_and_uploads(tmp_path, monkeypatch):
     monkeypatch.delenv("NEON_DB", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     app = create_app(
@@ -908,13 +909,13 @@ def test_no_toc_fails_early_before_create_book_and_uploads(tmp_path, monkeypatch
 
         with pytest.raises(
             PdfExtractionError,
-            match=r"No contents heading found in the first 10 PDF pages\.",
+            match=r"Could not confidently identify this PDF as English or Amharic",
         ):
             processor.process_job(job["job_id"])
 
         failed = app.pdf_job_repository.get_job(job["job_id"])
         assert failed["status"] == JobStatus.FAILED
-        assert failed["error_message"] == "No contents heading found in the first 10 PDF pages."
+        assert "Choose the source language" in failed["error_message"]
         assert failed["book_slug"] is None
         assert not formatter.metadata_called
         assert not formatter.chunk_called
