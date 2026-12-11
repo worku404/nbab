@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/api/api_error_message.dart';
 import '../../core/api/mobile_api_client.dart';
 import '../../core/storage/local_database.dart';
 import '../../core/books/book_repository.dart';
@@ -84,6 +85,7 @@ class PdfUploadService {
     VoidCallback? onChanged,
     void Function(String uploadId, Map<String, dynamic> status)? onJobStatus,
     int Function(String uploadId)? eventCursorForUpload,
+    bool refreshTerminalStatuses = false,
   }) async {
     if (_syncing || !api.isConfigured) return;
     _syncing = true;
@@ -91,7 +93,10 @@ class PdfUploadService {
       var uploads = await database.getPdfUploads(accountId);
       for (final upload in uploads.reversed) {
         final state = upload['state'] as String? ?? 'queued';
-        if (!_blocksQueue(state)) continue;
+        final refreshTerminal =
+            refreshTerminalStatuses &&
+            (state == 'complete' || state == 'download_failed');
+        if (!_blocksQueue(state) && !refreshTerminal) continue;
         try {
           final uploadId = upload['upload_id'] as String;
           await _refreshJob(
@@ -100,7 +105,9 @@ class PdfUploadService {
             onJobStatus: onJobStatus,
           );
         } on Exception catch (error) {
-          await _recordSyncError(upload, state, error);
+          if (state != 'complete' && state != 'download_failed') {
+            await _recordSyncError(upload, state, error);
+          }
         }
         onChanged?.call();
       }
@@ -166,7 +173,11 @@ class PdfUploadService {
     await database.updatePdfUpload(
       uploadId: upload['upload_id'] as String,
       state: retryable ? state : 'failed',
-      errorMessage: error is ApiException ? error.message : error.toString(),
+      errorMessage: isNetworkUnavailable(error)
+          ? ''
+          : error is ApiException
+          ? error.message
+          : error.toString(),
       stageMessage: stageMessage,
     );
   }
@@ -267,6 +278,17 @@ class PdfUploadService {
           localPath: '',
           progressPercent: retried['progress_percent'] as int? ?? 5,
           stageMessage: retried['stage_message'] as String? ?? 'Retry queued',
+          errorMessage: '',
+        );
+        await sync(accountId);
+        return;
+      }
+      if (remoteStatus == 'completed') {
+        await database.updatePdfUpload(
+          uploadId: uploadId,
+          state: 'downloading_book',
+          progressPercent: 95,
+          stageMessage: '',
           errorMessage: '',
         );
         await sync(accountId);
@@ -462,6 +484,10 @@ class PdfUploadService {
     await _deleteFileIfExists(localPath);
 
     if (remoteStatus == 'completed') {
+      if (upload['state'] == 'complete' ||
+          upload['state'] == 'download_failed') {
+        return;
+      }
       final slug = status['book_slug'];
       if (slug is String && slug.isNotEmpty) {
         await database.updatePdfUpload(
@@ -510,13 +536,20 @@ class PdfUploadService {
             errorMessage: '',
           );
         } on Exception catch (error) {
+          final statusCode = error is ApiException ? error.statusCode : null;
+          final retryable =
+              statusCode == null ||
+              statusCode >= 500 ||
+              const {408, 409, 425, 429}.contains(statusCode);
           await database.updatePdfUpload(
             uploadId: uploadId,
-            state: 'processing',
+            state: retryable ? 'downloading_book' : 'download_failed',
             progressPercent: 95,
-            stageMessage: 'Book is ready; offline download will retry',
+            stageMessage: retryable
+                ? 'Book is ready; offline download will retry'
+                : 'Book is ready; offline download needs attention',
             localPath: '',
-            errorMessage: error.toString(),
+            errorMessage: retryable ? '' : error.toString(),
           );
         }
       } else {

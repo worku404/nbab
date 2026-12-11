@@ -18,10 +18,15 @@ class FileDownloadResult {
 }
 
 class ApiException implements Exception {
-  const ApiException(this.message, {this.statusCode});
+  const ApiException(
+    this.message, {
+    this.statusCode,
+    this.isNetworkError = false,
+  });
 
   final String message;
   final int? statusCode;
+  final bool isNetworkError;
 
   @override
   String toString() => message;
@@ -41,9 +46,7 @@ class MobileApiClient {
 
   static const requestTimeout = Duration(seconds: 30);
   static const uploadTimeout = Duration(minutes: 10);
-  static final _sessionCookiePattern = RegExp(
-    r'(?:^|,\s*)(session=[^;,\s]+)',
-  );
+  static final _sessionCookiePattern = RegExp(r'(?:^|,\s*)(session=[^;,\s]+)');
 
   final Uri? _baseUri;
   final SessionStore _sessionStore;
@@ -76,7 +79,10 @@ class MobileApiClient {
           .get(uri, headers: requestHeaders)
           .timeout(requestTimeout);
     } on Exception catch (error) {
-      throw ApiException('Could not reach the server: $error');
+      throw ApiException(
+        'Could not reach the server: $error',
+        isNetworkError: true,
+      );
     }
   }
 
@@ -99,7 +105,10 @@ class MobileApiClient {
       try {
         response = await _client.send(request).timeout(requestTimeout);
       } on Exception catch (error) {
-        throw ApiException('Could not download the book asset: $error');
+        throw ApiException(
+          'Could not download the book asset: $error',
+          isNetworkError: true,
+        );
       }
 
       if (!{301, 302, 303, 307, 308}.contains(response.statusCode)) break;
@@ -207,7 +216,10 @@ class MobileApiClient {
       } on Exception {
         // The request may already have closed after a stream failure.
       }
-      throw ApiException('Could not upload the PDF: $error');
+      throw ApiException(
+        'Could not upload the PDF: $error',
+        isNetworkError: true,
+      );
     }
   }
 
@@ -227,7 +239,10 @@ class MobileApiClient {
     } on ApiException {
       rethrow;
     } on Exception catch (error) {
-      throw ApiException('Could not reach the server: $error');
+      throw ApiException(
+        'Could not reach the server: $error',
+        isNetworkError: true,
+      );
     }
   }
 
@@ -247,7 +262,10 @@ class MobileApiClient {
     } on ApiException {
       rethrow;
     } on Exception catch (error) {
-      throw ApiException('Could not reach the server: $error');
+      throw ApiException(
+        'Could not reach the server: $error',
+        isNetworkError: true,
+      );
     }
   }
 

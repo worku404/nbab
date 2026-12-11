@@ -4,7 +4,22 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_theme.dart';
+import '../../core/api/api_error_message.dart';
 import 'pdf_upload_service.dart';
+
+class DraftChapterReference {
+  const DraftChapterReference({
+    required this.bookSlug,
+    required this.chapterId,
+    required this.language,
+    required this.title,
+  });
+
+  final String bookSlug;
+  final int chapterId;
+  final String language;
+  final String title;
+}
 
 class UploadScreen extends StatefulWidget {
   const UploadScreen({
@@ -12,6 +27,7 @@ class UploadScreen extends StatefulWidget {
     required this.accountId,
     this.language = 'en',
     this.embedded = false,
+    this.onOpenDraftChapter,
     super.key,
   });
 
@@ -19,6 +35,7 @@ class UploadScreen extends StatefulWidget {
   final String accountId;
   final String language;
   final bool embedded;
+  final ValueChanged<DraftChapterReference>? onOpenDraftChapter;
 
   @override
   State<UploadScreen> createState() => _UploadScreenState();
@@ -41,7 +58,7 @@ class _UploadScreenState extends State<UploadScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _reload();
-    _sync();
+    _sync(refreshTerminalStatuses: true);
     _pollTimer = Timer.periodic(const Duration(seconds: 25), (_) => _sync());
   }
 
@@ -54,7 +71,9 @@ class _UploadScreenState extends State<UploadScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _sync();
+    if (state == AppLifecycleState.resumed) {
+      _sync(refreshTerminalStatuses: true);
+    }
   }
 
   Future<void> _reload() async {
@@ -78,8 +97,17 @@ class _UploadScreenState extends State<UploadScreen>
     });
   }
 
-  Future<void> _sync() async {
+  Future<void> _sync({bool refreshTerminalStatuses = false}) async {
     if (_syncing || !widget.service.api.isConfigured) return;
+    final includeTerminalStatuses =
+        refreshTerminalStatuses ||
+        _uploads.any((upload) {
+          final state = upload['state'];
+          final uploadId = upload['upload_id'];
+          return (state == 'complete' || state == 'download_failed') &&
+              uploadId is String &&
+              !_jobDetails.containsKey(uploadId);
+        });
     _syncing = true;
     try {
       final refreshedJobDetails = <String, Map<String, dynamic>>{};
@@ -90,6 +118,7 @@ class _UploadScreenState extends State<UploadScreen>
           final cursor = _jobDetails[uploadId]?['events_last_id'];
           return cursor is num ? cursor.toInt() : 0;
         },
+        refreshTerminalStatuses: includeTerminalStatuses,
         onJobStatus: (uploadId, status) {
           final eventsById = <int, Map<String, dynamic>>{};
           for (final source in [
@@ -126,7 +155,9 @@ class _UploadScreenState extends State<UploadScreen>
       }
       await _reload();
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() => _error = friendlyApiError(error, widget.language));
+      }
     } finally {
       _syncing = false;
     }
@@ -177,7 +208,9 @@ class _UploadScreenState extends State<UploadScreen>
       await _reload();
       await _sync();
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() => _error = friendlyApiError(error, widget.language));
+      }
     } finally {
       if (mounted) setState(() => _selecting = false);
     }
@@ -189,7 +222,9 @@ class _UploadScreenState extends State<UploadScreen>
       await widget.service.retry(widget.accountId, uploadId);
       await _reload();
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() => _error = friendlyApiError(error, widget.language));
+      }
     }
   }
 
@@ -233,7 +268,9 @@ class _UploadScreenState extends State<UploadScreen>
       await _reload();
       await _sync();
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() => _error = friendlyApiError(error, widget.language));
+      }
     } finally {
       if (mounted) {
         setState(() => _cancelingUploadIds.remove(uploadId));
@@ -278,7 +315,9 @@ class _UploadScreenState extends State<UploadScreen>
       _jobDetails.remove(uploadId);
       await _reload();
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() => _error = friendlyApiError(error, widget.language));
+      }
     }
   }
 
@@ -302,6 +341,11 @@ class _UploadScreenState extends State<UploadScreen>
       'Saving offline copy',
       'ከመስመር ውጭ ቅጂን በማስቀመጥ ላይ',
     ),
+    'download_failed' => localized(
+      widget.language,
+      'Offline save failed',
+      'ከመስመር ውጭ ቅጂ ማስቀመጥ አልተሳካም',
+    ),
     'complete' => localized(widget.language, 'Completed', 'ተጠናቋል'),
     'failed' => localized(widget.language, 'Failed', 'አልተሳካም'),
     _ => state.replaceAll('_', ' '),
@@ -311,7 +355,7 @@ class _UploadScreenState extends State<UploadScreen>
     final colors = Theme.of(context).colorScheme;
     return switch (state) {
       'complete' || 'cancelled' => colors.secondary,
-      'failed' => colors.error,
+      'failed' || 'download_failed' => colors.error,
       'cancelling' =>
         Theme.of(context).brightness == Brightness.dark
             ? AppTheme.darkGilt
@@ -325,7 +369,9 @@ class _UploadScreenState extends State<UploadScreen>
   }
 
   bool _canRetry(Map<String, dynamic> upload) =>
-      (upload['state'] == 'failed' || upload['state'] == 'cancelled') &&
+      (upload['state'] == 'failed' ||
+          upload['state'] == 'cancelled' ||
+          upload['state'] == 'download_failed') &&
       (upload['_local_file_available'] == true ||
           (widget.service.api.isConfigured &&
               (upload['remote_job_id'] as String? ?? '').isNotEmpty));
@@ -368,7 +414,9 @@ class _UploadScreenState extends State<UploadScreen>
               'Refresh upload status',
               'የጭነት ሁኔታን አድስ',
             ),
-            onPressed: _syncing ? null : _sync,
+            onPressed: _syncing
+                ? null
+                : () => _sync(refreshTerminalStatuses: true),
             icon: _syncing
                 ? const SizedBox.square(
                     dimension: 20,
@@ -712,7 +760,11 @@ class _UploadScreenState extends State<UploadScreen>
     );
   }
 
-  Widget _errorMessage(BuildContext context, String message) {
+  Widget _errorMessage(
+    BuildContext context,
+    String message, {
+    bool offlineSave = false,
+  }) {
     final colors = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(14),
@@ -731,7 +783,17 @@ class _UploadScreenState extends State<UploadScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  localized(widget.language, 'This run stopped', 'ይህ ሂደት ቆሟል'),
+                  offlineSave
+                      ? localized(
+                          widget.language,
+                          'Offline copy not saved',
+                          'ከመስመር ውጭ ቅጂው አልተቀመጠም',
+                        )
+                      : localized(
+                          widget.language,
+                          'This run stopped',
+                          'ይህ ሂደት ቆሟል',
+                        ),
                   style: TextStyle(
                     color: colors.error,
                     fontWeight: FontWeight.w700,
@@ -958,6 +1020,7 @@ class _UploadScreenState extends State<UploadScreen>
     final pageCount = jobDetails?['page_count'];
     final readyChapters = jobDetails?['ready_chapters'];
     final readyChapterList = jobDetails?['ready_chapter_list'];
+    final draftBookSlug = jobDetails?['book_slug'] as String?;
     final rawEvents = jobDetails?['events'];
     final events = rawEvents is List
         ? rawEvents
@@ -1055,7 +1118,27 @@ class _UploadScreenState extends State<UploadScreen>
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    stage.isNotEmpty ? stage : _stateLabel(state),
+                    state == 'download_failed'
+                        ? localized(
+                            widget.language,
+                            'The book is ready, but its offline copy is incomplete.',
+                            'መጽሐፉ ዝግጁ ነው፤ ከመስመር ውጭ ቅጂው ግን አልተጠናቀቀም።',
+                          )
+                        : stage == 'Will retry when online'
+                        ? localized(
+                            widget.language,
+                            'You’re offline. We’ll retry when you’re back online.',
+                            'ከመስመር ውጭ ነዎት። መስመር ላይ ሲመለሱ እንደገና እንሞክራለን።',
+                          )
+                        : stage == 'Book is ready; offline download will retry'
+                        ? localized(
+                            widget.language,
+                            'Connection issue. The offline save will retry.',
+                            'የግንኙነት ችግር አለ። ከመስመር ውጭ ማስቀመጡ እንደገና ይሞከራል።',
+                          )
+                        : stage.isNotEmpty
+                        ? stage
+                        : _stateLabel(state),
                     style: textTheme.bodySmall,
                   ),
                 ),
@@ -1103,30 +1186,72 @@ class _UploadScreenState extends State<UploadScreen>
                 ),
               ),
               const SizedBox(height: 6),
-              ...readyChapterList.take(3).map((chapter) {
+              ...readyChapterList.map((chapter) {
                 if (chapter is! Map || chapter['title'] is! String) {
                   return const SizedBox.shrink();
                 }
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: Row(
-                    children: [
+                final chapterId = chapter['id'];
+                final rawLanguages = chapter['languages'];
+                final languages = rawLanguages is List
+                    ? rawLanguages.whereType<String>().toList(growable: false)
+                    : const <String>[];
+                final selectedLanguage = languages.contains(widget.language)
+                    ? widget.language
+                    : languages.isNotEmpty
+                    ? languages.first
+                    : null;
+                final reference =
+                    draftBookSlug != null &&
+                        draftBookSlug.isNotEmpty &&
+                        chapterId is int &&
+                        selectedLanguage != null
+                    ? DraftChapterReference(
+                        bookSlug: draftBookSlug,
+                        chapterId: chapterId,
+                        language: selectedLanguage,
+                        title: chapter['title'] as String,
+                      )
+                    : null;
+                final row = Row(
+                  children: [
+                    Icon(
+                      Icons.check_circle_outline,
+                      size: 17,
+                      color: colors.secondary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        chapter['title'] as String,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodySmall,
+                      ),
+                    ),
+                    if (widget.onOpenDraftChapter != null && reference != null)
                       Icon(
-                        Icons.check_circle_outline,
+                        Icons.edit_outlined,
                         size: 17,
-                        color: colors.secondary,
+                        color: colors.primary,
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          chapter['title'] as String,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.bodySmall,
-                        ),
-                      ),
-                    ],
+                  ],
+                );
+                final onOpen = widget.onOpenDraftChapter;
+                if (onOpen == null || reference == null) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: row,
+                  );
+                }
+                return TextButton(
+                  onPressed: () => onOpen(reference),
+                  style: TextButton.styleFrom(
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    minimumSize: const Size(0, 0),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
+                  child: row,
                 );
               }),
             ],
@@ -1201,9 +1326,13 @@ class _UploadScreenState extends State<UploadScreen>
                 ],
               ),
             ],
-            if (error.isNotEmpty) ...[
+            if (error.isNotEmpty && !isNetworkUnavailable(error)) ...[
               const SizedBox(height: 12),
-              _errorMessage(context, error),
+              _errorMessage(
+                context,
+                friendlyApiError(error, widget.language),
+                offlineSave: state == 'download_failed',
+              ),
             ],
             if (_canRetry(upload) ||
                 _canCancel(upload) ||

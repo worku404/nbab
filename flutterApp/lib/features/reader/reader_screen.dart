@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/app_theme.dart';
+import '../../core/api/api_error_message.dart';
 import '../../core/api/mobile_api_client.dart';
 import '../../core/books/book_asset_reference.dart';
 import '../../core/books/book_repository.dart';
@@ -36,6 +37,8 @@ class ReaderScreen extends StatefulWidget {
     required this.onThemeChanged,
     required this.onAllBooks,
     this.username,
+    this.isDownloaded = false,
+    this.supportedLanguages = const [],
     super.key,
   });
 
@@ -54,6 +57,8 @@ class ReaderScreen extends StatefulWidget {
   final VoidCallback onThemeChanged;
   final VoidCallback onAllBooks;
   final String? username;
+  final bool isDownloaded;
+  final List<String> supportedLanguages;
 
   @override
   State<ReaderScreen> createState() => _ReaderScreenState();
@@ -86,6 +91,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   String? _error;
   bool _loading = true;
   bool _downloading = false;
+  late bool _isDownloaded;
   double _restoreFraction = 0;
   int _fontSizeIndex = 2;
   String _readerTheme = 'system';
@@ -96,6 +102,8 @@ class _ReaderScreenState extends State<ReaderScreen>
   bool _backgroundMusicAssetReady = false;
   Timer? _saveTimer;
   final Map<String, Future<String?>> _inlineAssetPaths = {};
+  final Set<String> _inlineAssetRetries = {};
+  Set<int> _completedChapters = {};
   int _chapterLoadGeneration = 0;
 
   double get _fontScale => _fontScaleValues[_fontSizeIndex];
@@ -116,11 +124,14 @@ class _ReaderScreenState extends State<ReaderScreen>
     (chapter) => chapter['id'] == _chapterEntry['id'],
   );
 
-  List<String> get _availableLanguages => widget.chapters
-      .map((chapter) => chapter['language'])
-      .whereType<String>()
-      .toSet()
-      .toList(growable: false);
+  List<String> get _availableLanguages {
+    final languages = widget.supportedLanguages.toSet();
+    languages.addAll(
+      widget.chapters.map((chapter) => chapter['language']).whereType<String>(),
+    );
+    languages.add(_readingLanguage);
+    return languages.toList(growable: false);
+  }
 
   @override
   void initState() {
@@ -132,6 +143,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     _chapterEntry = widget.initialChapter;
     _readingLanguage =
         widget.initialChapter['language'] as String? ?? widget.language;
+    _isDownloaded = widget.isDownloaded;
     _sidebarFilter.addListener(_refreshUi);
     unawaited(_loadReaderThemePreference());
     unawaited(_loadReaderFontPreferences());
@@ -324,9 +336,15 @@ class _ReaderScreenState extends State<ReaderScreen>
       language,
     );
     if (!mounted || requestId != _chapterLoadGeneration) return;
-    _restoreFraction = progress != null && progress['last_chapter_id'] == id
-        ? (progress['scroll_fraction'] as num).toDouble()
-        : 0;
+    final completed = progress?['completed_chapters'];
+    setState(() {
+      _restoreFraction = progress != null && progress['last_chapter_id'] == id
+          ? (progress['scroll_fraction'] as num).toDouble()
+          : 0;
+      _completedChapters = completed is Set<int>
+          ? Set<int>.from(completed)
+          : <int>{};
+    });
     if (cached != null) {
       setState(() {
         _content = cached;
@@ -371,7 +389,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       if (!mounted || requestId != _chapterLoadGeneration) return;
       if (_content == null) {
         setState(() {
-          _error = error.toString();
+          _error = friendlyApiError(error, widget.language);
           _loading = false;
         });
       }
@@ -423,6 +441,13 @@ class _ReaderScreenState extends State<ReaderScreen>
       scrollFraction: fraction,
       completedChapters: completed,
     );
+    if (fraction >= 0.98 &&
+        mounted &&
+        language == _readingLanguage &&
+        id == _chapterEntry['id'] &&
+        !_completedChapters.contains(id)) {
+      setState(() => _completedChapters.add(id));
+    }
   }
 
   Future<void> _editChapter() async {
@@ -468,13 +493,16 @@ class _ReaderScreenState extends State<ReaderScreen>
     _saveTimer?.cancel();
     await _persistProgress();
     if (!mounted) return;
+    final nextLanguage = chapter['language'] as String? ?? _readingLanguage;
+    final languageChanged = nextLanguage != _readingLanguage;
     setState(() {
       _chapterEntry = chapter;
-      _readingLanguage = chapter['language'] as String? ?? _readingLanguage;
+      _readingLanguage = nextLanguage;
       _restoreFraction = 0;
       _content = null;
       _languageUnavailable = false;
       _inlineAssetPaths.clear();
+      if (languageChanged) _completedChapters = {};
     });
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
     await _loadChapter();
@@ -506,14 +534,24 @@ class _ReaderScreenState extends State<ReaderScreen>
     widget.onLanguageChanged(language);
     if (target == null) {
       _saveTimer?.cancel();
-      _chapterLoadGeneration++;
+      final requestId = ++_chapterLoadGeneration;
       await _persistProgress();
-      if (!mounted) return;
+      if (!mounted || requestId != _chapterLoadGeneration) return;
+      final progress = await widget.database.getProgress(
+        widget.accountId,
+        widget.bookSlug,
+        language,
+      );
+      if (!mounted || requestId != _chapterLoadGeneration) return;
+      final completed = progress?['completed_chapters'];
       final missingChapter = Map<String, dynamic>.from(_chapterEntry)
         ..['language'] = language;
       setState(() {
         _chapterEntry = missingChapter;
         _readingLanguage = language;
+        _completedChapters = completed is Set<int>
+            ? Set<int>.from(completed)
+            : <int>{};
         _restoreFraction = 0;
         _content = null;
         _error = null;
@@ -536,12 +574,135 @@ class _ReaderScreenState extends State<ReaderScreen>
     return title.isEmpty ? 'Chapter ${_chapterEntry['id']}' : title;
   }
 
+  String _markdownForReader(String markdown) {
+    final lines = markdown.split('\n');
+    final fencePattern = RegExp(r'^ {0,3}(`{3,}|~{3,})');
+    final brPattern = RegExp(r'<br\s*/?>', caseSensitive: false);
+    var fenceCharacter = '';
+    var fenceLength = 0;
+
+    for (var index = 0; index < lines.length; index++) {
+      final fence = fencePattern.firstMatch(lines[index]);
+      if (fence != null) {
+        final marker = fence.group(1)!;
+        if (fenceCharacter.isEmpty) {
+          fenceCharacter = marker[0];
+          fenceLength = marker.length;
+        } else if (marker[0] == fenceCharacter &&
+            marker.length >= fenceLength) {
+          fenceCharacter = '';
+        }
+        continue;
+      }
+      if (fenceCharacter.isEmpty &&
+          lines[index].contains('|') &&
+          !lines[index].startsWith('    ') &&
+          !lines[index].startsWith('\t')) {
+        lines[index] = lines[index].replaceAll(brPattern, '\u2028');
+      }
+    }
+    return lines.join('\n');
+  }
+
+  Future<void> _retryInlineImage(
+    String assetPath, {
+    String? failedFilePath,
+  }) async {
+    if (!mounted || !_inlineAssetRetries.add(assetPath)) return;
+    try {
+      if (failedFilePath != null) {
+        try {
+          await File(failedFilePath).delete();
+        } on FileSystemException {
+          // The cache may already have removed the failed file.
+        }
+      }
+      if (!mounted) return;
+      final future = _repository.cacheBookAsset(
+        accountId: widget.accountId,
+        slug: widget.bookSlug,
+        remotePath: assetPath,
+      );
+      setState(() => _inlineAssetPaths[assetPath] = future);
+      try {
+        await future;
+      } on Exception {
+        // The FutureBuilder surfaces the retry error in the reader.
+      }
+    } finally {
+      _inlineAssetRetries.remove(assetPath);
+    }
+  }
+
+  Widget _inlineImageFallback(
+    String? alt, {
+    bool loading = false,
+    VoidCallback? onRetry,
+  }) {
+    final palette = ReaderThemes.of(_activeReaderTheme);
+    final description = alt?.trim();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: palette.raised,
+          border: Border.all(color: palette.rule),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 6,
+          children: [
+            if (loading)
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Icon(Icons.broken_image_outlined, color: palette.inkFaint),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Text(
+                description != null && description.isNotEmpty
+                    ? description
+                    : loading
+                    ? localized(
+                        widget.language,
+                        'Loading image…',
+                        'ምስሉ በመጫን ላይ…',
+                      )
+                    : localized(
+                        widget.language,
+                        'Image unavailable',
+                        'ምስሉ አልተገኘም',
+                      ),
+                style: TextStyle(color: palette.inkSoft, fontSize: 13),
+              ),
+            ),
+            if (onRetry != null)
+              TextButton(
+                onPressed: onRetry,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                child: Text(localized(widget.language, 'Retry', 'እንደገና')),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildInlineImage(Uri uri, String? alt) {
     final reference = BookAssetReference.parse(
       uri.toString(),
       bookSlug: widget.bookSlug,
     );
-    if (reference == null) return const SizedBox.shrink();
+    if (reference == null) return _inlineImageFallback(alt);
 
     final future = _inlineAssetPaths.putIfAbsent(
       reference.path,
@@ -551,42 +712,47 @@ class _ReaderScreenState extends State<ReaderScreen>
         remotePath: reference.path,
       ),
     );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: FutureBuilder<String?>(
-        future: future,
-        builder: (context, snapshot) {
-          final path = snapshot.data;
-          if (path == null) {
-            return SizedBox(
-              height: 72,
-              child: Center(
-                child: snapshot.connectionState == ConnectionState.waiting
-                    ? const CircularProgressIndicator(strokeWidth: 2)
-                    : Icon(
-                        Icons.broken_image_outlined,
-                        color: ReaderThemes.of(_activeReaderTheme).inkFaint,
-                      ),
-              ),
-            );
-          }
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 360),
-              child: Image.file(
-                File(path),
-                width: double.infinity,
-                fit: BoxFit.contain,
-                semanticLabel: alt,
-                errorBuilder: (_, _, _) => Icon(
-                  Icons.broken_image_outlined,
-                  color: ReaderThemes.of(_activeReaderTheme).inkFaint,
-                ),
-              ),
-            ),
+    return FutureBuilder<String?>(
+      future: future,
+      builder: (context, snapshot) {
+        final path = snapshot.data;
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return _inlineImageFallback(alt, loading: true);
+        }
+        if (snapshot.hasError || path == null) {
+          return _inlineImageFallback(
+            alt,
+            onRetry: () => _retryInlineImage(reference.path),
           );
-        },
-      ),
+        }
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 360),
+                  child: Image.file(
+                    File(path),
+                    width: constraints.maxWidth.isFinite
+                        ? constraints.maxWidth
+                        : null,
+                    fit: BoxFit.contain,
+                    semanticLabel: alt,
+                    errorBuilder: (_, _, _) => _inlineImageFallback(
+                      alt,
+                      onRetry: () => _retryInlineImage(
+                        reference.path,
+                        failedFilePath: path,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
@@ -680,161 +846,198 @@ class _ReaderScreenState extends State<ReaderScreen>
   Future<void> _showAppearance() async {
     await showModalBottomSheet<void>(
       context: context,
-      showDragHandle: true,
+      showDragHandle: false,
       isScrollControlled: true,
-      backgroundColor: ReaderThemes.of(_activeReaderTheme).raised,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => Theme(
+      backgroundColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      builder: (_) => StatefulBuilder(
+        builder: (_, setSheetState) => Theme(
           data: ReaderThemes.themeData(_activeReaderTheme),
-          child: SafeArea(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.88,
-              ),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      localized(
-                        widget.language,
-                        'Reading settings',
-                        'የንባብ ቅንብሮች',
-                      ),
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 14),
-                    _AppearanceGroupLabel(
-                      text: localized(
-                        widget.language,
-                        'Paper surface',
-                        'የወረቀት ገጽታ',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    GridView.count(
-                      crossAxisCount: 2,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: 8,
-                      crossAxisSpacing: 8,
-                      childAspectRatio: 2.15,
+          child: Builder(
+            builder: (themeContext) => Container(
+              color: ReaderThemes.of(_activeReaderTheme).raised,
+              child: SafeArea(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(themeContext).height * 0.88,
+                  ),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        for (final theme in _readerThemeNames)
-                          _ReaderThemeOption(
-                            label: _readerThemeLabel(theme),
-                            palette: ReaderThemes.of(theme),
-                            selected: theme == _activeReaderTheme,
-                            onTap: () {
-                              unawaited(_setReaderTheme(theme));
-                              setSheetState(() {});
-                            },
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    _AppearanceGroupLabel(
-                      text: localized(widget.language, 'Typeface', 'የፊደል ቅርጽ'),
-                    ),
-                    const SizedBox(height: 8),
-                    SegmentedButton<bool>(
-                      segments: [
-                        ButtonSegment<bool>(
-                          value: false,
-                          label: Text(
-                            localized(widget.language, 'Serif', 'ሰሪፍ'),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, bottom: 12),
+                          child: Center(
+                            child: Container(
+                              width: 40,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: ReaderThemes.of(_activeReaderTheme)
+                                    .inkFaint,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
                           ),
                         ),
-                        ButtonSegment<bool>(
-                          value: true,
-                          label: Text(
-                            localized(widget.language, 'Sans-serif', 'ሳንስ-ሰሪፍ'),
-                          ),
-                        ),
-                      ],
-                      selected: {_sansFont},
-                      showSelectedIcon: false,
-                      onSelectionChanged: (values) {
-                        _setReaderFontFamily(values.first, setSheetState);
-                      },
-                      style: ButtonStyle(
-                        foregroundColor: WidgetStatePropertyAll(
-                          Theme.of(context).colorScheme.onSurface,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _AppearanceGroupLabel(
-                      text: localized(widget.language, 'Text size', 'የጽሑፍ መጠን'),
-                    ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          tooltip: localized(
+                        Text(
+                          localized(
                             widget.language,
-                            'Decrease text size',
-                            'የጽሑፍ መጠን ቀንስ',
+                            'Reading settings',
+                            'የንባብ ቅንብሮች',
                           ),
-                          onPressed: _fontSizeIndex > 0
-                              ? () => _changeFontSize(-1, setSheetState)
-                              : null,
-                          icon: const Text('A−'),
+                          style: Theme.of(themeContext).textTheme.titleLarge,
                         ),
-                        SizedBox(
-                          width: 58,
+                        const SizedBox(height: 14),
+                        _AppearanceGroupLabel(
+                          text: localized(
+                            widget.language,
+                            'Paper surface',
+                            'የወረቀት ገጽታ',
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        GridView.count(
+                          crossAxisCount: 2,
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 8,
+                          childAspectRatio: 2.15,
+                          children: [
+                            for (final theme in _readerThemeNames)
+                              _ReaderThemeOption(
+                                label: _readerThemeLabel(theme),
+                                palette: ReaderThemes.of(theme),
+                                selected: theme == _activeReaderTheme,
+                                onTap: () {
+                                  unawaited(_setReaderTheme(theme));
+                                  setSheetState(() {});
+                                },
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        _AppearanceGroupLabel(
+                          text: localized(
+                            widget.language,
+                            'Typeface',
+                            'የፊደል ቅርጽ',
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SegmentedButton<bool>(
+                          segments: [
+                            ButtonSegment<bool>(
+                              value: false,
+                              label: Text(
+                                localized(widget.language, 'Serif', 'ሰሪፍ'),
+                              ),
+                            ),
+                            ButtonSegment<bool>(
+                              value: true,
+                              label: Text(
+                                localized(
+                                  widget.language,
+                                  'Sans-serif',
+                                  'ሳንስ-ሰሪፍ',
+                                ),
+                              ),
+                            ),
+                          ],
+                          selected: {_sansFont},
+                          showSelectedIcon: false,
+                          onSelectionChanged: (values) {
+                            _setReaderFontFamily(values.first, setSheetState);
+                          },
+                          style: ButtonStyle(
+                            foregroundColor: WidgetStatePropertyAll(
+                              Theme.of(themeContext).colorScheme.onSurface,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        _AppearanceGroupLabel(
+                          text: localized(
+                            widget.language,
+                            'Text size',
+                            'የጽሑፍ መጠን',
+                          ),
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            IconButton(
+                              tooltip: localized(
+                                widget.language,
+                                'Decrease text size',
+                                'የጽሑፍ መጠን ቀንስ',
+                              ),
+                              onPressed: _fontSizeIndex > 0
+                                  ? () => _changeFontSize(-1, setSheetState)
+                                  : null,
+                              icon: const Text('A−'),
+                            ),
+                            SizedBox(
+                              width: 58,
+                              child: Text(
+                                '${(_websiteFontSizes[_fontSizeIndex] / 1.14 * 100).round()}%',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(themeContext)
+                                    .textTheme
+                                    .labelLarge,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: localized(
+                                widget.language,
+                                'Increase text size',
+                                'የጽሑፍ መጠን ጨምር',
+                              ),
+                              onPressed:
+                                  _fontSizeIndex < _fontScaleValues.length - 1
+                                  ? () => _changeFontSize(1, setSheetState)
+                                  : null,
+                              icon: const Text('A+'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton(
+                          onPressed: () {
+                            setState(() {
+                              _fontSizeIndex = 2;
+                              _sansFont = false;
+                            });
+                            unawaited(_setReaderTheme('system'));
+                            unawaited(
+                              widget.database.saveSetting(
+                                _readerFontSizeKey,
+                                '1.14rem',
+                              ),
+                            );
+                            unawaited(
+                              widget.database.saveSetting(
+                                _readerFontFamilyKey,
+                                'serif',
+                              ),
+                            );
+                            setSheetState(() {});
+                          },
                           child: Text(
-                            '${(_websiteFontSizes[_fontSizeIndex] / 1.14 * 100).round()}%',
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.labelLarge,
+                            localized(
+                              widget.language,
+                              'Reset appearance',
+                              'የገጽታ ቅንብሮችን ወደ ነባሪ መመለስ',
+                            ),
                           ),
-                        ),
-                        IconButton(
-                          tooltip: localized(
-                            widget.language,
-                            'Increase text size',
-                            'የጽሑፍ መጠን ጨምር',
-                          ),
-                          onPressed:
-                              _fontSizeIndex < _fontScaleValues.length - 1
-                              ? () => _changeFontSize(1, setSheetState)
-                              : null,
-                          icon: const Text('A+'),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    OutlinedButton(
-                      onPressed: () {
-                        setState(() {
-                          _fontSizeIndex = 2;
-                          _sansFont = false;
-                        });
-                        unawaited(_setReaderTheme('system'));
-                        unawaited(
-                          widget.database.saveSetting(
-                            _readerFontSizeKey,
-                            '1.14rem',
-                          ),
-                        );
-                        unawaited(
-                          widget.database.saveSetting(
-                            _readerFontFamilyKey,
-                            'serif',
-                          ),
-                        );
-                        setSheetState(() {});
-                      },
-                      child: Text(
-                        localized(
-                          widget.language,
-                          'Reset appearance',
-                          'የገጽታ ቅንብሮችን ወደ ነባሪ መመለስ',
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -854,6 +1057,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         onProgress: (_, _) {},
       );
       if (mounted) {
+        setState(() => _isDownloaded = true);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -868,8 +1072,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       }
     } on Exception catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(friendlyApiError(error, widget.language))),
+        );
       }
     } finally {
       if (mounted) setState(() => _downloading = false);
@@ -1077,6 +1282,8 @@ class _ReaderScreenState extends State<ReaderScreen>
                   final chapter = chapters[index];
                   final isCurrent = chapter['id'] == _chapterEntry['id'];
                   final id = chapter['id'];
+                  final isCompleted =
+                      id is int && _completedChapters.contains(id);
                   final title = (chapter['title'] as String? ?? '').trim();
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 3),
@@ -1143,6 +1350,12 @@ class _ReaderScreenState extends State<ReaderScreen>
                                 ),
                               ),
                               if (isCurrent)
+                                Icon(
+                                  Icons.auto_stories_rounded,
+                                  color: colors.primary,
+                                  size: 17,
+                                ),
+                              if (isCompleted)
                                 Icon(
                                   Icons.check_circle,
                                   color: colors.secondary,
@@ -1235,24 +1448,25 @@ class _ReaderScreenState extends State<ReaderScreen>
                     ? null
                     : () => Navigator.pop(context, 'backgroundMusic'),
               ),
-              ListTile(
-                leading: _downloading
-                    ? const SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.download_for_offline_outlined),
-                title: Text(
-                  localized(
-                    widget.language,
-                    'Download book for offline reading',
-                    'ከመስመር ውጭ ለማንበብ አውርድ',
+              if (!_isDownloaded)
+                ListTile(
+                  leading: _downloading
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.download_for_offline_outlined),
+                  title: Text(
+                    localized(
+                      widget.language,
+                      'Download book for offline reading',
+                      'ከመስመር ውጭ ለማንበብ አውርድ',
+                    ),
                   ),
+                  onTap: _downloading
+                      ? null
+                      : () => Navigator.pop(context, 'download'),
                 ),
-                onTap: _downloading
-                    ? null
-                    : () => Navigator.pop(context, 'download'),
-              ),
               if (widget.canEdit)
                 ListTile(
                   leading: const Icon(Icons.edit_outlined),
@@ -1379,7 +1593,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                             ),
                           ),
                         ),
-                        if (_availableLanguages.length > 1)
+                        if (_availableLanguages.isNotEmpty)
                           _ReaderLanguageToggle(
                             selected: _readingLanguage,
                             languages: _availableLanguages,
@@ -1529,7 +1743,9 @@ class _ReaderScreenState extends State<ReaderScreen>
                                                     .MaterialType
                                                     .transparency,
                                                 child: MarkdownBody(
-                                                  data: body,
+                                                  data: _markdownForReader(
+                                                    body,
+                                                  ),
                                                   selectable: true,
                                                   imageBuilder:
                                                       (uri, title, alt) =>
@@ -1537,106 +1753,133 @@ class _ReaderScreenState extends State<ReaderScreen>
                                                             uri,
                                                             alt,
                                                           ),
-                                                  styleSheet:
-                                                      MarkdownStyleSheet.fromTheme(
-                                                        legacy.Theme.of(
-                                                          readerContext,
+                                                  styleSheet: MarkdownStyleSheet.fromTheme(legacy.Theme.of(readerContext)).copyWith(
+                                                    p: TextStyle(
+                                                      color: colors.onSurface,
+                                                      fontFamily: _sansFont
+                                                          ? 'sans-serif'
+                                                          : 'serif',
+                                                      fontSize: 18 * _fontScale,
+                                                      height: 1.75,
+                                                    ),
+                                                    h1: TextStyle(
+                                                      color:
+                                                          readerPalette.heading,
+                                                      fontFamily: 'serif',
+                                                      fontSize: 30 * _fontScale,
+                                                      height: 1.25,
+                                                    ),
+                                                    h2: TextStyle(
+                                                      color:
+                                                          readerPalette.heading,
+                                                      fontFamily: 'serif',
+                                                      fontSize: 25 * _fontScale,
+                                                      height: 1.3,
+                                                    ),
+                                                    h3: TextStyle(
+                                                      color:
+                                                          readerPalette.heading,
+                                                      fontFamily: 'serif',
+                                                      fontSize: 21 * _fontScale,
+                                                      height: 1.35,
+                                                    ),
+                                                    strong: TextStyle(
+                                                      color:
+                                                          readerPalette.inkBold,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                    h4: TextStyle(
+                                                      color:
+                                                          readerPalette.heading,
+                                                      fontFamily: 'serif',
+                                                      fontSize: 19 * _fontScale,
+                                                      height: 1.4,
+                                                    ),
+                                                    h5: TextStyle(
+                                                      color:
+                                                          readerPalette.heading,
+                                                      fontFamily: 'serif',
+                                                      fontSize: 18 * _fontScale,
+                                                      height: 1.4,
+                                                    ),
+                                                    h6: TextStyle(
+                                                      color:
+                                                          readerPalette.heading,
+                                                      fontFamily: 'serif',
+                                                      fontSize: 17 * _fontScale,
+                                                      height: 1.4,
+                                                    ),
+                                                    em: TextStyle(
+                                                      color: readerPalette
+                                                          .inkItalic,
+                                                      fontStyle:
+                                                          FontStyle.italic,
+                                                    ),
+                                                    del: TextStyle(
+                                                      color:
+                                                          readerPalette.inkSoft,
+                                                      decoration: TextDecoration
+                                                          .lineThrough,
+                                                    ),
+                                                    blockquote: TextStyle(
+                                                      color: readerPalette
+                                                          .quoteText,
+                                                      fontFamily: _sansFont
+                                                          ? 'sans-serif'
+                                                          : 'serif',
+                                                      fontSize: 18 * _fontScale,
+                                                      height: 1.75,
+                                                    ),
+                                                    blockquotePadding:
+                                                        const EdgeInsets.fromLTRB(
+                                                          18,
+                                                          9,
+                                                          18,
+                                                          9,
                                                         ),
-                                                      ).copyWith(
-                                                        p: TextStyle(
-                                                          color:
-                                                              colors.onSurface,
-                                                          fontFamily: _sansFont
-                                                              ? 'sans-serif'
-                                                              : 'serif',
-                                                          fontSize:
-                                                              18 * _fontScale,
-                                                          height: 1.75,
-                                                        ),
-                                                        h1: TextStyle(
+                                                    blockquoteDecoration: BoxDecoration(
+                                                      color: readerPalette
+                                                          .quoteBackground,
+                                                      border: Border(
+                                                        left: BorderSide(
                                                           color: readerPalette
-                                                              .heading,
-                                                          fontFamily: 'serif',
-                                                          fontSize:
-                                                              30 * _fontScale,
-                                                          height: 1.25,
+                                                              .gilt,
+                                                          width: 3,
                                                         ),
-                                                        h2: TextStyle(
-                                                          color: readerPalette
-                                                              .heading,
-                                                          fontFamily: 'serif',
-                                                          fontSize:
-                                                              25 * _fontScale,
-                                                          height: 1.3,
-                                                        ),
-                                                        h3: TextStyle(
-                                                          color: readerPalette
-                                                              .heading,
-                                                          fontFamily: 'serif',
-                                                          fontSize:
-                                                              21 * _fontScale,
-                                                          height: 1.35,
-                                                        ),
-                                                        strong: TextStyle(
-                                                          color: readerPalette
-                                                              .inkBold,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                        ),
-                                                        em: TextStyle(
-                                                          color: readerPalette
-                                                              .inkItalic,
-                                                          fontStyle:
-                                                              FontStyle.italic,
-                                                        ),
-                                                        blockquote: TextStyle(
-                                                          color: readerPalette
-                                                              .quoteText,
-                                                          fontFamily: _sansFont
-                                                              ? 'sans-serif'
-                                                              : 'serif',
-                                                          fontSize:
-                                                              18 * _fontScale,
-                                                          height: 1.75,
-                                                        ),
-                                                        blockquotePadding:
-                                                            const EdgeInsets.fromLTRB(
-                                                              18,
-                                                              9,
-                                                              18,
-                                                              9,
-                                                            ),
-                                                        blockquoteDecoration: BoxDecoration(
-                                                          color: readerPalette
-                                                              .quoteBackground,
-                                                          border: Border(
-                                                            left: BorderSide(
-                                                              color:
-                                                                  readerPalette
-                                                                      .gilt,
-                                                              width: 3,
-                                                            ),
+                                                      ),
+                                                      borderRadius:
+                                                          const BorderRadius.horizontal(
+                                                            right:
+                                                                Radius.circular(
+                                                                  8,
+                                                                ),
                                                           ),
-                                                          borderRadius:
-                                                              const BorderRadius.horizontal(
-                                                                right:
-                                                                    Radius.circular(
-                                                                      8,
-                                                                    ),
-                                                              ),
+                                                    ),
+                                                    a: TextStyle(
+                                                      color: readerPalette.link,
+                                                    ),
+                                                    listBullet: TextStyle(
+                                                      color:
+                                                          readerPalette.inkSoft,
+                                                      fontSize: 18 * _fontScale,
+                                                    ),
+                                                    code: TextStyle(
+                                                      color:
+                                                          readerPalette.codeInk,
+                                                      fontFamily: 'monospace',
+                                                      fontSize: 15 * _fontScale,
+                                                      height: 1.45,
+                                                      backgroundColor:
+                                                          readerPalette
+                                                              .codeBackground,
+                                                    ),
+                                                    codeblockPadding:
+                                                        const EdgeInsets.all(
+                                                          14,
                                                         ),
-                                                        a: TextStyle(
-                                                          color: readerPalette
-                                                              .link,
-                                                        ),
-                                                        code: TextStyle(
-                                                          color: readerPalette
-                                                              .codeInk,
-                                                          backgroundColor:
-                                                              readerPalette
-                                                                  .codeBackground,
-                                                        ),
-                                                        codeblockDecoration: BoxDecoration(
+                                                    codeblockDecoration:
+                                                        BoxDecoration(
                                                           color: readerPalette
                                                               .codeBackground,
                                                           border: Border.all(
@@ -1648,7 +1891,66 @@ class _ReaderScreenState extends State<ReaderScreen>
                                                                 8,
                                                               ),
                                                         ),
-                                                      ),
+                                                    horizontalRuleDecoration:
+                                                        BoxDecoration(
+                                                          border: Border(
+                                                            top: BorderSide(
+                                                              color: readerPalette
+                                                                  .ruleStrong,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                    tableHead: TextStyle(
+                                                      color:
+                                                          readerPalette.inkBold,
+                                                      fontFamily: _sansFont
+                                                          ? 'sans-serif'
+                                                          : 'serif',
+                                                      fontSize: 15 * _fontScale,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      height: 1.45,
+                                                    ),
+                                                    tableBody: TextStyle(
+                                                      color: readerPalette.ink,
+                                                      fontFamily: _sansFont
+                                                          ? 'sans-serif'
+                                                          : 'serif',
+                                                      fontSize: 15 * _fontScale,
+                                                      height: 1.45,
+                                                    ),
+                                                    tableHeadAlign:
+                                                        TextAlign.start,
+                                                    tablePadding:
+                                                        const EdgeInsets.only(
+                                                          bottom: 10,
+                                                        ),
+                                                    tableBorder:
+                                                        TableBorder.all(
+                                                          color: readerPalette
+                                                              .ruleStrong,
+                                                          width: 0.8,
+                                                        ),
+                                                    tableColumnWidth:
+                                                        const IntrinsicColumnWidth(),
+                                                    tableScrollbarThumbVisibility:
+                                                        true,
+                                                    tableCellsPadding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 12,
+                                                          vertical: 9,
+                                                        ),
+                                                    tableHeadCellsDecoration:
+                                                        BoxDecoration(
+                                                          color: readerPalette
+                                                              .sunk,
+                                                        ),
+                                                    tableCellsDecoration:
+                                                        BoxDecoration(
+                                                          color: readerPalette
+                                                              .raised,
+                                                        ),
+                                                  ),
                                                 ),
                                               ),
                                               if (_error != null &&

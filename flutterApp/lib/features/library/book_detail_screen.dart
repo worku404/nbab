@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_theme.dart';
+import '../../core/api/api_error_message.dart';
 import '../../core/api/mobile_api_client.dart';
 import '../../core/books/book_repository.dart';
 import '../../core/books/chapter_edit_service.dart';
@@ -103,10 +104,19 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
       return;
     }
     try {
-      final manifest = await _repository.refreshManifest(widget.accountId, slug);
+      final manifest = await _repository.refreshManifest(
+        widget.accountId,
+        slug,
+      );
       if (mounted) _applyManifest(manifest);
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() {
+          _error = _manifest == null
+              ? friendlyApiError(error, widget.language)
+              : null;
+        });
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -207,9 +217,23 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
       if (!mounted) return;
       setState(() => _downloaded = freshBook?['is_downloaded'] == true);
       if (freshManifest != null) _applyManifest(freshManifest);
-      _showMessage(localized(widget.language, 'Book saved for offline reading.', 'መጽሐፉ ከመስመር ውጭ ለማንበብ ተቀምጧል።'));
+      _showMessage(
+        localized(
+          widget.language,
+          'Book saved for offline reading.',
+          'መጽሐፉ ከመስመር ውጭ ለማንበብ ተቀምጧል።',
+        ),
+      );
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(
+          () => _error = friendlyApiError(
+            error,
+            widget.language,
+            hasCachedData: _downloaded,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _downloading = false);
     }
@@ -225,6 +249,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
           bookSlug: widget.book['slug'] as String,
           bookTitle: _bookTitle,
           canEdit: widget.book['can_edit'] == true,
+          isDownloaded: _downloaded,
+          supportedLanguages: _languages,
           chapters: _allChapters,
           initialChapter: selected,
           chapterEditService: widget.chapterEditService,
@@ -258,18 +284,17 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     if (chapter != null) await _openChapter(chapter);
   }
 
-  String get _bookTitle => localizedBookText(widget.book, 'title', widget.language).isEmpty
+  String get _bookTitle =>
+      localizedBookText(widget.book, 'title', widget.language).isEmpty
       ? 'Nebab'
       : localizedBookText(widget.book, 'title', widget.language);
 
-  String get _description => localizedBookText(
-    widget.book,
-    'description',
-    widget.language,
-  );
+  String get _description =>
+      localizedBookText(widget.book, 'description', widget.language);
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _onReaderLanguageChanged(String language) {
@@ -302,9 +327,13 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     final author = localizedBookText(widget.book, 'author', widget.language);
     final total = chapters.length;
     final completed = _completedChapters.length;
-    final progressPercent = total == 0 ? 0 : ((completed / total) * 100).round();
+    final progressPercent = total == 0
+        ? 0
+        : ((completed / total) * 100).round();
     final rawStats = widget.book['stats'];
-    final stats = rawStats is Map<String, dynamic> ? rawStats : const <String, dynamic>{};
+    final stats = rawStats is Map<String, dynamic>
+        ? rawStats
+        : const <String, dynamic>{};
     final enrolled = (widget.book['enrolled_count'] as num?)?.toInt() ?? 0;
 
     return Scaffold(
@@ -331,7 +360,13 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                       child: TextButton.icon(
                         onPressed: () => Navigator.of(context).maybePop(),
                         icon: const Icon(Icons.arrow_back, size: 18),
-                        label: Text(localized(widget.language, 'Back to books', 'ወደ መጻሕፍት ተመለስ')),
+                        label: Text(
+                          localized(
+                            widget.language,
+                            'Back to books',
+                            'ወደ መጻሕፍት ተመለስ',
+                          ),
+                        ),
                         style: TextButton.styleFrom(
                           alignment: Alignment.centerLeft,
                           padding: EdgeInsets.zero,
@@ -376,8 +411,10 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                     database: widget.database,
                                     accountId: widget.accountId,
                                     bookSlug: widget.book['slug'] as String,
-                                    remoteUrl: widget.book['cover_url'] as String? ??
-                                        widget.book['cover_thumb_url'] as String?,
+                                    remoteUrl:
+                                        widget.book['cover_url'] as String? ??
+                                        widget.book['cover_thumb_url']
+                                            as String?,
                                     width: 108,
                                     height: 148,
                                     fit: BoxFit.contain,
@@ -386,7 +423,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                 const SizedBox(width: 13),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Wrap(
                                         spacing: 5,
@@ -396,33 +434,46 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                             _LanguageBadge(language: language),
                                           if (widget.book['has_audio'] == true)
                                             _LanguageBadge(
-                                              language: localized(widget.language, 'Audio', 'ድምፅ'),
+                                              language: localized(
+                                                widget.language,
+                                                'Audio',
+                                                'ድምፅ',
+                                              ),
                                             ),
                                         ],
                                       ),
                                       const SizedBox(height: 9),
                                       Text(
-                                        widget.language == 'en' && titleEn.isNotEmpty
+                                        widget.language == 'en' &&
+                                                titleEn.isNotEmpty
                                             ? titleEn
                                             : titleAm.isNotEmpty
                                             ? titleAm
                                             : titleEn,
                                         maxLines: 4,
                                         overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                                          fontSize: 21,
-                                          height: widget.language == 'am' ? 1.38 : 1.15,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleLarge
+                                            ?.copyWith(
+                                              fontSize: 21,
+                                              height: widget.language == 'am'
+                                                  ? 1.38
+                                                  : 1.15,
+                                              fontWeight: FontWeight.w600,
+                                            ),
                                       ),
                                       const SizedBox(height: 5),
                                       Text(
                                         author,
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                          color: colors.onSurfaceVariant,
-                                        ),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodyMedium
+                                            ?.copyWith(
+                                              color: colors.onSurfaceVariant,
+                                            ),
                                       ),
                                     ],
                                   ),
@@ -435,7 +486,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                 _description,
                                 maxLines: 5,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.65),
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(height: 1.65),
                               ),
                             ],
                             const SizedBox(height: 14),
@@ -446,38 +498,56 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                 children: [
                                   Expanded(
                                     child: _BookStat(
-                                      label: localized(widget.language, 'Reading time', 'የንባብ ጊዜ'),
-                                      value: bookReadingTime(widget.book, widget.language),
+                                      label: localized(
+                                        widget.language,
+                                        'Reading time',
+                                        'የንባብ ጊዜ',
+                                      ),
+                                      value: bookReadingTime(
+                                        widget.book,
+                                        widget.language,
+                                      ),
                                     ),
                                   ),
                                   Expanded(
                                     child: _BookStat(
-                                      label: localized(widget.language, 'Chapters', 'ምዕራፎች'),
+                                      label: localized(
+                                        widget.language,
+                                        'Chapters',
+                                        'ምዕራፎች',
+                                      ),
                                       value: '$total',
                                     ),
                                   ),
                                   Expanded(
                                     child: _BookStat(
-                                      label: localized(widget.language, 'Readers', 'አንባቢዎች'),
+                                      label: localized(
+                                        widget.language,
+                                        'Readers',
+                                        'አንባቢዎች',
+                                      ),
                                       value: '$enrolled',
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            if (stats['progress_percent'] is num || total > 0) ...[
+                            if (stats['progress_percent'] is num ||
+                                total > 0) ...[
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(999),
                                 child: LinearProgressIndicator(
                                   value: total == 0 ? 0 : completed / total,
                                   minHeight: 7,
-                                  backgroundColor: colors.surfaceContainerHighest,
+                                  backgroundColor:
+                                      colors.surfaceContainerHighest,
                                 ),
                               ),
                               const SizedBox(height: 5),
                               Text(
                                 '$completed / $total · $progressPercent%',
-                                style: Theme.of(context).textTheme.labelMedium?.copyWith(fontSize: 11),
+                                style: Theme.of(context).textTheme.labelMedium
+                                    ?.copyWith(fontSize: 11),
                               ),
                             ],
                             const SizedBox(height: 13),
@@ -490,35 +560,67 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                         : _continueReading,
                                     child: Text(
                                       completed > 0
-                                          ? localized(widget.language, 'Continue', 'ቀጥል')
-                                          : localized(widget.language, 'Start reading', 'ንባብ ጀምር'),
+                                          ? localized(
+                                              widget.language,
+                                              'Continue',
+                                              'ቀጥል',
+                                            )
+                                          : localized(
+                                              widget.language,
+                                              'Start reading',
+                                              'ንባብ ጀምር',
+                                            ),
                                     ),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                                 OutlinedButton.icon(
-                                  onPressed: _downloading || _loading || !widget.api.isConfigured
+                                  onPressed:
+                                      _downloading ||
+                                          _loading ||
+                                          !widget.api.isConfigured
                                       ? null
                                       : _download,
                                   icon: _downloading
                                       ? const SizedBox.square(
                                           dimension: 16,
-                                          child: CircularProgressIndicator(strokeWidth: 2),
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
                                         )
-                                      : Icon(_downloaded ? Icons.download_done : Icons.download_for_offline_outlined),
+                                      : Icon(
+                                          _downloaded
+                                              ? Icons.download_done
+                                              : Icons
+                                                    .download_for_offline_outlined,
+                                        ),
                                   label: Text(
                                     _downloading
                                         ? _downloadAssetTotal > 0
-                                            ? '$_downloadedAssetCount/$_downloadAssetTotal'
-                                            : _downloadTotal > 0
-                                            ? '$_downloadedCount/$_downloadTotal'
-                                            : localized(widget.language, 'Saving', 'በማስቀመጥ ላይ')
+                                              ? '$_downloadedAssetCount/$_downloadAssetTotal'
+                                              : _downloadTotal > 0
+                                              ? '$_downloadedCount/$_downloadTotal'
+                                              : localized(
+                                                  widget.language,
+                                                  'Saving',
+                                                  'በማስቀመጥ ላይ',
+                                                )
                                         : _downloaded
-                                        ? localized(widget.language, 'Offline', 'ከመስመር ውጭ')
-                                        : localized(widget.language, 'Download', 'አውርድ'),
+                                        ? localized(
+                                            widget.language,
+                                            'Offline',
+                                            'ከመስመር ውጭ',
+                                          )
+                                        : localized(
+                                            widget.language,
+                                            'Download',
+                                            'አውርድ',
+                                          ),
                                   ),
                                   style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
                                     textStyle: const TextStyle(fontSize: 12),
                                   ),
                                 ),
@@ -528,7 +630,10 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                               const SizedBox(height: 10),
                               Text(
                                 _error!,
-                                style: TextStyle(color: colors.error, fontSize: 12),
+                                style: TextStyle(
+                                  color: colors.error,
+                                  fontSize: 12,
+                                ),
                               ),
                             ],
                           ],
@@ -543,8 +648,13 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              localized(widget.language, 'Table of contents', 'የመጽሐፉ ይዘት'),
-                              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 21),
+                              localized(
+                                widget.language,
+                                'Table of contents',
+                                'የመጽሐፉ ይዘት',
+                              ),
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(fontSize: 21),
                             ),
                           ),
                           if (_languages.length > 1)
@@ -558,10 +668,13 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                               ],
                               selected: {_selectedLanguage ?? _languages.first},
                               showSelectedIcon: false,
-                              onSelectionChanged: (selection) => _selectLanguage(selection.first),
+                              onSelectionChanged: (selection) =>
+                                  _selectLanguage(selection.first),
                               style: ButtonStyle(
                                 visualDensity: VisualDensity.compact,
-                                textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 11)),
+                                textStyle: const WidgetStatePropertyAll(
+                                  TextStyle(fontSize: 11),
+                                ),
                               ),
                             ),
                         ],
@@ -575,10 +688,17 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                         child: TextField(
                           controller: _tocFilter,
                           decoration: InputDecoration(
-                            hintText: localized(widget.language, 'Jump to chapter…', 'ምዕራፍ ይፈልጉ…'),
+                            hintText: localized(
+                              widget.language,
+                              'Jump to chapter…',
+                              'ምዕራፍ ይፈልጉ…',
+                            ),
                             prefixIcon: const Icon(Icons.search, size: 18),
                             isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 11,
+                            ),
                           ),
                         ),
                       ),
@@ -595,7 +715,11 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                       child: Padding(
                         padding: const EdgeInsets.all(18),
                         child: Text(
-                          localized(widget.language, 'No chapters are available offline.', 'ከመስመር ውጭ የሚገኙ ምዕራፎች የሉም።'),
+                          localized(
+                            widget.language,
+                            'No chapters are available offline.',
+                            'ከመስመር ውጭ የሚገኙ ምዕራፎች የሉም።',
+                          ),
                           textAlign: TextAlign.center,
                         ),
                       ),
@@ -605,57 +729,89 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                       padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
                       sliver: SliverList.separated(
                         itemCount: filteredChapters.length,
-                        separatorBuilder: (_, _) => Divider(height: 1, color: colors.outline),
+                        separatorBuilder: (_, _) =>
+                            Divider(height: 1, color: colors.outline),
                         itemBuilder: (context, index) {
                           final chapter = filteredChapters[index];
                           final id = chapter['id'];
-                          final title = (chapter['title'] as String? ?? '').trim();
-                          final label = (chapter['label'] as String? ?? '').trim();
-                          final done = id is int && _completedChapters.contains(id);
+                          final title = (chapter['title'] as String? ?? '')
+                              .trim();
+                          final label = (chapter['label'] as String? ?? '')
+                              .trim();
+                          final done =
+                              id is int && _completedChapters.contains(id);
                           return Material(
                             color: colors.surface,
                             child: InkWell(
                               onTap: () => _openChapter(chapter),
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 12,
+                                ),
                                 child: Row(
                                   children: [
                                     SizedBox(
                                       width: 32,
                                       child: Text(
                                         '$id',
-                                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          fontFeatures: const [FontFeature.tabularFigures()],
-                                        ),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
                                       ),
                                     ),
                                     Expanded(
                                       child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
                                           Text(
                                             title.isEmpty
-                                                ? localized(widget.language, 'Coming soon', 'በቅርቡ')
+                                                ? localized(
+                                                    widget.language,
+                                                    'Coming soon',
+                                                    'በቅርቡ',
+                                                  )
                                                 : title,
                                             maxLines: 2,
                                             overflow: TextOverflow.ellipsis,
-                                            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                                              fontFamily: 'serif',
-                                              fontSize: 14,
-                                            ),
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodyLarge
+                                                ?.copyWith(
+                                                  fontFamily: 'serif',
+                                                  fontSize: 14,
+                                                ),
                                           ),
                                           if (label.isNotEmpty) ...[
                                             const SizedBox(height: 3),
-                                            Text(label, style: Theme.of(context).textTheme.labelMedium),
+                                            Text(
+                                              label,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .labelMedium,
+                                            ),
                                           ],
                                         ],
                                       ),
                                     ),
                                     if (done)
-                                      Icon(Icons.check_circle, color: colors.secondary, size: 18)
+                                      Icon(
+                                        Icons.check_circle,
+                                        color: colors.secondary,
+                                        size: 18,
+                                      )
                                     else
-                                      Icon(Icons.chevron_right, color: colors.onSurfaceVariant),
+                                      Icon(
+                                        Icons.chevron_right,
+                                        color: colors.onSurfaceVariant,
+                                      ),
                                   ],
                                 ),
                               ),
@@ -692,10 +848,13 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   ) {
     final query = _tocFilter.text.trim().toLowerCase();
     if (query.isEmpty) return chapters;
-    return chapters.where((chapter) {
-      final label = '${chapter['id']} ${chapter['title'] ?? ''} ${chapter['label'] ?? ''}';
-      return label.toLowerCase().contains(query);
-    }).toList(growable: false);
+    return chapters
+        .where((chapter) {
+          final label =
+              '${chapter['id']} ${chapter['title'] ?? ''} ${chapter['label'] ?? ''}';
+          return label.toLowerCase().contains(query);
+        })
+        .toList(growable: false);
   }
 }
 
@@ -716,10 +875,8 @@ class _LanguageBadge extends StatelessWidget {
       ),
       child: Text(
         language.toUpperCase(),
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          fontSize: 9,
-          fontWeight: FontWeight.w700,
-        ),
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(fontSize: 9, fontWeight: FontWeight.w700),
       ),
     );
   }

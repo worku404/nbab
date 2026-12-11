@@ -287,6 +287,13 @@ class BookRepository {
         byteLength: byteLength,
       );
       return path;
+    } on ApiException catch (error) {
+      if (hasFile) return path;
+      throw ApiException(
+        '${error.message} Asset path: $remoteUrl',
+        statusCode: error.statusCode,
+        isNetworkError: error.isNetworkError,
+      );
     } on Exception {
       if (hasFile) return path;
       rethrow;

@@ -1616,6 +1616,138 @@ html[lang="am"] .reader-body .law-judgment {
     box-shadow: var(--shadow-card);
 }
 
+/* Reader Markdown theme and overflow handling */
+.reader-body.markdown-body h1,
+.reader-body.markdown-body h2,
+.reader-body.markdown-body h3,
+.reader-body.markdown-body h4,
+.reader-body.markdown-body h5,
+.reader-body.markdown-body h6 {
+    color: var(--ink-heading, var(--ink));
+}
+
+.reader-body.markdown-body strong {
+    color: var(--ink-bold, var(--ink));
+}
+
+.reader-body.markdown-body em {
+    color: var(--ink-italic, var(--ink));
+}
+
+.reader-body.markdown-body a {
+    color: var(--reader-link, var(--lapis-strong));
+    text-decoration-color: currentColor;
+    text-underline-offset: 0.16em;
+}
+
+.reader-body.markdown-body blockquote {
+    background: var(--reader-quote-bg, var(--paper-raised));
+    color: var(--reader-quote-text, var(--ink));
+}
+
+.reader-body.markdown-body blockquote > :last-child {
+    margin-bottom: 0;
+}
+
+.reader-body.markdown-body pre {
+    border-color: var(--reader-code-border, var(--rule));
+    background: var(--reader-code-bg, var(--paper-raised));
+    color: var(--reader-code-ink, var(--ink));
+}
+
+.reader-body.markdown-body pre code {
+    padding: 0;
+    background: transparent;
+    color: inherit;
+}
+
+.reader-body.markdown-body :not(pre) > code {
+    border: 1px solid var(--reader-code-border, var(--rule));
+    background: var(--reader-code-bg, var(--paper-sunk));
+    color: var(--reader-code-ink, var(--ink));
+}
+
+.reader-body.markdown-body ul ::marker,
+.reader-body.markdown-body ol ::marker {
+    color: var(--ink-soft);
+}
+
+.reader-body.markdown-body hr {
+    border-top-color: var(--rule-strong, var(--rule));
+}
+
+.reader-body.markdown-body mark {
+    background: var(--gilt-wash);
+    color: var(--ink-bold, var(--ink));
+}
+
+.reader-body.markdown-body kbd {
+    padding: 0.12em 0.4em;
+    border: 1px solid var(--rule-strong, var(--rule));
+    border-radius: 5px;
+    background: var(--paper-sunk);
+    color: var(--ink);
+    font: 0.86em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.reader-body .markdown-table-scroll {
+    width: 100%;
+    max-width: 100%;
+    margin: 1.5rem 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-color: var(--rule-strong) var(--paper-sunk);
+    scrollbar-width: thin;
+}
+
+.reader-body .markdown-table-scroll:focus-visible {
+    outline: 2px solid var(--lapis);
+    outline-offset: 3px;
+}
+
+.reader-body.markdown-body .markdown-table-scroll table {
+    display: table;
+    width: max-content;
+    min-width: 100%;
+    max-width: none;
+    margin: 0;
+    overflow: visible;
+    border-collapse: collapse;
+    color: var(--ink);
+}
+
+.reader-body.markdown-body .markdown-table-scroll th,
+.reader-body.markdown-body .markdown-table-scroll td {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+    border-color: var(--rule-strong, var(--rule));
+    color: var(--ink);
+}
+
+.reader-body.markdown-body .markdown-table-scroll th {
+    background: var(--paper-sunk);
+    color: var(--ink-bold, var(--ink));
+}
+
+.reader-body.markdown-body .markdown-table-scroll td {
+    background: var(--paper-raised);
+}
+
+.reader-body .reader-image-fallback {
+    display: inline-flex;
+    max-width: 100%;
+    margin: 0.65rem 0;
+    padding: 0.55rem 0.8rem;
+    border: 1px dashed var(--rule-strong, var(--rule));
+    border-radius: var(--radius-s);
+    background: var(--paper-raised);
+    color: var(--ink-soft);
+    font: 0.86em/1.5 var(--font-ui);
+    overflow-wrap: anywhere;
+}
+
 /* Chapter Pager */
 .law-pager {
     margin-top: 3.5rem;

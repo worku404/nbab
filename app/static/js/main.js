@@ -876,8 +876,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (
       bookFormat === "markdown" ||
       viewLawBody.classList.contains("markdown-body")
-    )
+    ) {
+      enhanceReaderMarkdown(viewLawBody);
       return;
+    }
 
     const bodyText = Array.from(viewLawBody.querySelectorAll("p"))
       .map((p) => p.textContent.trim())
@@ -1112,6 +1114,50 @@ document.addEventListener("DOMContentLoaded", () => {
     readerChapters.appendChild(status);
   }
 
+  function enhanceReaderMarkdown(body) {
+    body.querySelectorAll("table").forEach((table) => {
+      if (table.parentElement?.classList.contains("markdown-table-scroll"))
+        return;
+      const scroller = document.createElement("div");
+      scroller.className = "markdown-table-scroll";
+      scroller.tabIndex = 0;
+      scroller.setAttribute("role", "region");
+      scroller.setAttribute(
+        "aria-label",
+        currentLang === "en"
+          ? "Scrollable chapter table; scroll horizontally"
+          : "ሊንሸራተት የሚችል ሰንጠረዥ፤ ወደ ጎን ያንሸራትቱ",
+      );
+      table.before(scroller);
+      scroller.appendChild(table);
+    });
+
+    body.querySelectorAll("img").forEach((image) => {
+      image.loading = "lazy";
+      image.decoding = "async";
+      const replaceWithFallback = () => {
+        if (!image.isConnected) return;
+        const fallback = document.createElement("span");
+        fallback.className = "reader-image-fallback";
+        fallback.setAttribute("role", "img");
+        const description = image.alt.trim();
+        const label =
+          description ||
+          (currentLang === "en" ? "Image unavailable" : "ምስሉ አልተገኘም");
+        fallback.setAttribute("aria-label", label);
+        fallback.textContent = label;
+        image.replaceWith(fallback);
+      };
+      image.addEventListener("error", replaceWithFallback, { once: true });
+      if (image.complete && image.naturalWidth === 0) {
+        requestAnimationFrame(() => {
+          if (image.isConnected && image.complete && image.naturalWidth === 0)
+            replaceWithFallback();
+        });
+      }
+    });
+  }
+
   function createChapterCard(data, headingTag = "h2") {
     const chapter = document.createElement("section");
     chapter.className = "reader-chapter";
@@ -1157,6 +1203,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } else if (data.format === "markdown" && data.body_html) {
       body.classList.add("markdown-body");
       body.innerHTML = data.body_html;
+      enhanceReaderMarkdown(body);
     } else if (data.body) {
       renderLawBody(data.body, data.title, body);
     } else {

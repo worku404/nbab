@@ -1,4 +1,3 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -68,35 +67,12 @@ class PlatformHeader extends StatelessWidget {
               ),
             ],
             const Spacer(),
-            _LanguageSelector(
-              language: language,
-              onChanged: onLanguageChanged,
-            ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: 42,
-              height: 42,
-              child: IconButton(
-                tooltip: isDark ? 'Light mode' : 'Dark mode',
-                style: IconButton.styleFrom(
-                  backgroundColor: colors.surfaceContainerHighest,
-                  foregroundColor: colors.onSurface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: border),
-                  ),
-                ),
-                onPressed: onThemeChanged,
-                icon: Icon(
-                  isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-                  size: 21,
-                ),
-              ),
-            ),
+            _LanguageSelector(language: language, onChanged: onLanguageChanged),
             const SizedBox(width: 8),
             PopupMenuButton<String>(
               tooltip: accountName ?? 'Sign in',
               onSelected: (value) {
+                if (value == 'theme') onThemeChanged();
                 if (value == 'signin') onSignIn();
                 if (value == 'signout') onSignOut();
               },
@@ -105,7 +81,33 @@ class PlatformHeader extends StatelessWidget {
                   enabled: false,
                   value: 'account',
                   child: Text(
-                    accountName ?? localized(language, 'Browsing as guest', 'እንደ እንግዳ ይቃኙ'),
+                    accountName ??
+                        localized(
+                          language,
+                          'Browsing as guest',
+                          'እንደ እንግዳ ይቃኙ',
+                        ),
+                  ),
+                ),
+                PopupMenuItem<String>(
+                  value: 'theme',
+                  child: Row(
+                    children: [
+                      Icon(
+                        isDark
+                            ? Icons.light_mode_outlined
+                            : Icons.dark_mode_outlined,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        localized(
+                          language,
+                          isDark ? 'Light mode' : 'Dark mode',
+                          isDark ? 'ብርሃን ሁነታ' : 'ጨለማ ሁነታ',
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 PopupMenuItem<String>(
@@ -336,9 +338,8 @@ class PlatformFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final labelStyle = Theme.of(context).textTheme.labelMedium?.copyWith(
-      fontSize: 11,
-    );
+    final labelStyle = Theme.of(context).textTheme.labelMedium
+        ?.copyWith(fontSize: 11);
     return Container(
       margin: const EdgeInsets.only(top: 34),
       padding: const EdgeInsets.symmetric(vertical: 18),
@@ -349,9 +350,8 @@ class PlatformFooter extends StatelessWidget {
         children: [
           InkWell(
             borderRadius: BorderRadius.circular(6),
-            onTap: () => launchUrl(
-              Uri.parse('https://workuwondoson.vercel.app'),
-            ),
+            onTap: () =>
+                launchUrl(Uri.parse('https://workuwondoson.vercel.app')),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text('@worku404', style: labelStyle),

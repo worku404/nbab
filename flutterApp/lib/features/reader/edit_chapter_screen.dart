@@ -5,6 +5,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_theme.dart';
+import '../../core/api/api_error_message.dart';
 import '../../core/api/mobile_api_client.dart';
 import '../../core/storage/local_database.dart';
 import '../../core/books/chapter_edit_service.dart';
@@ -62,6 +63,7 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
   bool _switchingChapter = false;
   bool _drawerOpen = false;
   bool _dirty = false;
+  bool _showPreview = false;
   String? _error;
   String? _saveFeedback;
 
@@ -95,7 +97,8 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
   void _onTextChanged() {
     if (!mounted) return;
     final dirty =
-        _titleController.text != _savedTitle || _bodyController.text != _savedBody;
+        _titleController.text != _savedTitle ||
+        _bodyController.text != _savedBody;
     setState(() {
       _dirty = dirty;
       if (dirty) _saveFeedback = null;
@@ -162,7 +165,8 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
         chapterId: _chapterId,
         language: _language,
       );
-      final status = storedState ?? (syncFailedTemporarily ? 'pending' : 'synced');
+      final status =
+          storedState ?? (syncFailedTemporarily ? 'pending' : 'synced');
       if (!mounted) return status;
 
       setState(() {
@@ -177,7 +181,9 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
       }
       return status;
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() => _error = friendlyApiError(error, widget.language));
+      }
       return null;
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -190,9 +196,8 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
     if (_dirty) {
       final savedStatus = await _save(closeWhenSaved: false);
       if (savedStatus == null || !mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_saveFeedbackFor(savedStatus))),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_saveFeedbackFor(savedStatus))));
     }
 
     setState(() {
@@ -214,7 +219,8 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
       }
 
       final language = chapter['language'] as String? ?? _language;
-      final title = content['title'] as String? ?? chapter['title'] as String? ?? '';
+      final title =
+          content['title'] as String? ?? chapter['title'] as String? ?? '';
       final body = content['body_markdown'] as String? ?? '';
       setState(() {
         _chapterId = chapter['id'] as int;
@@ -240,7 +246,7 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
       if (mounted) {
         setState(() {
           _switchingChapter = false;
-          _error = error.toString();
+          _error = friendlyApiError(error, widget.language);
         });
       }
     }
@@ -251,7 +257,10 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
       .replaceAll(RegExp(r'!\[([^\]]*)\]\([^)]+\)'), r'$1')
       .replaceAll(RegExp(r'\[([^\]]+)\]\([^)]+\)'), r'$1')
       .replaceAll(
-        RegExp(r'^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+)', multiLine: true),
+        RegExp(
+          r'^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+)',
+          multiLine: true,
+        ),
         '',
       )
       .replaceAll(RegExp(r'[*_~`]+'), ' ');
@@ -281,7 +290,9 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
       replacement = selected.isEmpty
           ? '$marker$marker'
           : '$marker$selected$marker';
-      cursor = selected.isEmpty ? start + marker.length : start + replacement.length;
+      cursor = selected.isEmpty
+          ? start + marker.length
+          : start + replacement.length;
     } else {
       final lineStart =
           (start == 0 ? -1 : text.lastIndexOf('\n', start - 1)) + 1;
@@ -293,8 +304,11 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
       final listPattern = format == 'ul'
           ? RegExp(r'^[-*+]\s+')
           : RegExp(r'^\d+\.\s+');
-      final toggleOff = (format == 'ul' || format == 'ol') &&
-          lines.every((line) => line.trim().isEmpty || listPattern.hasMatch(line));
+      final toggleOff =
+          (format == 'ul' || format == 'ol') &&
+          lines.every(
+            (line) => line.trim().isEmpty || listPattern.hasMatch(line),
+          );
 
       final formattedLines = <String>[];
       for (var index = 0; index < lines.length; index++) {
@@ -320,7 +334,9 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
           case 'ul':
             formattedLines.add(toggleOff ? cleanLine : '- $cleanLine');
           case 'ol':
-            formattedLines.add(toggleOff ? cleanLine : '${index + 1}. $cleanLine');
+            formattedLines.add(
+              toggleOff ? cleanLine : '${index + 1}. $cleanLine',
+            );
           case 'quote':
             formattedLines.add('> $cleanLine');
           case 'p':
@@ -370,49 +386,76 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _formatButton(
-                  format: 'bold',
-                  tooltip: 'Bold',
-                  icon: const Icon(Icons.format_bold),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SegmentedButton<bool>(
+              segments: [
+                ButtonSegment<bool>(
+                  value: false,
+                  label: Text(_t('Edit', 'አርትዕ')),
+                  icon: const Icon(Icons.edit_outlined),
                 ),
-                _formatButton(
-                  format: 'italic',
-                  tooltip: 'Italic',
-                  icon: const Icon(Icons.format_italic),
-                ),
-                _formatButton(
-                  format: 'h3',
-                  tooltip: 'Subheading',
-                  icon: const Text('H3'),
-                ),
-                _formatButton(
-                  format: 'ul',
-                  tooltip: 'Bullet list',
-                  icon: const Icon(Icons.format_list_bulleted),
-                ),
-                _formatButton(
-                  format: 'ol',
-                  tooltip: 'Numbered list',
-                  icon: const Icon(Icons.format_list_numbered),
-                ),
-                _formatButton(
-                  format: 'quote',
-                  tooltip: 'Blockquote',
-                  icon: const Icon(Icons.format_quote),
-                ),
-                _formatButton(
-                  format: 'p',
-                  tooltip: 'Normal paragraph',
-                  icon: const Text('¶'),
+                ButtonSegment<bool>(
+                  value: true,
+                  label: Text(_t('Preview', 'ቅድመ እይታ')),
+                  icon: const Icon(Icons.visibility_outlined),
                 ),
               ],
+              selected: {_showPreview},
+              showSelectedIcon: false,
+              onSelectionChanged: _saving || _switchingChapter
+                  ? null
+                  : (selection) =>
+                        setState(() => _showPreview = selection.single),
             ),
           ),
+          if (!_showPreview) ...[
+            const SizedBox(height: 4),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _formatButton(
+                    format: 'bold',
+                    tooltip: 'Bold',
+                    icon: const Icon(Icons.format_bold),
+                  ),
+                  _formatButton(
+                    format: 'italic',
+                    tooltip: 'Italic',
+                    icon: const Icon(Icons.format_italic),
+                  ),
+                  _formatButton(
+                    format: 'h3',
+                    tooltip: 'Subheading',
+                    icon: const Text('H3'),
+                  ),
+                  _formatButton(
+                    format: 'ul',
+                    tooltip: 'Bullet list',
+                    icon: const Icon(Icons.format_list_bulleted),
+                  ),
+                  _formatButton(
+                    format: 'ol',
+                    tooltip: 'Numbered list',
+                    icon: const Icon(Icons.format_list_numbered),
+                  ),
+                  _formatButton(
+                    format: 'quote',
+                    tooltip: 'Blockquote',
+                    icon: const Icon(Icons.format_quote),
+                  ),
+                  _formatButton(
+                    format: 'p',
+                    tooltip: 'Normal paragraph',
+                    icon: const Text('¶'),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const Divider(height: 8),
           Row(
             children: [
@@ -426,7 +469,10 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
               const Spacer(),
               if (_dirty)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: colors.tertiaryContainer,
                     borderRadius: BorderRadius.circular(999),
@@ -444,9 +490,8 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
                   child: Text(
                     _saveFeedback!,
                     textAlign: TextAlign.end,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
+                    style: Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(color: colors.onSurfaceVariant),
                   ),
                 ),
             ],
@@ -503,7 +548,9 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
                       child: Text(
                         '$id',
                         style: theme.textTheme.labelLarge?.copyWith(
-                          color: isCurrent ? colors.primary : colors.onSurfaceVariant,
+                          color: isCurrent
+                              ? colors.primary
+                              : colors.onSurfaceVariant,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -513,11 +560,17 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyLarge?.copyWith(
-                        fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: isCurrent
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                       ),
                     ),
                     trailing: isCurrent
-                        ? Icon(Icons.check_circle, color: colors.secondary, size: 19)
+                        ? Icon(
+                            Icons.check_circle,
+                            color: colors.secondary,
+                            size: 19,
+                          )
                         : null,
                     onTap: _saving || _switchingChapter
                         ? null
@@ -651,6 +704,33 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
     }
   }
 
+  Widget _buildMarkdownPreview(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final markdown = _bodyController.text;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 320),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: markdown.trim().isEmpty
+          ? Text(
+              _t(
+                'Your formatted chapter preview will appear here.',
+                'የተቀረጸው የምዕራፍ ቅድመ እይታ እዚህ ይታያል።',
+              ),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: colors.onSurfaceVariant),
+            )
+          : legacy.Material(
+              type: legacy.MaterialType.transparency,
+              child: MarkdownBody(data: markdown, selectable: true),
+            ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -668,82 +748,143 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
             setState(() => _drawerOpen = isOpened);
           }
         },
-        drawer: widget.chapters.length > 1 ? _buildChapterDrawer(context) : null,
-      appBar: AppBar(
-        title: Text(_t('Edit chapter', 'ምዕራፍ አርትዕ')),
-        actions: [
-          IconButton(
-            tooltip: 'Saved server copies',
-            onPressed: _saving || _switchingChapter ? null : _showSavedVersions,
-            icon: const Icon(Icons.history),
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
-        children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.phone_android, color: colors.primary, size: 20),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _t(
-                        'This Android app saves your edits on this device first. '
-                        'When online, it syncs them; if the server changed, the '
-                        'earlier server copy is kept here for recovery.',
-                        'ይህ የAndroid መተግበሪያ ለውጦችዎን መጀመሪያ በዚህ መሣሪያ ላይ '
-                        'ያስቀምጣል። ከመስመር ላይ ሲሆኑ ያመሳስላቸዋል፤ አገልጋዩ ከተቀየረ፣ '
-                        'የቀድሞው የአገልጋይ ቅጂ ለመመለስ እዚህ ይቀመጣል።',
+        drawer: widget.chapters.length > 1
+            ? _buildChapterDrawer(context)
+            : null,
+        appBar: AppBar(
+          title: Text(_t('Edit chapter', 'ምዕራፍ አርትዕ')),
+          actions: [
+            IconButton(
+              tooltip: 'Saved server copies',
+              onPressed: _saving || _switchingChapter
+                  ? null
+                  : _showSavedVersions,
+              icon: const Icon(Icons.history),
+            ),
+            const SizedBox(width: 4),
+          ],
+        ),
+        body: CustomScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate([
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.phone_android,
+                            color: colors.primary,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _t(
+                                'This Android app saves your edits on this device first. '
+                                    'When online, it syncs them; if the server changed, the '
+                                    'earlier server copy is kept here for recovery.',
+                                'ይህ የAndroid መተግበሪያ ለውጦችዎን መጀመሪያ በዚህ መሣሪያ ላይ '
+                                    'ያስቀምጣል። ከመስመር ላይ ሲሆኑ ያመሳስላቸዋል፤ አገልጋዩ ከተቀየረ፣ '
+                                    'የቀድሞው የአገልጋይ ቅጂ ለመመለስ እዚህ ይቀመጣል።',
+                              ),
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          ),
+                        ],
                       ),
-                      style: Theme.of(context).textTheme.bodyMedium,
                     ),
                   ),
-                ],
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _titleController,
+                    enabled: !_saving && !_switchingChapter,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      labelText: _t('Chapter title', 'የምዕራፍ ርዕስ'),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ]),
               ),
             ),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _titleController,
-            enabled: !_saving && !_switchingChapter,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(
-              labelText: _t('Chapter title', 'የምዕራፍ ርዕስ'),
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _PinnedFormattingToolbarDelegate(
+                height: _showPreview ? 88 : 136,
+                child: Material(
+                  color: Theme.of(context).colorScheme.surface,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: _buildFormattingToolbar(context),
+                  ),
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          _buildFormattingToolbar(context),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _bodyController,
-            focusNode: _bodyFocusNode,
-            enabled: !_saving && !_switchingChapter,
-            minLines: 14,
-            maxLines: null,
-            keyboardType: TextInputType.multiline,
-            textCapitalization: TextCapitalization.sentences,
-            scrollPadding: const EdgeInsets.only(bottom: 120),
-            decoration: InputDecoration(
-              labelText: _t('Chapter content', 'የምዕራፍ ይዘት'),
-              alignLabelWithHint: true,
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate([
+                  if (_showPreview)
+                    _buildMarkdownPreview(context)
+                  else
+                    TextField(
+                      controller: _bodyController,
+                      focusNode: _bodyFocusNode,
+                      enabled: !_saving && !_switchingChapter,
+                      minLines: 14,
+                      maxLines: null,
+                      keyboardType: TextInputType.multiline,
+                      textCapitalization: TextCapitalization.sentences,
+                      scrollPadding: const EdgeInsets.only(bottom: 120),
+                      decoration: InputDecoration(
+                        labelText: _t('Chapter content', 'የምዕራፍ ይዘት'),
+                        alignLabelWithHint: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: colors.outlineVariant),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: colors.primary,
+                            width: 1.5,
+                          ),
+                        ),
+                        errorBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: colors.error),
+                        ),
+                        focusedErrorBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: colors.error,
+                            width: 1.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_switchingChapter) ...[
+                    const SizedBox(height: 12),
+                    const LinearProgressIndicator(),
+                  ],
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(_error!, style: TextStyle(color: colors.error)),
+                  ],
+                ]),
+              ),
             ),
-          ),
-          if (_switchingChapter) ...[
-            const SizedBox(height: 12),
-            const LinearProgressIndicator(),
           ],
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Text(_error!, style: TextStyle(color: colors.error)),
-          ],
-        ],
-      ),
+        ),
         bottomNavigationBar: _dirty || _saving
             ? SafeArea(
                 top: false,
@@ -769,4 +910,31 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
       ),
     );
   }
+}
+
+class _PinnedFormattingToolbarDelegate extends SliverPersistentHeaderDelegate {
+  const _PinnedFormattingToolbarDelegate({
+    required this.height,
+    required this.child,
+  });
+
+  final double height;
+  final Widget child;
+
+  @override
+  double get minExtent => height;
+
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) => child;
+
+  @override
+  bool shouldRebuild(_PinnedFormattingToolbarDelegate oldDelegate) =>
+      height != oldDelegate.height || child != oldDelegate.child;
 }

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-
+import '../../core/api/api_error_message.dart';
 import '../../core/api/mobile_api_client.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -54,7 +54,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await Navigator.of(context).maybePop();
     } on Exception catch (error) {
       if (!mounted) return;
-      setState(() => _error = error.toString());
+      setState(() => _error = friendlyApiError(error, 'en'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

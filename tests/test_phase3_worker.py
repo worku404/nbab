@@ -1584,7 +1584,7 @@ def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
         assert "250-page limit" in failed_job["error_message"]
 
 
-def test_retry_regenerates_persisted_invalid_book_slug(tmp_path, monkeypatch):
+def test_retry_regenerates_invalid_slug_and_restores_assets(tmp_path, monkeypatch):
     monkeypatch.delenv("NEON_DB", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     app = create_app(
@@ -1609,7 +1609,8 @@ def test_retry_regenerates_persisted_invalid_book_slug(tmp_path, monkeypatch):
     title_en = "Property Tax Administration System for the Bole District"
     chapter_one = (
         "Chapter 1: Property Records\n"
-        "Property records establish the basis for fair municipal taxation and accurate administration."
+        "Property records establish the basis for fair municipal taxation and accurate administration.\n"
+        "![Figure](fig1.png)"
     )
     chapter_two = (
         "Chapter 2: Local Assessments\n"
@@ -1662,9 +1663,9 @@ def test_retry_regenerates_persisted_invalid_book_slug(tmp_path, monkeypatch):
             f"<!-- page 2 -->\n{chapter_two}"
         ),
         pdf_meta={},
-        cover_webp=None,
-        images=(),
-        filename_map={},
+        cover_webp=_tiny_webp_cover(),
+        images=(ExtractedImage(filename="fig1.webp", data=b"RIFFWEBPFIG"),),
+        filename_map={"fig1.png": "fig1.webp"},
         pdf_toc=(
             (1, "Chapter 1: Property Records", 1),
             (1, "Chapter 2: Local Assessments", 2),
@@ -1723,6 +1724,10 @@ def test_retry_regenerates_persisted_invalid_book_slug(tmp_path, monkeypatch):
         assert book_repo.get_book(slug)["status"] == BookStatus.DRAFT
         assert book_repo.get_chapter(slug, 1) is not None
         assert book_repo.get_chapter(slug, 2) is not None
+        assert storage.object_exists(f"books/{slug}/cover-display.webp")
+        assert storage.object_exists(f"books/{slug}/cover-thumb.webp")
+        assert storage.object_exists(f"books/{slug}/images/fig1.webp")
+        assert f"/api/books/{slug}/assets/fig1.webp" in book_repo.get_chapter(slug, 1)["body"]
 
 
 def test_sequential_streaming_and_subheading_regression(tmp_path, monkeypatch):

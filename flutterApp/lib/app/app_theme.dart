@@ -48,9 +48,7 @@ class AppTheme {
       onSecondary: dark ? darkPaper : paperRaised,
       error: dark ? const Color(0xFFF97A70) : const Color(0xFFB3261E),
       onError: Colors.white,
-      errorContainer: dark
-          ? const Color(0xFF4B211C)
-          : const Color(0xFFFCE8E6),
+      errorContainer: dark ? const Color(0xFF4B211C) : const Color(0xFFFCE8E6),
       onErrorContainer: dark
           ? const Color(0xFFF7B8AA)
           : const Color(0xFF5F1411),
@@ -323,7 +321,7 @@ class ReaderThemes {
     heading: Color(0xFF38251C),
     inkBold: Color(0xFF241A14),
     inkItalic: Color(0xFF60483B),
-    quoteBackground: Color(0xA6FFFCF7),
+    quoteBackground: Color(0xFFFFFCF7),
     quoteText: Color(0xFF4F453B),
     quoteRule: Color(0xFFDFD5C5),
     codeInk: Color(0xFF1E1915),
@@ -350,7 +348,7 @@ class ReaderThemes {
     heading: Color(0xFFEBCFAE),
     inkBold: Color(0xFFF2E9DA),
     inkItalic: Color(0xFFD9C1A7),
-    quoteBackground: Color(0xA61C1815),
+    quoteBackground: Color(0xFF1C1815),
     quoteText: Color(0xFFC4B9AA),
     quoteRule: Color(0xFF2E2721),
     codeInk: Color(0xFFF3EBDD),

@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_theme.dart';
+import '../../core/api/api_error_message.dart';
 import '../../core/api/mobile_api_client.dart';
 import '../../core/books/book_repository.dart';
 import '../../core/books/chapter_edit_service.dart';
 import '../../core/storage/local_database.dart';
+import '../reader/edit_chapter_screen.dart';
 import '../reader/reader_screen.dart';
 import '../upload/pdf_upload_service.dart';
 import '../upload/upload_screen.dart';
@@ -127,7 +129,12 @@ class _LibraryScreenState extends State<LibraryScreen>
     try {
       await widget.chapterEditService.syncPendingEdits(widget.accountId);
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (!mounted) return;
+      setState(() {
+        _error = _books.isEmpty
+            ? friendlyApiError(error, widget.language)
+            : null;
+      });
     }
   }
 
@@ -174,14 +181,19 @@ class _LibraryScreenState extends State<LibraryScreen>
         '_progress_percent': percent,
       });
     }
-    final serverRecent = books
-        .where((book) =>
-            book['recent_rank'] is num && !recentSlugs.contains(book['slug']))
-        .toList()
-      ..sort(
-        (left, right) =>
-            (left['recent_rank'] as num).compareTo(right['recent_rank'] as num),
-      );
+    final serverRecent =
+        books
+            .where(
+              (book) =>
+                  book['recent_rank'] is num &&
+                  !recentSlugs.contains(book['slug']),
+            )
+            .toList()
+          ..sort(
+            (left, right) => (left['recent_rank'] as num).compareTo(
+              right['recent_rank'] as num,
+            ),
+          );
     for (final book in serverRecent) {
       recent.add({
         ...book,
@@ -217,17 +229,22 @@ class _LibraryScreenState extends State<LibraryScreen>
       await _loadCachedBooks();
     } on Exception catch (error) {
       if (!mounted) return;
-      setState(() => _error = error.toString());
-      if (showErrors) _showMessage(error.toString());
+      final hasCachedBooks = _books.isNotEmpty;
+      final message = friendlyApiError(
+        error,
+        widget.language,
+        hasCachedData: hasCachedBooks,
+      );
+      setState(() => _error = hasCachedBooks ? null : message);
+      if (showErrors && !hasCachedBooks) _showMessage(message);
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _selectTab(int index) async {
@@ -306,7 +323,9 @@ class _LibraryScreenState extends State<LibraryScreen>
       try {
         manifest = await _repository.refreshManifest(widget.accountId, slug);
       } on Exception catch (error) {
-        if (mounted) _showMessage(error.toString());
+        if (mounted) {
+          _showMessage(friendlyApiError(error, widget.language));
+        }
       }
     }
     final rawChapters = manifest?['chapters'];
@@ -317,7 +336,8 @@ class _LibraryScreenState extends State<LibraryScreen>
     final allChapters = rawChapters.whereType<Map<String, dynamic>>().toList();
     final supportedLanguages = (manifest?['book'] is Map<String, dynamic>)
         ? ((manifest!['book'] as Map<String, dynamic>)['languages'] is List
-              ? ((manifest['book'] as Map<String, dynamic>)['languages'] as List)
+              ? ((manifest['book'] as Map<String, dynamic>)['languages']
+                        as List)
                     .whereType<String>()
                     .toList()
               : <String>[])
@@ -343,7 +363,8 @@ class _LibraryScreenState extends State<LibraryScreen>
       language,
     );
     if (!mounted) return;
-    final chapterId = book['_last_chapter_id'] ??
+    final chapterId =
+        book['_last_chapter_id'] ??
         progress?['last_chapter_id'] ??
         book['last_chapter_id'];
     final initial = chapters.firstWhere(
@@ -359,6 +380,8 @@ class _LibraryScreenState extends State<LibraryScreen>
           bookSlug: slug,
           bookTitle: localizedBookText(book, 'title', widget.language),
           canEdit: book['can_edit'] == true,
+          isDownloaded: book['is_downloaded'] == true,
+          supportedLanguages: supportedLanguages,
           chapters: allChapters,
           initialChapter: initial,
           chapterEditService: widget.chapterEditService,
@@ -372,6 +395,103 @@ class _LibraryScreenState extends State<LibraryScreen>
       ),
     );
     if (mounted) await _loadCachedBooks();
+  }
+
+  Future<void> _openDraftChapter(DraftChapterReference reference) async {
+    try {
+      var manifest = await _repository.cachedManifest(
+        widget.accountId,
+        reference.bookSlug,
+      );
+      if (widget.api.isConfigured) {
+        try {
+          manifest = await _repository.refreshManifest(
+            widget.accountId,
+            reference.bookSlug,
+          );
+        } on Exception {
+          if (manifest == null) rethrow;
+        }
+      }
+
+      final rawChapters = manifest?['chapters'];
+      if (rawChapters is! List) {
+        throw const ApiException('The draft chapter list is unavailable.');
+      }
+      final allChapters = rawChapters.whereType<Map<String, dynamic>>().toList(
+        growable: false,
+      );
+      final chapterList = allChapters
+          .where((chapter) => chapter['language'] == reference.language)
+          .toList(growable: false);
+      Map<String, dynamic>? selectedChapter;
+      for (final chapter in chapterList) {
+        if (chapter['id'] == reference.chapterId) {
+          selectedChapter = chapter;
+          break;
+        }
+      }
+      if (selectedChapter == null) {
+        throw const ApiException('This draft chapter is no longer available.');
+      }
+
+      Future<Map<String, dynamic>?> loadChapter(
+        Map<String, dynamic> chapter,
+      ) async {
+        final chapterId = chapter['id'] as int;
+        final language = chapter['language'] as String;
+        final cached = await widget.database.getChapter(
+          widget.accountId,
+          reference.bookSlug,
+          chapterId,
+          language,
+        );
+        if (!widget.api.isConfigured) return cached;
+        try {
+          return await _repository.refreshChapter(
+            accountId: widget.accountId,
+            slug: reference.bookSlug,
+            chapter: chapter,
+          );
+        } on Exception {
+          if (cached != null) return cached;
+          rethrow;
+        }
+      }
+
+      final content = await loadChapter(selectedChapter);
+      if (content == null) {
+        throw const ApiException('This chapter is not saved on this device.');
+      }
+
+      if (!mounted) return;
+      await Navigator.of(context).push<String>(
+        MaterialPageRoute<String>(
+          builder: (_) => EditChapterScreen(
+            api: widget.api,
+            database: widget.database,
+            chapterEditService: widget.chapterEditService,
+            accountId: widget.accountId,
+            bookSlug: reference.bookSlug,
+            chapterId: reference.chapterId,
+            language: reference.language,
+            title: content['title'] as String? ?? reference.title,
+            bodyMarkdown: content['body_markdown'] as String? ?? '',
+            baseEtag: content['etag'] as String? ?? '',
+            readingSeconds: content['reading_seconds'] as int? ?? 0,
+            chapters: chapterList,
+            onSelectChapter: loadChapter,
+          ),
+        ),
+      );
+      if (mounted) await _loadCachedBooks();
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(friendlyApiError(error, widget.language))),
+        );
+      }
+    }
   }
 
   void _signInFromDetail() {
@@ -392,21 +512,23 @@ class _LibraryScreenState extends State<LibraryScreen>
   List<Map<String, dynamic>> get _visibleBooks {
     final query = _searchController.text.trim().toLowerCase();
     final inProgress = _recentBooks.map((book) => book['slug']).toSet();
-    return _books.where((book) {
-      if (_inProgressOnly &&
-          book['enrolled'] != true &&
-          !inProgress.contains(book['slug'])) {
-        return false;
-      }
-      if (query.isEmpty) return true;
-      final text = [
-        book['title_am'],
-        book['title_en'],
-        book['author_am'],
-        book['author_en'],
-      ].whereType<String>().join(' ').toLowerCase();
-      return text.contains(query);
-    }).toList(growable: false);
+    return _books
+        .where((book) {
+          if (_inProgressOnly &&
+              book['enrolled'] != true &&
+              !inProgress.contains(book['slug'])) {
+            return false;
+          }
+          if (query.isEmpty) return true;
+          final text = [
+            book['title_am'],
+            book['title_en'],
+            book['author_am'],
+            book['author_en'],
+          ].whereType<String>().join(' ').toLowerCase();
+          return text.contains(query);
+        })
+        .toList(growable: false);
   }
 
   @override
@@ -451,6 +573,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                         accountId: widget.accountId,
                         language: widget.language,
                         embedded: true,
+                        onOpenDraftChapter: _openDraftChapter,
                       ),
               ],
             ),
@@ -478,7 +601,11 @@ class _LibraryScreenState extends State<LibraryScreen>
           ),
           const SizedBox(height: 14),
           Text(
-            localized(widget.language, 'Sign in to upload a PDF', 'PDF ለመጫን ይግቡ'),
+            localized(
+              widget.language,
+              'Sign in to upload a PDF',
+              'PDF ለመጫን ይግቡ',
+            ),
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.titleLarge,
           ),
@@ -524,7 +651,11 @@ class _LibraryScreenState extends State<LibraryScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              localized(widget.language, 'The library', 'መጻሕፍት'),
+                              localized(
+                                widget.language,
+                                'The library',
+                                'መጻሕፍት',
+                              ),
                               style: Theme.of(context).textTheme.headlineSmall
                                   ?.copyWith(fontSize: 24, height: 1.15),
                             ),
@@ -540,11 +671,16 @@ class _LibraryScreenState extends State<LibraryScreen>
                       OutlinedButton.icon(
                         onPressed: () => _selectTab(2),
                         icon: const Icon(Icons.add, size: 17),
-                        label: Text(localized(widget.language, 'Upload PDF', 'PDF ይጫኑ')),
+                        label: Text(
+                          localized(widget.language, 'Upload PDF', 'PDF ይጫኑ'),
+                        ),
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 11),
                           minimumSize: const Size(44, 42),
-                          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          textStyle: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
@@ -578,18 +714,28 @@ class _LibraryScreenState extends State<LibraryScreen>
                       ),
                       const SizedBox(width: 7),
                       _FilterChip(
-                        label: localized(widget.language, 'In Progress', 'በንባብ ላይ'),
+                        label: localized(
+                          widget.language,
+                          'In Progress',
+                          'በንባብ ላይ',
+                        ),
                         active: _inProgressOnly,
                         onTap: () => setState(() => _inProgressOnly = true),
                       ),
                       const Spacer(),
                       IconButton(
-                        tooltip: localized(widget.language, 'Refresh books', 'መጻሕፍትን አድስ'),
+                        tooltip: localized(
+                          widget.language,
+                          'Refresh books',
+                          'መጻሕፍትን አድስ',
+                        ),
                         onPressed: _refreshing ? null : () => _refresh(),
                         icon: _refreshing
                             ? const SizedBox.square(
                                 dimension: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Icon(Icons.sync_rounded, size: 20),
                       ),
@@ -607,7 +753,10 @@ class _LibraryScreenState extends State<LibraryScreen>
                       ),
                       child: Text(
                         _error!,
-                        style: TextStyle(color: colors.onErrorContainer, fontSize: 12),
+                        style: TextStyle(
+                          color: colors.onErrorContainer,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                 ],
@@ -627,8 +776,16 @@ class _LibraryScreenState extends State<LibraryScreen>
                   padding: const EdgeInsets.all(24),
                   child: Text(
                     _books.isEmpty
-                        ? localized(widget.language, 'No books are available yet.', 'በአሁኑ ጊዜ መጽሐፍት የሉም።')
-                        : localized(widget.language, 'No books match your filter.', 'ማጣሪያውን የሚያሟላ መጽሐፍ አልተገኘም።'),
+                        ? localized(
+                            widget.language,
+                            'No books are available yet.',
+                            'በአሁኑ ጊዜ መጽሐፍት የሉም።',
+                          )
+                        : localized(
+                            widget.language,
+                            'No books match your filter.',
+                            'ማጣሪያውን የሚያሟላ መጽሐፍ አልተገኘም።',
+                          ),
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
@@ -638,23 +795,28 @@ class _LibraryScreenState extends State<LibraryScreen>
           else
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
-              sliver: SliverGrid.builder(
-                itemCount: visibleBooks.length,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 12,
-                  mainAxisSpacing: 14,
-                  childAspectRatio: 0.65,
-                ),
-                itemBuilder: (context, index) {
-                  final book = visibleBooks[index];
-                  return BookCard(
-                    api: widget.api,
-                    database: widget.database,
-                    accountId: widget.accountId,
-                    book: book,
-                    language: widget.language,
-                    onTap: () => _openBook(book),
+              sliver: SliverLayoutBuilder(
+                builder: (context, constraints) {
+                  final cardWidth = (constraints.crossAxisExtent - 12) / 2;
+                  return SliverGrid.builder(
+                    itemCount: visibleBooks.length,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 14,
+                      mainAxisExtent: cardWidth / (4 / 3.4) + 132,
+                    ),
+                    itemBuilder: (context, index) {
+                      final book = visibleBooks[index];
+                      return BookCard(
+                        api: widget.api,
+                        database: widget.database,
+                        accountId: widget.accountId,
+                        book: book,
+                        language: widget.language,
+                        onTap: () => _openBook(book),
+                      );
+                    },
                   );
                 },
               ),

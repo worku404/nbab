@@ -44,7 +44,10 @@ class HomeScreen extends StatelessWidget {
   List<Map<String, dynamic>> get _recommendedBooks {
     final unread = books.where((book) => book['enrolled'] != true).toList();
     final pool = unread.isNotEmpty ? unread : List.of(books);
-    pool.sort((left, right) => _recommendationScore(right).compareTo(_recommendationScore(left)));
+    pool.sort(
+      (left, right) =>
+          _recommendationScore(right).compareTo(_recommendationScore(left)),
+    );
     return pool.take(6).toList(growable: false);
   }
 
@@ -115,19 +118,21 @@ class HomeScreen extends StatelessWidget {
                     onAction: onBrowse,
                   ),
                   const SizedBox(height: 12),
-                  ...recentBooks.take(4).map(
-                    (book) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _RecentBookCard(
-                        api: api,
-                        database: database,
-                        accountId: accountId,
-                        language: language,
-                        book: book,
-                        onTap: () => onContinueBook(book),
+                  ...recentBooks
+                      .take(4)
+                      .map(
+                        (book) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _RecentBookCard(
+                            api: api,
+                            database: database,
+                            accountId: accountId,
+                            language: language,
+                            book: book,
+                            onTap: () => onContinueBook(book),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
                 ],
                 const SizedBox(height: 26),
                 _SectionHeader(
@@ -150,6 +155,7 @@ class HomeScreen extends StatelessWidget {
                     builder: (context, constraints) {
                       final width = constraints.maxWidth;
                       final columns = width >= 700 ? 3 : 2;
+                      final cardWidth = (width - 12 * (columns - 1)) / columns;
                       return GridView.builder(
                         itemCount: recommendations.length,
                         shrinkWrap: true,
@@ -158,7 +164,7 @@ class HomeScreen extends StatelessWidget {
                           crossAxisCount: columns,
                           crossAxisSpacing: 12,
                           mainAxisSpacing: 12,
-                          childAspectRatio: 0.65,
+                          mainAxisExtent: cardWidth / (4 / 3.4) + 132,
                         ),
                         itemBuilder: (context, index) {
                           final book = recommendations[index];
@@ -231,8 +237,8 @@ class _FeaturePanel extends StatelessWidget {
     final title = localizedBookText(book, 'title', language);
     final author = localizedBookText(book, 'author', language);
     final slug = book['slug'] as String? ?? '';
-    final imageUrl = book['cover_url'] as String? ??
-        book['cover_thumb_url'] as String?;
+    final imageUrl =
+        book['cover_url'] as String? ?? book['cover_thumb_url'] as String?;
 
     return Container(
       decoration: BoxDecoration(
@@ -257,10 +263,7 @@ class _FeaturePanel extends StatelessWidget {
                   gradient: RadialGradient(
                     center: const Alignment(0.92, -0.9),
                     radius: 1.25,
-                    colors: [
-                      gilt.withValues(alpha: 0.1),
-                      Colors.transparent,
-                    ],
+                    colors: [gilt.withValues(alpha: 0.1), Colors.transparent],
                   ),
                 ),
               ),
@@ -289,16 +292,20 @@ class _FeaturePanel extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 34,
-                      height: 2,
-                      color: gilt,
-                    ),
+                    Container(width: 34, height: 2, color: gilt),
                     const SizedBox(width: 8),
                     Text(
                       continuing
-                          ? localized(language, 'CONTINUE READING', 'ንባብዎን ይቀጥሉ')
-                          : localized(language, 'BILINGUAL READING ROOM', 'ንባብ ቤተ-መጻሕፍት'),
+                          ? localized(
+                              language,
+                              'CONTINUE READING',
+                              'ንባብዎን ይቀጥሉ',
+                            )
+                          : localized(
+                              language,
+                              'BILINGUAL READING ROOM',
+                              'ንባብ ቤተ-መጻሕፍት',
+                            ),
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: colors.primary,
                         fontWeight: FontWeight.w800,
@@ -311,8 +318,16 @@ class _FeaturePanel extends StatelessWidget {
                 const SizedBox(height: 16),
                 Text(
                   continuing
-                      ? localized(language, 'Pick up where you left off', 'በተዉት ቦታ ይቀጥሉ')
-                      : localized(language, 'Read books in your language', 'መጽሐፍትን በራስዎ ቋንቋ ያንብቡ'),
+                      ? localized(
+                          language,
+                          'Pick up where you left off',
+                          'በተዉት ቦታ ይቀጥሉ',
+                        )
+                      : localized(
+                          language,
+                          'Read books in your language',
+                          'መጽሐፍትን በራስዎ ቋንቋ ያንብቡ',
+                        ),
                   style: theme.textTheme.headlineSmall?.copyWith(
                     fontSize: 29,
                     height: language == 'am' ? 1.35 : 1.12,
@@ -323,8 +338,16 @@ class _FeaturePanel extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text(
                   continuing
-                      ? localized(language, 'Your recent reading is ready when you are', 'በቅርቡ ያነበቡት መጽሐፍ እዚህ አለ')
-                      : localized(language, 'A growing library of Amharic and English books', 'የአማርኛና የእንግሊዝኛ መጽሐፍት በአንድ ቦታ'),
+                      ? localized(
+                          language,
+                          'Your recent reading is ready when you are',
+                          'በቅርቡ ያነበቡት መጽሐፍ እዚህ አለ',
+                        )
+                      : localized(
+                          language,
+                          'A growing library of Amharic and English books',
+                          'የአማርኛና የእንግሊዝኛ መጽሐፍት በአንድ ቦታ',
+                        ),
                   style: theme.textTheme.bodyMedium?.copyWith(height: 1.65),
                 ),
                 const SizedBox(height: 22),
@@ -336,8 +359,16 @@ class _FeaturePanel extends StatelessWidget {
                       onPressed: onPrimary,
                       child: Text(
                         continuing
-                            ? localized(language, 'Continue reading', 'ማንበብ ይቀጥሉ')
-                            : localized(language, 'Browse the library', 'መጽሐፍትን ይመልከቱ'),
+                            ? localized(
+                                language,
+                                'Continue reading',
+                                'ማንበብ ይቀጥሉ',
+                              )
+                            : localized(
+                                language,
+                                'Browse the library',
+                                'መጽሐፍትን ይመልከቱ',
+                              ),
                       ),
                     ),
                     if (showSignIn)
@@ -451,14 +482,26 @@ class _EmptyFeature extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            localized(language, 'Read books in your language', 'መጽሐፍትን በራስዎ ቋንቋ ያንብቡ'),
+            localized(
+              language,
+              'Read books in your language',
+              'መጽሐፍትን በራስዎ ቋንቋ ያንብቡ',
+            ),
             style: theme.textTheme.headlineSmall?.copyWith(fontSize: 28),
           ),
           const SizedBox(height: 8),
           Text(
             loading
-                ? localized(language, 'Loading the library…', 'ቤተ-መጻሕፍቱን በመጫን ላይ…')
-                : localized(language, 'A growing library of Amharic and English books', 'የአማርኛና የእንግሊዝኛ መጽሐፍት በአንድ ቦታ'),
+                ? localized(
+                    language,
+                    'Loading the library…',
+                    'ቤተ-መጻሕፍቱን በመጫን ላይ…',
+                  )
+                : localized(
+                    language,
+                    'A growing library of Amharic and English books',
+                    'የአማርኛና የእንግሊዝኛ መጽሐፍት በአንድ ቦታ',
+                  ),
           ),
           const SizedBox(height: 18),
           FilledButton(
@@ -578,7 +621,8 @@ class _RecentBookCard extends StatelessWidget {
                 database: database,
                 accountId: accountId,
                 bookSlug: slug,
-                remoteUrl: book['cover_thumb_url'] as String? ??
+                remoteUrl:
+                    book['cover_thumb_url'] as String? ??
                     book['cover_url'] as String?,
                 width: 74,
                 height: 98,
@@ -613,7 +657,9 @@ class _RecentBookCard extends StatelessWidget {
                       ClipRRect(
                         borderRadius: BorderRadius.circular(999),
                         child: LinearProgressIndicator(
-                          value: total > 0 ? (completed / total).clamp(0.0, 1.0) : 0,
+                          value: total > 0
+                              ? (completed / total).clamp(0.0, 1.0)
+                              : 0,
                           minHeight: 7,
                           backgroundColor: colors.surfaceContainerHighest,
                         ),
@@ -622,12 +668,22 @@ class _RecentBookCard extends StatelessWidget {
                       Text(
                         total > 0
                             ? '$completed/$total · $percent%'
-                            : localized(language, 'Reading in progress', 'በንባብ ላይ'),
-                        style: theme.textTheme.labelMedium?.copyWith(fontSize: 11),
+                            : localized(
+                                language,
+                                'Reading in progress',
+                                'በንባብ ላይ',
+                              ),
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontSize: 11,
+                        ),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        localized(language, 'Continue reading →', 'ማንበብ ይቀጥሉ →'),
+                        localized(
+                          language,
+                          'Continue reading →',
+                          'ማንበብ ይቀጥሉ →',
+                        ),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.primary,
                           fontWeight: FontWeight.w700,

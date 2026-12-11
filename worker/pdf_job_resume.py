@@ -1159,23 +1159,28 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     {"book_slug": slug},
                 )
 
-            # Upload cover & images once on initial run (skip redundant re-uploads on resume)
-            if not checkpoint_exists:
-                if extracted.cover_webp:
-                    cover_variants = optimize_cover_variants(extracted.cover_webp)
+            # The extraction checkpoint is durable before draft creation and asset
+            # persistence. Reconcile missing objects on every attempt so a retry can
+            # recover from an interruption between those steps.
+            if extracted.cover_webp:
+                cover_variants = optimize_cover_variants(extracted.cover_webp)
+                for size, image_bytes in cover_variants.items():
+                    object_key = f"books/{slug}/cover-{size}.webp"
+                    if (
+                        not checkpoint_exists
+                        or not processor._storage.object_exists(object_key)
+                    ):
+                        processor._storage.upload_bytes(
+                            object_key, image_bytes, "image/webp"
+                        )
+            for image in extracted.images:
+                object_key = f"books/{slug}/images/{image.filename}"
+                if (
+                    not checkpoint_exists
+                    or not processor._storage.object_exists(object_key)
+                ):
                     processor._storage.upload_bytes(
-                        f"books/{slug}/cover-display.webp",
-                        cover_variants["display"],
-                        "image/webp",
-                    )
-                    processor._storage.upload_bytes(
-                        f"books/{slug}/cover-thumb.webp",
-                        cover_variants["thumb"],
-                        "image/webp",
-                    )
-                for image in extracted.images:
-                    processor._storage.upload_bytes(
-                        f"books/{slug}/images/{image.filename}", image.data, image.content_type
+                        object_key, image.data, image.content_type
                     )
 
             languages = (
