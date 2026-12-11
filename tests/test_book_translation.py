@@ -341,7 +341,7 @@ def test_translate_job_rejects_amharic_and_translates_english_end_to_end(tmp_pat
                         "chapter_index": 2,
                         "title": "Way of Patience",
                         "source_start": "Patience allows steady growth without panic or distraction.",
-                        "markdown": ("ትዕግሥት ያለ ጭንቀትና መዘናጋት ቀጣይነት ያለው እድገት ያስገኛል። " * 90).strip(),
+                        "markdown": ("ትዕግሥት ያለ ጭንቀትና መዘናጋት ቀጣይነት ያለው እድገት ያስገኛል። " * 210).strip(),
                     },
                 ]
             }

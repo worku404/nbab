@@ -296,7 +296,8 @@ def test_editor_preserves_and_edits_the_selected_chapter_language(app, client):
 
     missing_translation = client.get("/books/editor-bilingual/edit?chapter=2&lang=en")
     assert missing_translation.status_code == 200
-    assert b"This chapter has no saved version in the selected language." in missing_translation.data
+    normalized_html = b" ".join(missing_translation.data.split())
+    assert b"This chapter has no saved version in the selected language." in normalized_html
 
     invalid_language = client.get("/books/editor-bilingual/edit?chapter=1&lang=fr")
     assert invalid_language.status_code == 200

@@ -164,7 +164,7 @@ def test_enrollment_continue_recent_and_book_likes_flow(client):
 
     home_html = client.get('/').data.decode('utf-8')
     assert 'Continue reading' in home_html
-    assert '1/30 (3%)' in home_html
+    assert '1/30 · 3%' in home_html
 
 
 def test_auto_discovers_new_numbered_markdown_chapters_and_rejects_duplicates():
@@ -211,12 +211,12 @@ def test_markdown_book_reader_and_explicit_language_notice(client):
     assert 'reader-home-btn' in html
     assert 'tts-audio-player' not in html
 
-    # Requesting English on an Amharic-only book displays explicit fallback notice
+    # An unavailable language is reported explicitly instead of silently substituted.
     api_en = client.get('/api/books/how-to-win-friends-and-influence-people/chapters/1?lang=en')
-    assert api_en.status_code == 200
+    assert api_en.status_code == 404
     data = json.loads(api_en.data)
-    assert data['exact_language'] is False
-    assert data['language'] == 'am'
+    assert data['code'] == 'LANGUAGE_UNAVAILABLE'
+    assert data['available_languages'] == ['am']
 
 
 def test_rich_dad_poor_dad_wired_end_to_end(client):

@@ -10,7 +10,7 @@ def test_home_page_renders_with_visitor_cookie(client):
 
     html = response.data.decode('utf-8')
     assert '48ቱ የሥልጣን ሕጎች' in html
-    assert 'Log in to track progress' in html
+    assert 'Log in to save progress' in html
 
 def test_reader_page_renders_default_law(client):
     response = client.get('/books/the-48-laws-of-power/read')

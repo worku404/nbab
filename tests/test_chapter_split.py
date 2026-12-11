@@ -42,19 +42,18 @@ def test_split_oversized_chapter_leaves_chapters_at_or_below_max_unchanged():
 
 
 def test_split_oversized_chapter_english_sentence_boundaries_and_no_char_duplication():
-    part1_body = ("A" * 2100) + "."
-    part2_body = ("B" * 2100) + "."
-    part3_body = ("C" * 2100) + "."
-    full_body = f"{part1_body} {part2_body} {part3_body}"
+    sentences = [(letter * 2100) + "." for letter in "ABCDEFGH"]
+    full_body = " ".join(sentences)
 
     assert len(full_body) > CHAPTER_SPLIT_MAX_CHARS
     parts = ChapterBuilder.split_oversized_chapter("The Way of Power", full_body, "en")
 
     assert parts == [
-        ("The Way of Power - Part 1", part1_body),
-        ("The Way of Power - Part 2", part2_body),
-        ("The Way of Power - Part 3", part3_body),
+        ("The Way of Power - Part 1", " ".join(sentences[:3])),
+        ("The Way of Power - Part 2", " ".join(sentences[3:6])),
+        ("The Way of Power - Part 3", " ".join(sentences[6:])),
     ]
+    assert " ".join(body for _, body in parts) == full_body
 
 
 def test_split_oversized_chapter_amharic_sentence_boundaries_with_and_without_spaces():
@@ -64,7 +63,9 @@ def test_split_oversized_chapter_amharic_sentence_boundaries_with_and_without_sp
     part3_body = ("ሐ" * 1800) + "።"
     full_body = f"{part1_body}{part2_body} {part3_body}"
 
-    parts = ChapterBuilder.split_oversized_chapter("ፍቅር", full_body, "am")
+    parts = ChapterBuilder.split_oversized_chapter(
+        "ፍቅር", full_body, "am", target_chars=1500, max_chars=4000
+    )
 
     assert parts == [
         ("ፍቅር - ክፍል 1", part1_body),
@@ -79,7 +80,9 @@ def test_split_oversized_chapter_mixed_language_and_protected_markdown_spans():
     tail = " " + ("D" * 1800) + "."
     full_body = prefix + decimal_and_image + tail
 
-    parts = ChapterBuilder.split_oversized_chapter("Diagrams", full_body, "en")
+    parts = ChapterBuilder.split_oversized_chapter(
+        "Diagrams", full_body, "en", target_chars=4500, max_chars=6000
+    )
 
     assert len(parts) == 2
     assert parts[0][0] == "Diagrams - Part 1"
@@ -92,14 +95,18 @@ def test_split_oversized_chapter_mixed_language_and_protected_markdown_spans():
 
     # Mixed language resolves label from dominant script.
     am_mixed = ("ሀ" * 2200) + "። " + ("ለ" * 2200) + "።"
-    am_parts = ChapterBuilder.split_oversized_chapter("መግቢያ", am_mixed, "mixed")
+    am_parts = ChapterBuilder.split_oversized_chapter(
+        "መግቢያ", am_mixed, "mixed", target_chars=1500, max_chars=3000
+    )
     assert [title for title, _ in am_parts] == ["መግቢያ - ክፍል 1", "መግቢያ - ክፍል 2"]
 
 
 def test_split_oversized_chapter_terminates_without_punctuation_and_preserves_suffix():
     unpunctuated = ("word " * 800).strip()
     long_title = "X" * 198
-    parts = ChapterBuilder.split_oversized_chapter(long_title, unpunctuated, "en")
+    parts = ChapterBuilder.split_oversized_chapter(
+        long_title, unpunctuated, "en", target_chars=1500, max_chars=2500
+    )
 
     assert len(parts) >= 2
     for idx, (part_title, part_body) in enumerate(parts, start=1):
@@ -132,9 +139,9 @@ def test_persist_closed_chapters_splits_oversized_and_assigns_sequential_ids():
     )
 
     short_md = "አጭር ምዕራፍ።"
-    long_p1 = ("ሀ" * 2110) + "።"
-    long_p2 = ("ለ" * 2120) + "።"
-    long_p3 = ("ሐ" * 1900) + "።"
+    long_p1 = ("ሀ" * 4600) + "።"
+    long_p2 = ("ለ" * 4620) + "።"
+    long_p3 = ("ሐ" * 4500) + "።"
     closed = [
         ClosedChapter(title="ዝምታ", start_page=1, end_page=9, markdown=short_md),
         ClosedChapter(
