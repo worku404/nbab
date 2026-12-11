@@ -1,0 +1,17 @@
+{
+  "slug": "ethiopian-orthodox-church-history",
+  "title_en": "Ethiopian Orthodox Church History",
+  "title_am": "የኢትዮጵያ ኦርቶዶክስ ተዋሕዶ ቤተ ክርስቲያን ታሪክ",
+  "author_en": "Abune Gregorios (Archbishop of Shewa, M.A.)",
+  "author_am": "አቡነ ጎርጎርዮስ",
+  "description_en": "A history of the Ethiopian Orthodox Tewahedo Church, with sections on its faith, doctrine, traditions, feasts and fasts, and church structure.",
+  "description_am": "የኢትዮጵያ ኦርቶዶክስ ተዋሕዶ ቤተ ክርስቲያንን ታሪክ፣ መሠረተ እምነት፣ ትውፊት፣ በዓላትና አጽዋማት እና የቤተ ክርስቲያን ሥርዓት የሚዳስስ መጽሐፍ።",
+  "cover_file": "cover.webp",
+  "format": "markdown",
+  "has_audio": false,
+  "languages": [
+    "am"
+  ],
+  "chapter_label_en": "Section",
+  "chapter_label_am": "ክፍል"
+}
