@@ -44,7 +44,7 @@ def _book_summary(
 
 @bp.route('/api/mobile/v1/catalog')
 def catalog_api():
-    _, username, is_admin = viewer_context()
+    db_available, username, is_admin = viewer_context()
     try:
         page = int(request.args.get('page', '1'))
         per_page = int(request.args.get('per_page', '20'))
@@ -59,14 +59,85 @@ def catalog_api():
         viewer_username=username,
         is_admin=is_admin,
     )
+    from app.routes import _build_book_card
+
+    ui_lang = request.args.get('lang') or request.cookies.get('lang') or 'am'
+    ui_lang = 'en' if ui_lang == 'en' else 'am'
+    enrolled_counts = (
+        current_app.user_service.get_all_enrollment_counts()
+        if db_available
+        else {}
+    )
+    book_likes = (
+        current_app.likes_service.get_all_book_likes()
+        if db_available
+        else {}
+    )
+    user_states = (
+        current_app.user_service.get_user_book_states(username)
+        if db_available and username
+        else {}
+    )
+    user_liked_slugs = (
+        current_app.likes_service.get_user_liked_books(username)
+        if db_available and username
+        else set()
+    )
+
+    recent_rank_by_slug = {}
+    if db_available and username:
+        recent_rank_by_slug = {
+            row['book_slug']: index
+            for index, row in enumerate(
+                current_app.user_service.get_recent_enrollments(username, limit=4)
+            )
+        }
+
     start = (page - 1) * per_page
     items = books[start:start + per_page]
+    catalog_items = []
+    for book in items:
+        card = _build_book_card(
+            book,
+            enrolled_counts,
+            book_likes,
+            user_states,
+            user_liked_slugs,
+            ui_lang,
+        )
+        summary = _book_summary(book, username=username, is_admin=is_admin)
+        summary.update({
+            key: card[key]
+            for key in (
+                'enrolled_count',
+                'likes_count',
+                'user_liked',
+                'enrolled',
+                'last_chapter_id',
+                'completed_count',
+                'total_chapters',
+                'progress_percent',
+                'total_seconds_am',
+                'total_seconds_en',
+                'read_time_am',
+                'read_time_en',
+            )
+        })
+        summary['total_chapters_am'] = current_app.book_service.get_chapter_count(
+            book,
+            'am',
+        )
+        summary['total_chapters_en'] = current_app.book_service.get_chapter_count(
+            book,
+            'en',
+        )
+        if book['slug'] in recent_rank_by_slug:
+            summary['recent_rank'] = recent_rank_by_slug[book['slug']]
+        catalog_items.append(summary)
+
     return jsonify({
         'api_version': 1,
-        'books': [
-            _book_summary(book, username=username, is_admin=is_admin)
-            for book in items
-        ],
+        'books': catalog_items,
         'page': page,
         'per_page': per_page,
         'total_books': len(books),

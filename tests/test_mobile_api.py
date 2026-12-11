@@ -49,9 +49,26 @@ def test_mobile_catalog_and_manifest_reuse_private_book_access(app):
 
     catalog = client.get("/api/mobile/v1/catalog?page=1&per_page=50")
     assert catalog.status_code == 200
+    catalog_books = catalog.get_json()["books"]
     assert "mobile-offline-book" in {
-        book["slug"] for book in catalog.get_json()["books"]
+        book["slug"] for book in catalog_books
     }
+    catalog_book = next(
+        book for book in catalog_books if book["slug"] == "mobile-offline-book"
+    )
+    assert {
+        "enrolled_count",
+        "likes_count",
+        "enrolled",
+        "last_chapter_id",
+        "completed_count",
+        "total_chapters",
+        "progress_percent",
+        "read_time_am",
+        "read_time_en",
+        "total_chapters_am",
+        "total_chapters_en",
+    } <= catalog_book.keys()
 
     manifest_url = "/api/mobile/v1/books/mobile-offline-book/manifest"
     manifest_response = client.get(manifest_url)
