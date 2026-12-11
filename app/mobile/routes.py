@@ -1,0 +1,149 @@
+import hashlib
+import json
+
+from flask import Blueprint, current_app, jsonify, make_response, request, url_for
+
+from app.request_context import viewer_context
+from app.services.book_repository import BookAccessPolicy
+
+bp = Blueprint('mobile', __name__)
+
+
+def _book_summary(
+    book: dict,
+    *,
+    username: str | None,
+    is_admin: bool,
+) -> dict:
+    slug = str(book['slug'])
+    return {
+        'slug': slug,
+        'title_en': str(book.get('title_en') or ''),
+        'title_am': str(book.get('title_am') or ''),
+        'author_en': str(book.get('author_en') or ''),
+        'author_am': str(book.get('author_am') or ''),
+        'description_en': str(book.get('description_en') or ''),
+        'description_am': str(book.get('description_am') or ''),
+        'languages': list(book.get('languages') or []),
+        'status': str(book.get('status') or 'public'),
+        'source': str(book.get('source') or 'filesystem'),
+        'has_audio': bool(book.get('has_audio', False)),
+        'stats': book.get('stats') or {},
+        'chapter_label_en': str(book.get('chapter_label_en') or 'Chapter'),
+        'chapter_label_am': str(book.get('chapter_label_am') or 'ምዕራፍ'),
+        'updated_at': str(book.get('updated_at') or ''),
+        'cover_url': url_for('main.book_cover', slug=slug, size='display'),
+        'cover_thumb_url': url_for('main.book_cover', slug=slug, size='thumb'),
+        'can_edit': BookAccessPolicy.can_edit(
+            book,
+            actor_username=username,
+            is_admin=is_admin,
+        ),
+    }
+
+
+@bp.route('/api/mobile/v1/catalog')
+def catalog_api():
+    _, username, is_admin = viewer_context()
+    try:
+        page = int(request.args.get('page', '1'))
+        per_page = int(request.args.get('per_page', '20'))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'page and per_page must be integers.'}), 400
+    if page < 1 or per_page < 1 or per_page > 50:
+        return jsonify({
+            'error': 'page must be positive and per_page must be between 1 and 50.'
+        }), 400
+
+    books = current_app.book_service.get_all_books(
+        viewer_username=username,
+        is_admin=is_admin,
+    )
+    start = (page - 1) * per_page
+    items = books[start:start + per_page]
+    return jsonify({
+        'api_version': 1,
+        'books': [
+            _book_summary(book, username=username, is_admin=is_admin)
+            for book in items
+        ],
+        'page': page,
+        'per_page': per_page,
+        'total_books': len(books),
+        'has_more': start + per_page < len(books),
+    })
+
+
+@bp.route('/api/mobile/v1/books/<slug>/manifest')
+def book_manifest_api(slug: str):
+    _, username, is_admin = viewer_context()
+    book = current_app.book_service.get_book(
+        slug,
+        viewer_username=username,
+        is_admin=is_admin,
+    )
+    if not book:
+        return jsonify({'error': 'Book not found.'}), 404
+
+    summary = _book_summary(book, username=username, is_admin=is_admin)
+    sidebar = current_app.book_service.get_chapters_sidebar(
+        slug,
+        viewer_username=username,
+        is_admin=is_admin,
+    )
+    chapters: list[dict] = []
+    for item in sidebar:
+        chapter_id = int(item['id'])
+        for language in summary['languages']:
+            chapter = current_app.book_service.get_chapter(
+                slug,
+                chapter_id,
+                lang=language,
+                viewer_username=username,
+                is_admin=is_admin,
+            )
+            if not chapter:
+                continue
+            chapters.append({
+                'id': chapter_id,
+                'language': language,
+                'title': str(chapter.get('title') or ''),
+                'label': str(
+                    (item.get('label_en') if language == 'en' else item.get('label'))
+                    or ''
+                ),
+                'word_count': int(chapter.get('word_count') or 0),
+                'reading_seconds': int(chapter.get('reading_seconds') or 0),
+                'download_url': url_for(
+                    'main.get_book_chapter_api',
+                    slug=slug,
+                    chapter_id=chapter_id,
+                    lang=language,
+                ),
+            })
+
+    revision_source = {
+        'book': summary,
+        'chapters': [
+            {key: chapter[key] for key in ('id', 'language', 'title', 'word_count')}
+            for chapter in chapters
+        ],
+    }
+    revision = hashlib.sha256(
+        json.dumps(
+            revision_source,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(',', ':'),
+        ).encode('utf-8')
+    ).hexdigest()
+    response = make_response(jsonify({
+        'api_version': 1,
+        'revision': revision,
+        'book': summary,
+        'chapters': chapters,
+    }))
+    response.set_etag(revision)
+    response.headers['Cache-Control'] = 'private, max-age=0, must-revalidate'
+    response.make_conditional(request)
+    return response

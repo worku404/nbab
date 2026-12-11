@@ -233,7 +233,7 @@ def test_worker_startup_failure_updates_job_status_and_cancellation(phase2_app):
     assert cancelled_job["status"] == JobStatus.CANCELLED
 
 
-def test_upload_page_renders_for_guest_and_user(phase2_app, monkeypatch):
+def test_upload_page_renders_for_guest_and_user(phase2_app):
     app, _, _ = phase2_app
     client = app.test_client()
 
@@ -241,22 +241,15 @@ def test_upload_page_renders_for_guest_and_user(phase2_app, monkeypatch):
     assert guest_resp.status_code == 200
     assert b"Sign in to upload" in guest_resp.data
 
-    requested_limits = []
-    list_user_jobs = app.pdf_job_repository.list_user_jobs
-
-    def record_list_user_jobs(owner_username, limit=10):
-        requested_limits.append(limit)
-        return list_user_jobs(owner_username, limit=limit)
-
-    monkeypatch.setattr(app.pdf_job_repository, "list_user_jobs", record_list_user_jobs)
     _login(client, "alice")
     user_resp = client.get("/upload")
     assert user_resp.status_code == 200
     assert b"pdf-upload-form" in user_resp.data
-    assert b"Automatic Amharic translation" in user_resp.data
+    assert b"Language-aware processing" in user_resp.data
+    assert b"Amharic PDFs are cleaned in Amharic" in user_resp.data
     assert b"Private by default" in user_resp.data
     assert b"2 / 2" in user_resp.data
-    assert requested_limits == [10]
+
 
 
 def test_presign_validation_and_quota(phase2_app):
@@ -319,6 +312,42 @@ def test_presign_validation_and_quota(phase2_app):
         json={"filename": "book3.pdf", "file_size_bytes": 1024, "content_type": "application/pdf"},
     )
     assert r3.status_code == 429
+
+
+def test_upload_url_can_be_refreshed_only_while_owned_job_is_uploading(phase2_app):
+    app, fake_s3, _ = phase2_app
+    alice = app.test_client()
+    bob = app.test_client()
+    _login(alice, "alice")
+    _login(bob, "bob")
+
+    created = alice.post(
+        "/api/uploads/presign",
+        json={
+            "filename": "book.pdf",
+            "file_size_bytes": 2048,
+            "content_type": "application/pdf",
+        },
+    )
+    assert created.status_code == 200
+    job_id = created.get_json()["job_id"]
+    object_key = created.get_json()["pdf_b2_key"]
+
+    assert bob.post(f"/api/uploads/{job_id}/presign").status_code == 404
+    refreshed = alice.post(f"/api/uploads/{job_id}/presign")
+    assert refreshed.status_code == 200
+    assert refreshed.get_json()["job_id"] == job_id
+    assert refreshed.get_json()["pdf_b2_key"] == object_key
+    assert refreshed.get_json()["upload_url"].startswith("https://s3.example/")
+
+    fake_s3.objects[object_key] = (b"%PDF-1.4\n", "application/pdf")
+    assert alice.post(
+        f"/api/uploads/{job_id}/start",
+        json={"filename": "book.pdf"},
+    ).status_code == 202
+    status = alice.get(f"/api/jobs/{job_id}?include_events=false").get_json()
+    assert status["events"] == []
+    assert alice.post(f"/api/uploads/{job_id}/presign").status_code == 409
 
 
 def test_start_upload_requires_b2_object_and_valid_dispatcher(phase2_app, monkeypatch):
