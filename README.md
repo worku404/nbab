@@ -1,131 +1,84 @@
 # Nebab Reading Platform (ንባብ)
 
-Live site: **[Nebab Reading Platform](https://nbab.vercel.app/)**
+**Live site:** [nbab.vercel.app](https://nbab.vercel.app/)
 
-A mobile-first bilingual (**Amharic / English**) reading platform built with Flask and Neon PostgreSQL. Originally created for **48ቱ የሥልጣን ሕጎች** (*The 48 Laws of Power*), the platform now hosts multiple curated books with Markdown rendering, reading-time estimation, progress tracking, book & chapter likes, and pre-generated audio narration.
+Nebab is a mobile-first Amharic/English reading website built with Flask. It serves a public book catalog and reader, saves account-based reading state, and includes an optional PDF-to-draft publishing workflow. The source tree also contains a Flutter client; that client is intentionally outside the scope of this website documentation.
 
----
+## What the website does
 
-## Features
+- Browse public books and read available chapters without an account.
+- Register or sign in to save enrollment, last-read chapter, completion progress, and likes.
+- Read built-in filesystem books and database-backed books using the same reader.
+- Upload a PDF to create a private draft book, monitor processing, edit the draft, and request public review.
+- Let administrators review submitted books and approve or reject them.
+- Serve pre-generated audio where a matching cache file exists. Audio is not synthesized during a reader request.
 
-- **Home Dashboard (`/`):**
-  - Displays up to **4 most recently read books** with chapter progress indicators when signed in (or a quick login prompt for guests—everyone can read every book for free without logging in).
-  - Surfaces **up to 6 recommended books** ranked by book likes, enrollments, and reading time.
-- **Paginated Library (`/books`):**
-  - Shows book covers (`app/static/covers/`), reading-time estimates (`200` words/min formula), total enrolled readers, and book likes, paginated at **12 books per page**.
-- **Book Overview & Enrollment (`/books/<slug>`):**
-  - Shows full book details, available languages, table of contents, book-level like toggle, and a single contextual action: **Continue** (for enrolled users), **Start Reading** (enrolls logged-in users in one click), or free **Start Reading** for guests.
-- **Unified Distraction-Free Reader (`/books/<slug>/read`):**
-  - Preserves the *Lapis Court* editorial reader (light/dark themes, bilingual `አማ / EN` toggle, collapsible chapter sidebar, scroll/timer completion tracking, Home navigation button, and native Web Share / clipboard sharing).
-  - **Markdown Books:** Renders numbered `.md` chapters (`Markdown` + `bleach` sanitization) with styled GitHub-style callouts (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`), interactive `<details>` concept checks, strikethrough, and task lists.
-  - **Pre-Generated Audio Streaming:** Streams static `.mp3` narration from `instance/audio_cache/` (Amharic) and `instance/audio_cache_en/` (English) using HTTP Range requests and 1-year `Cache-Control` headers (`max-age=31536000, immutable`) with zero runtime TTS API calls.
-- **30-Day Persistent Sessions:** Signed-in users stay remembered across browser restarts (`PERMANENT_SESSION_LIFETIME=timedelta(days=30)`).
+The checked-in catalog currently includes four filesystem book manifests:
 
----
+| Slug | Format | Available language(s) in the manifest |
+|---|---|---|
+| `the-48-laws-of-power` | JSON sections | Amharic, English |
+| `how-to-win-friends-and-influence-people` | Markdown chapters | Amharic |
+| `rich-dad-poor-dad` | Markdown chapters | Amharic |
+| `how-to-develop-self-confidence` | Markdown chapters | Amharic |
 
-## Current Library
+For The 48 Laws of Power, the manifest reports 48 English chapters and 40 Amharic chapters with content. Language availability is per book; a title being bilingual does not mean every book has both translations.
 
-- **The 48 Laws of Power** (`the-48-laws-of-power`) — Amharic & English (`data/sections.json`, `data/sections_en.json`) with pre-generated MP3 audio.
-- **How To Win Friends and Influence People** (`how-to-win-friends-and-influence-people`) — 30 Amharic Markdown chapters (`books/How To Win Friends and Influence People/am/`).
+## Technology at a glance
 
----
+- **Web application:** Python 3.11+, Flask, Jinja templates, browser JavaScript, CSS.
+- **Persistence:** SQLite for local/default development; PostgreSQL when `NEON_DB` or `DATABASE_URL` is configured.
+- **Object storage:** Backblaze B2 through its S3-compatible API for remote PDF and book assets; a filesystem adapter is available for the explicitly selected local PDF runtime.
+- **PDF worker:** PyMuPDF, Pillow, Tesseract OCR, Groq text structuring, and Gemini translation for English-source bilingual jobs.
+- **Hosting:** `vercel.json` routes requests to the Flask WSGI application in `api/index.py`.
 
-## Adding a New Markdown Book
+## Run the website locally
 
-1. Create a folder under `books/<Book Name>/` with:
-   - `cover-page.png` (or `.jpg`)
-   - `book.json` defining `slug`, `title_en`, `title_am`, `author_en`, `author_am`, `description_en`, `description_am`, `"format": "markdown"`, and `"languages"`.
-   - Subfolder `am/` and/or `en/` containing numbered Markdown files (`01-Chapter Title.md`, `02-Chapter Title.md`, ...).
-2. `BookService` (`app/services/books.py`) automatically discovers numbered `.md` files in `am/` and `en/`, extracts `#`/`###` titles, computes word counts and reading times (`200` WPM), and updates language availability.
-3. *(Optional for fastest mobile load)* Export a lightweight `420px`-wide WebP thumbnail to `app/static/covers/<slug>.webp` and reference `"cover_static": "/static/covers/<slug>.webp"` in `book.json`. Otherwise, `/books/<slug>/cover` serves the folder's cover image automatically.
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- Python 3.11+ (tested on Python 3.13)
-
-### Installation
-
-1. Clone or open the repository:
-   ```powershell
-   cd The_48_low_of_power
-   ```
-
-2. Create and activate a virtual environment:
-   ```powershell
-   python -m venv env
-   # On Windows:
-   env\Scripts\activate
-   # On macOS/Linux:
-   source env/bin/activate
-   ```
-
-3. Install dependencies:
-   ```powershell
-   pip install -r requirements.txt
-   ```
-   *(On slower connections, pass `--default-timeout=120 --retries=5 --no-cache-dir` if downloads time out.)*
-
----
-
-## Configuration & Running Locally
-
-### Environment Variables
-
-Copy `.env.example` to `.env` for local development. The application reads `NEON_DB` (or `DATABASE_URL`) for PostgreSQL/Neon (`sslmode=require`), and falls back to local SQLite at `instance/likes.sqlite3` (or `/tmp/likes.sqlite3` on Vercel) when `NEON_DB` is not set.
-
-Tables initialized automatically on first connection:
-- `users`: accounts with Werkzeug-hashed passwords
-- `book_enrollments`: per-user enrolled books, `last_chapter_id`, and `last_read_at`
-- `book_likes` & `user_book_likes`: catalog-level book likes
-- `chapter_progress`: completed chapter IDs scoped by `(username, book_slug, chapter_id)`
-- `chapter_likes` & `user_chapter_likes`: chapter-level likes scoped by `(book_slug, chapter_id)`
-- `schema_migrations` (+ legacy `section_likes`, `user_likes`, `user_progress`, `visitor_likes` backfilled automatically)
-
-Set a long random `SECRET_KEY` for session signing, and set `SESSION_COOKIE_SECURE=true` in HTTPS production. Never commit `.env` or real credentials.
-
-### Run Local Development Server
+The basic run mode is suitable for browsing and working on the server-rendered website. It uses the repository's local SQLite fallback unless a database URL is configured. Remote object storage and the PDF worker require additional configuration; see the guides below.
 
 ```powershell
-$env:FLASK_APP="app"
-$env:FLASK_DEBUG="1"
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+$env:SECRET_KEY = "replace-with-a-long-random-development-secret"
+$env:FLASK_APP = "app"
 flask run
 ```
 
-Open `http://127.0.0.1:5000/`.
+Open <http://127.0.0.1:5000/>. For PDF processing on the same machine, use the dedicated local runtime instructions in [Development setup](docs/05-development/setup.md); do not assume the default web mode also starts a local PDF worker.
 
----
-
-## Running Tests
-
-Isolated unit and integration tests use `pytest`:
+Run the maintained tests under `tests/` with:
 
 ```powershell
-python -m pytest -v
+python -m pytest tests -v
 ```
 
----
+The repository also contains a standalone test-like file under `scratch/`; the root-level `python -m pytest -v` may collect it and require optional dependencies not listed in the website requirements.
 
-## Deployment & Offline Audio Generation
+## Documentation
 
-- **Web Hosting (Vercel):** Configured via [`vercel.json`](vercel.json) and [`api/index.py`](api/index.py). Configure `NEON_DB`, `SECRET_KEY`, and `SESSION_COOKIE_SECURE=true` in Vercel Project Environment Variables.
-- **Offline Audio Workflow (GitHub Actions):** [`.github/workflows/generate-audio.yml`](.github/workflows/generate-audio.yml) runs [`generate_audio_gemini.py`](generate_audio_gemini.py) manually or on a schedule (`0 */4 * * *`) using repository secret `GEMINI_API_KEY` to pre-generate MP3 files for *The 48 Laws of Power* and commit them back to `instance/audio_cache/` and `instance/audio_cache_en/`.
+Start at the [documentation index](docs/README.md). It links to the project overview, architecture, data model, API, development, operations, and user guides. The detailed [PDF pipeline architecture](docs/PDF_PIPELINE_ARCHITECTURE.md) and [PDF engineering guide](docs/PDF_PIPELINE_LEARNING_GUIDE.md) cover the worker in more depth.
 
-### Bilingual PDF Worker and Background Music
+## Repository map
 
-The PDF worker creates paired English and Amharic chapters. It uses Groq for English source structuring and Gemini for Amharic translation, so configure `GROQ_API_KEY` and `GEMINI_API_KEY` (or the supported numbered key variables) in the worker environment. The bilingual path accepts English-language PDFs only. Start or resume a job with:
-
-```powershell
-python -m worker.run_job --job-id <JOB_ID>
+```text
+api/                 Vercel WSGI entry point
+app/                 Flask app factory, routes, templates, static assets
+app/mobile/          Versioned JSON routes and upload API routes
+app/services/        Database, books, auth, storage, PDF jobs, likes, TTS
+books/               Filesystem book manifests and Markdown chapters
+data/                Legacy/flagship bilingual section JSON
+worker/              PDF extraction, formatting, translation, and job runner
+scripts/             Content maintenance/import scripts
+tests/               Pytest unit and integration tests
+docs/                Website and worker documentation
+flutterApp/          Separate client; not documented by this website guide
 ```
 
-To play the reader's background soundtrack locally, keep `audio/audio1.opus` in the project. Remote playback reads the object `reader/background-music/audio1.opus` from Backblaze B2; upload the local file with:
+## Key implementation notes
 
-```powershell
-python -m worker.upload_background_music
-```
-
-The upload command requires `S3_BUCKET`, `S3_ENDPOINT_URL`, `S3_REGION`, `ACCESS_KEY_ID`, and `SECRET_ACCESS_KEY`. Uploading is a separate step; the web app does not automatically send the local audio file to B2.
+- `app/__init__.py` is the application factory and registers the website and mobile JSON blueprints.
+- Database tables and idempotent schema upgrades are initialized by `DatabaseService` on first connection.
+- Built-in books are discovered from `books/<folder>/book.json`; uploaded books are stored in the database.
+- The only checked-in GitHub Actions workflow is `.github/workflows/process-pdf.yml`, which is manually dispatched for PDF jobs. There is no checked-in scheduled audio-generation workflow.
+- Do not commit `.env`, `.env.local`, API keys, database URLs, or other credentials.
