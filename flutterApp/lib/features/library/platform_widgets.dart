@@ -347,7 +347,16 @@ class PlatformFooter extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text('@worku404', style: labelStyle),
+          InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => launchUrl(
+              Uri.parse('https://workuwondoson.vercel.app'),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text('@worku404', style: labelStyle),
+            ),
+          ),
           const Spacer(),
           TextButton(
             onPressed: onBooks,

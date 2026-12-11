@@ -10,7 +10,7 @@ import tempfile
 import time
 from typing import Any
 
-from app.services.book_repository import BookStatus
+from app.services.book_repository import BookStatus, SLUG_RE
 from app.services.image_optimizer import optimize_cover_variants
 from app.services.pdf_jobs import JobStatus, PdfJobError
 from worker.chapter_accumulator import (
@@ -1109,7 +1109,11 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 if not checkpoint_exists:
                     processor._book_repo.clear_chapters(slug)
             else:
-                if not slug:
+                if (
+                    not isinstance(slug, str)
+                    or len(slug) > 120
+                    or SLUG_RE.fullmatch(slug) is None
+                ):
                     slug = ChapterBuilder.build_slug(
                         meta["title_en"],
                         lambda candidate: processor._book_repo.get_book(candidate) is not None,

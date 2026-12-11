@@ -644,7 +644,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                   crossAxisCount: 2,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 14,
-                  childAspectRatio: 0.665,
+                  childAspectRatio: 0.65,
                 ),
                 itemBuilder: (context, index) {
                   final book = visibleBooks[index];

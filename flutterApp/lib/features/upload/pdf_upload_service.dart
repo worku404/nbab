@@ -79,7 +79,12 @@ class PdfUploadService {
     await sync(accountId);
   }
 
-  Future<void> sync(String accountId, {VoidCallback? onChanged}) async {
+  Future<void> sync(
+    String accountId, {
+    VoidCallback? onChanged,
+    void Function(String uploadId, Map<String, dynamic> status)? onJobStatus,
+    int Function(String uploadId)? eventCursorForUpload,
+  }) async {
     if (_syncing || !api.isConfigured) return;
     _syncing = true;
     try {
@@ -88,7 +93,12 @@ class PdfUploadService {
         final state = upload['state'] as String? ?? 'queued';
         if (!_blocksQueue(state)) continue;
         try {
-          await _refreshJob(upload);
+          final uploadId = upload['upload_id'] as String;
+          await _refreshJob(
+            upload,
+            afterEventId: eventCursorForUpload?.call(uploadId),
+            onJobStatus: onJobStatus,
+          );
         } on Exception catch (error) {
           await _recordSyncError(upload, state, error);
         }
@@ -128,6 +138,7 @@ class PdfUploadService {
   bool _blocksQueue(String state) =>
       state == 'starting' ||
       state == 'processing' ||
+      state == 'cancelling' ||
       state == 'downloading_book';
 
   Future<void> _deleteFileIfExists(String path) async {
@@ -177,6 +188,45 @@ class PdfUploadService {
       await database.removePdfUpload(uploadId);
       return;
     }
+  }
+
+  Future<void> cancel(String accountId, String uploadId) async {
+    final uploads = await database.getPdfUploads(accountId);
+    Map<String, dynamic>? upload;
+    for (final candidate in uploads) {
+      if (candidate['upload_id'] == uploadId) {
+        upload = candidate;
+        break;
+      }
+    }
+    if (upload == null) return;
+
+    final remoteJobId = upload['remote_job_id'] as String? ?? '';
+    if (!api.isConfigured || remoteJobId.isEmpty) {
+      throw const ApiException(
+        'This upload has no active server job to cancel.',
+      );
+    }
+    final response = await api.postJson(
+      '/api/jobs/$remoteJobId/cancel',
+      const {},
+    );
+    final remoteStatus = response['status'] as String? ?? 'cancelling';
+    final state = switch (remoteStatus) {
+      'cancelled' => 'cancelled',
+      'failed' => 'failed',
+      _ => 'cancelling',
+    };
+    await database.updatePdfUpload(
+      uploadId: uploadId,
+      state: state,
+      stageMessage:
+          response['stage_message'] as String? ??
+          'Cancellation requested; waiting for the worker to stop',
+      errorMessage: state == 'failed'
+          ? response['error_message'] as String? ?? ''
+          : '',
+    );
   }
 
   Future<void> retry(String accountId, String uploadId) async {
@@ -364,6 +414,8 @@ class PdfUploadService {
   Future<void> _refreshJob(
     Map<String, dynamic> upload, {
     Map<String, dynamic>? knownStatus,
+    int? afterEventId,
+    void Function(String uploadId, Map<String, dynamic> status)? onJobStatus,
   }) async {
     final uploadId = upload['upload_id'] as String;
     final jobId = upload['remote_job_id'] as String? ?? '';
@@ -377,7 +429,12 @@ class PdfUploadService {
     }
     final status =
         knownStatus ??
-        await api.getJson('/api/jobs/$jobId?include_events=false');
+        await api.getJson(
+          afterEventId == null
+              ? '/api/jobs/$jobId?include_events=false'
+              : '/api/jobs/$jobId?after_event_id=$afterEventId',
+        );
+    onJobStatus?.call(uploadId, status);
     final remoteStatus = status['status'] as String? ?? 'queued';
     final localPath = upload['local_path'] as String? ?? '';
 
@@ -386,6 +443,18 @@ class PdfUploadService {
         uploadId: uploadId,
         state: 'uploading',
         stageMessage: 'Upload can be resumed',
+      );
+      return;
+    }
+
+    if (remoteStatus == 'cancelling') {
+      await database.updatePdfUpload(
+        uploadId: uploadId,
+        state: 'cancelling',
+        stageMessage:
+            status['stage_message'] as String? ??
+            'Cancellation requested; waiting for the worker to stop',
+        errorMessage: '',
       );
       return;
     }
@@ -466,7 +535,7 @@ class PdfUploadService {
     if (remoteStatus == 'failed' || remoteStatus == 'cancelled') {
       await database.updatePdfUpload(
         uploadId: uploadId,
-        state: 'failed',
+        state: remoteStatus,
         progressPercent: status['progress_percent'] as int? ?? 0,
         stageMessage:
             status['stage_message'] as String? ?? 'Processing stopped',

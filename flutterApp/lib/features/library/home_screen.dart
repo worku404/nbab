@@ -158,7 +158,7 @@ class HomeScreen extends StatelessWidget {
                           crossAxisCount: columns,
                           crossAxisSpacing: 12,
                           mainAxisSpacing: 12,
-                          childAspectRatio: 0.69,
+                          childAspectRatio: 0.65,
                         ),
                         itemBuilder: (context, index) {
                           final book = recommendations[index];

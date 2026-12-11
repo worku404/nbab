@@ -165,3 +165,333 @@ class AppTheme {
 
 String localized(String language, String english, String amharic) =>
     language == 'am' ? amharic : english;
+
+class ReaderPalette {
+  const ReaderPalette({
+    required this.brightness,
+    required this.paper,
+    required this.raised,
+    required this.sunk,
+    required this.ink,
+    required this.inkSoft,
+    required this.inkFaint,
+    required this.heading,
+    required this.inkBold,
+    required this.inkItalic,
+    required this.quoteBackground,
+    required this.quoteText,
+    required this.quoteRule,
+    required this.codeInk,
+    required this.codeBorder,
+    required this.rule,
+    required this.ruleStrong,
+    required this.accent,
+    required this.accentStrong,
+    required this.onAccent,
+    required this.secondary,
+    required this.gilt,
+    required this.link,
+    required this.codeBackground,
+  });
+
+  final Brightness brightness;
+  final Color paper;
+  final Color raised;
+  final Color sunk;
+  final Color ink;
+  final Color inkSoft;
+  final Color inkFaint;
+  final Color heading;
+  final Color inkBold;
+  final Color inkItalic;
+  final Color quoteBackground;
+  final Color quoteText;
+  final Color quoteRule;
+  final Color codeInk;
+  final Color codeBorder;
+  final Color rule;
+  final Color ruleStrong;
+  final Color accent;
+  final Color accentStrong;
+  final Color onAccent;
+  final Color secondary;
+  final Color gilt;
+  final Color link;
+  final Color codeBackground;
+
+  ColorScheme get colorScheme => ColorScheme(
+    brightness: brightness,
+    primary: accent,
+    onPrimary: onAccent,
+    secondary: secondary,
+    onSecondary: paper,
+    tertiary: gilt,
+    onTertiary: onAccent,
+    error: const Color(0xFFF97A70),
+    onError: const Color(0xFF180B08),
+    surface: raised,
+    onSurface: ink,
+    onSurfaceVariant: inkSoft,
+    surfaceContainerLowest: paper,
+    surfaceContainerLow: raised,
+    surfaceContainer: raised,
+    surfaceContainerHigh: sunk,
+    surfaceContainerHighest: sunk,
+    outline: rule,
+    shadow: Colors.black,
+    inverseSurface: ink,
+    onInverseSurface: paper,
+    inversePrimary: accentStrong,
+    surfaceTint: accent,
+  );
+
+  ThemeData get themeData {
+    final scheme = colorScheme;
+    final base = brightness == Brightness.dark ? AppTheme.dark : AppTheme.light;
+    return base.copyWith(
+      brightness: brightness,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: paper,
+      dividerColor: rule,
+      textTheme: TextTheme(
+        bodyLarge: TextStyle(color: ink, height: 1.55),
+        bodyMedium: TextStyle(color: inkSoft, height: 1.5),
+        bodySmall: TextStyle(color: inkSoft, height: 1.45),
+        labelMedium: TextStyle(color: inkFaint),
+        titleLarge: TextStyle(
+          color: heading,
+          fontFamily: 'serif',
+          fontWeight: FontWeight.w600,
+        ),
+        titleMedium: TextStyle(
+          color: heading,
+          fontFamily: 'serif',
+          fontWeight: FontWeight.w600,
+        ),
+        headlineSmall: TextStyle(
+          color: heading,
+          fontFamily: 'serif',
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: raised,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: rule),
+          borderRadius: BorderRadius.circular(16),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: accent,
+          foregroundColor: onAccent,
+          minimumSize: const Size(48, 46),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: ink,
+          side: BorderSide(color: ruleStrong),
+          minimumSize: const Size(44, 42),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: accentStrong),
+      ),
+    );
+  }
+}
+
+class ReaderThemes {
+  static const light = ReaderPalette(
+    brightness: Brightness.light,
+    paper: Color(0xFFF7F3EB),
+    raised: Color(0xFFFFFCF7),
+    sunk: Color(0xFFECE4D5),
+    ink: Color(0xFF1E1915),
+    inkSoft: Color(0xFF4F453B),
+    inkFaint: Color(0xFF7B6E60),
+    heading: Color(0xFF38251C),
+    inkBold: Color(0xFF241A14),
+    inkItalic: Color(0xFF60483B),
+    quoteBackground: Color(0xA6FFFCF7),
+    quoteText: Color(0xFF4F453B),
+    quoteRule: Color(0xFFDFD5C5),
+    codeInk: Color(0xFF1E1915),
+    codeBorder: Color(0xFFDFD5C5),
+    rule: Color(0xFFDFD5C5),
+    ruleStrong: Color(0xFFC6B9A3),
+    accent: Color(0xFFB53D24),
+    accentStrong: Color(0xFF922D18),
+    onAccent: Color(0xFFFFFDF9),
+    secondary: Color(0xFF2C6E49),
+    gilt: Color(0xFF8A6518),
+    link: Color(0xFFB53D24),
+    codeBackground: Color(0xFFFFFCF7),
+  );
+
+  static const dark = ReaderPalette(
+    brightness: Brightness.dark,
+    paper: Color(0xFF14110F),
+    raised: Color(0xFF1C1815),
+    sunk: Color(0xFF26201C),
+    ink: Color(0xFFE4DDD0),
+    inkSoft: Color(0xFFC4B9AA),
+    inkFaint: Color(0xFF9A8F80),
+    heading: Color(0xFFEBCFAE),
+    inkBold: Color(0xFFF2E9DA),
+    inkItalic: Color(0xFFD9C1A7),
+    quoteBackground: Color(0xA61C1815),
+    quoteText: Color(0xFFC4B9AA),
+    quoteRule: Color(0xFF2E2721),
+    codeInk: Color(0xFFF3EBDD),
+    codeBorder: Color(0xFF46362B),
+    rule: Color(0xFF2E2721),
+    ruleStrong: Color(0xFF433930),
+    accent: Color(0xFFE46B4F),
+    accentStrong: Color(0xFFF08268),
+    onAccent: Color(0xFF180B08),
+    secondary: Color(0xFF6EC494),
+    gilt: Color(0xFFDFB35B),
+    link: Color(0xFFF08B70),
+    codeBackground: Color(0xFF211A16),
+  );
+
+  static const sakura = ReaderPalette(
+    brightness: Brightness.light,
+    paper: Color(0xFFFFF5F7),
+    raised: Color(0xFFFFFBFC),
+    sunk: Color(0xFFF1E1E5),
+    ink: Color(0xFF2A2A3F),
+    inkSoft: Color(0xFF625D60),
+    inkFaint: Color(0xFF6C646A),
+    heading: Color(0xFF24243A),
+    inkBold: Color(0xFF24243A),
+    inkItalic: Color(0xFF625D60),
+    quoteBackground: Color(0xFFF9E7EC),
+    quoteText: Color(0xFF2A2A3F),
+    quoteRule: Color(0xFFE4C5CF),
+    codeInk: Color(0xFF2A2A3F),
+    codeBorder: Color(0xFFDCC5CD),
+    rule: Color(0xFFE5D1D8),
+    ruleStrong: Color(0xFFA64B5A),
+    accent: Color(0xFFA64757),
+    accentStrong: Color(0xFF8F3C4A),
+    onAccent: Color(0xFFFFF9FA),
+    secondary: Color(0xFF567C66),
+    gilt: Color(0xFFA64757),
+    link: Color(0xFFA64757),
+    codeBackground: Color(0xFFF5E8EB),
+  );
+
+  static const anime = ReaderPalette(
+    brightness: Brightness.dark,
+    paper: Color(0xFF11151F),
+    raised: Color(0xFF1B202D),
+    sunk: Color(0xFF252B39),
+    ink: Color(0xFFE3E7F1),
+    inkSoft: Color(0xFFC5CCDA),
+    inkFaint: Color(0xFFA2AABD),
+    heading: Color(0xFFF4E8D0),
+    inkBold: Color(0xFFF3F5FA),
+    inkItalic: Color(0xFFD7DCE7),
+    quoteBackground: Color(0xFF1B202D),
+    quoteText: Color(0xFFE3E7F1),
+    quoteRule: Color(0xFF465064),
+    codeInk: Color(0xFFE3E7F1),
+    codeBorder: Color(0xFF485264),
+    rule: Color(0xFF343B4B),
+    ruleStrong: Color(0xFF796849),
+    accent: Color(0xFFE8C67A),
+    accentStrong: Color(0xFFF2D89E),
+    onAccent: Color(0xFF201A10),
+    secondary: Color(0xFF8FC7A2),
+    gilt: Color(0xFFE8C67A),
+    link: Color(0xFFB7CCFF),
+    codeBackground: Color(0xFF1B2230),
+  );
+
+  static const twilight = ReaderPalette(
+    brightness: Brightness.dark,
+    paper: Color(0xFF171925),
+    raised: Color(0xFF1E202B),
+    sunk: Color(0xFF282B39),
+    ink: Color(0xFFDEDBE9),
+    inkSoft: Color(0xFFC8C5D4),
+    inkFaint: Color(0xFFD6D4DE),
+    heading: Color(0xFFECE3CC),
+    inkBold: Color(0xFFECE3CC),
+    inkItalic: Color(0xFFD8D1E8),
+    quoteBackground: Color(0xFF463458),
+    quoteText: Color(0xFFDEDBE9),
+    quoteRule: Color(0xFF45485A),
+    codeInk: Color(0xFFDEDBE9),
+    codeBorder: Color(0xFF484B5C),
+    rule: Color(0xFF383B4A),
+    ruleStrong: Color(0xFF5B5E70),
+    accent: Color(0xFFB6A8E8),
+    accentStrong: Color(0xFFC5B8F0),
+    onAccent: Color(0xFF211E31),
+    secondary: Color(0xFF92C6A1),
+    gilt: Color(0xFFB6A8E8),
+    link: Color(0xFFC8B9F0),
+    codeBackground: Color(0xFF202330),
+  );
+
+  static const galaxy = ReaderPalette(
+    brightness: Brightness.dark,
+    paper: Color(0xFF080D1E),
+    raised: Color(0xFF11182B),
+    sunk: Color(0xFF1B2540),
+    ink: Color(0xFFD6DCF0),
+    inkSoft: Color(0xFFA9B6DD),
+    inkFaint: Color(0xFF95A3CF),
+    heading: Color(0xFFE6EAF8),
+    inkBold: Color(0xFFEAEefB),
+    inkItalic: Color(0xFFC7D1F0),
+    quoteBackground: Color(0xFF111A30),
+    quoteText: Color(0xFFD6DCF0),
+    quoteRule: Color(0xFF3D4B6D),
+    codeInk: Color(0xFFD6DCF0),
+    codeBorder: Color(0xFF3D4B6D),
+    rule: Color(0xFF293553),
+    ruleStrong: Color(0xFFE9D8A6),
+    accent: Color(0xFFE9CD8C),
+    accentStrong: Color(0xFFF2DCA4),
+    onAccent: Color(0xFF17182A),
+    secondary: Color(0xFF83D3B3),
+    gilt: Color(0xFFE9CD8C),
+    link: Color(0xFFC8D3FF),
+    codeBackground: Color(0xFF111A30),
+  );
+
+  static ReaderPalette of(String theme) => switch (theme) {
+    'dark' => dark,
+    'sakura' => sakura,
+    'anime' => anime,
+    'twilight' => twilight,
+    'galaxy' => galaxy,
+    _ => light,
+  };
+
+  static ThemeData themeData(String theme) => of(theme).themeData;
+
+  static String? backgroundAsset(String theme, {required bool landscape}) {
+    final name = switch (theme) {
+      'sakura' || 'anime' || 'twilight' || 'galaxy' => theme,
+      _ => null,
+    };
+    if (name == null) return null;
+    final variant = landscape ? 'desktop' : 'mobile';
+    return 'assets/reader_themes/$name-$variant.svg';
+  }
+}

@@ -125,13 +125,14 @@ class ChapterBuilder:
     @staticmethod
     def build_slug(title_en: str, exists_fn: Callable[[str], bool]) -> str:
         """Generate a unique URL-safe slug from the English title."""
-        base = _SLUG_STRIP_RE.sub("-", (title_en or "").lower()).strip("-")[:48]
+        base = _SLUG_STRIP_RE.sub("-", (title_en or "").lower()).strip("-")
+        base = base[:48].rstrip("-")
         if not base:
             base = "uploaded-book"
         if not exists_fn(base):
             return base
         for _ in range(10):
-            candidate = f"{base[:40]}-{uuid.uuid4().hex[:6]}"
+            candidate = f"{base[:40].rstrip('-')}-{uuid.uuid4().hex[:6]}"
             if not exists_fn(candidate):
                 return candidate
         return f"book-{uuid.uuid4().hex[:10]}"

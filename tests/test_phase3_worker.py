@@ -1,6 +1,7 @@
 import io
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Callable, Optional
 from urllib.error import HTTPError
@@ -592,6 +593,23 @@ def test_gemini_metadata_validation():
     formatter = GeminiFormatter(config=cfg, urlopen_fn=bad_json_urlopen)
     with pytest.raises(GeminiError, match="invalid metadata JSON"):
         formatter.extract_metadata("front matter", {})
+
+
+def test_chapter_builder_trims_slug_after_truncation():
+    slug = ChapterBuilder.build_slug("a" * 47 + " b", lambda _candidate: False)
+
+    assert slug == "a" * 47
+    assert re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug)
+
+
+def test_chapter_builder_trims_slug_before_collision_suffix():
+    original_slug = "a" * 39 + "-b"
+    slug = ChapterBuilder.build_slug(
+        "a" * 39 + " b",
+        lambda candidate: candidate == original_slug,
+    )
+
+    assert re.fullmatch(r"a{39}-[0-9a-f]{6}", slug)
 
 
 def test_chapter_builder_rewrites_assets_and_estimates_read_time():
@@ -1564,6 +1582,147 @@ def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
         failed_job = job_repo.get_job(job2["job_id"])
         assert failed_job["status"] == JobStatus.FAILED
         assert "250-page limit" in failed_job["error_message"]
+
+
+def test_retry_regenerates_persisted_invalid_book_slug(tmp_path, monkeypatch):
+    monkeypatch.delenv("NEON_DB", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    app = create_app(
+        {
+            "TESTING": True,
+            "SECRET_KEY": "test-secret",
+            "DATABASE_PATH": str(tmp_path / "invalid-slug-retry.db"),
+        }
+    )
+    fake_s3 = FakeS3Client()
+    storage = B2StorageService(
+        config=B2S3Config(
+            bucket="bucket",
+            endpoint_url="https://s3.us-east-005.backblazeb2.com",
+            region="us-east-005",
+            access_key_id="k",
+            secret_access_key="s",
+        ),
+        client_factory=lambda _cfg: fake_s3,
+    )
+
+    title_en = "Property Tax Administration System for the Bole District"
+    chapter_one = (
+        "Chapter 1: Property Records\n"
+        "Property records establish the basis for fair municipal taxation and accurate administration."
+    )
+    chapter_two = (
+        "Chapter 2: Local Assessments\n"
+        "Local assessments use consistent valuation practices to support transparent public services."
+    )
+
+    class ResumeFormatter:
+        provider = "test"
+        model = "test"
+
+        def set_prompt_context(self, *_args, **_kwargs):
+            pass
+
+        def extract_metadata(self, _front_matter_md, _pdf_meta):
+            return {
+                "title_en": title_en,
+                "title_am": "የቦሌ የግብር አስተዳደር",
+                "author_en": "Test Author",
+                "author_am": "ደራሲ",
+                "description_en": "A test book.",
+                "description_am": "የሙከራ መጽሐፍ።",
+                "languages": ["en"],
+                "chapter_label_en": "Chapter",
+                "chapter_label_am": "ምዕራፍ",
+            }
+
+        def process_structured_chunk(self, **_kwargs):
+            return {
+                "segments": [
+                    {
+                        "chapter_index": 1,
+                        "title": "Property Records",
+                        "source_start": chapter_one.splitlines()[0],
+                        "markdown": chapter_one,
+                    },
+                    {
+                        "chapter_index": 2,
+                        "title": "Local Assessments",
+                        "source_start": chapter_two.splitlines()[0],
+                        "markdown": chapter_two,
+                    },
+                ]
+            }
+
+    extracted = ExtractedBook(
+        page_count=2,
+        is_scanned=False,
+        raw_markdown=(
+            f"<!-- page 1 -->\n{chapter_one}\n"
+            f"<!-- page 2 -->\n{chapter_two}"
+        ),
+        pdf_meta={},
+        cover_webp=None,
+        images=(),
+        filename_map={},
+        pdf_toc=(
+            (1, "Chapter 1: Property Records", 1),
+            (1, "Chapter 2: Local Assessments", 2),
+        ),
+    )
+
+    with app.app_context():
+        job_repo = app.pdf_job_repository
+        book_repo = app.book_repository
+        job = job_repo.create_job("alice", "uploads/alice/invalid-slug.pdf", 2048)
+        fake_s3.objects["uploads/alice/invalid-slug.pdf"] = (b"%PDF-1.4\n...", "application/pdf")
+        processor = PdfJobProcessor(
+            job_repo=job_repo,
+            book_repo=book_repo,
+            storage=storage,
+            extractor=FakeExtractor(extracted),
+            formatter=ResumeFormatter(),
+        )
+
+        def interrupted_create_book(**_kwargs):
+            raise RuntimeError("simulated create interruption")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(book_repo, "create_book", interrupted_create_book)
+            with pytest.raises(RuntimeError, match="simulated create interruption"):
+                processor.process_job(job["job_id"])
+
+        failed_job = job_repo.get_job(job["job_id"])
+        assert failed_job["status"] == JobStatus.FAILED
+        artifact_key, checkpoint_key = processor._artifact_keys(job["job_id"])
+        assert storage.object_exists(artifact_key)
+        assert storage.object_exists(checkpoint_key)
+
+        invalid_slug = "property-tax-administration-system-for-the-bole-"
+        job_repo.update_job(
+            job["job_id"],
+            status=JobStatus.FAILED,
+            book_slug=invalid_slug,
+            error_message="Invalid book slug from the previous attempt.",
+        )
+        job_repo.update_job(
+            job["job_id"],
+            status=JobStatus.QUEUED,
+            stage_message="Retry queued",
+            clear_error=True,
+            allow_from_failed=True,
+        )
+
+        slug = processor.process_job(job["job_id"])
+
+        assert slug == "property-tax-administration-system-for-the-bole"
+        assert re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug)
+        retried_job = job_repo.get_job(job["job_id"])
+        assert retried_job["status"] == JobStatus.COMPLETED
+        assert retried_job["book_slug"] == slug
+        assert book_repo.get_book(slug)["status"] == BookStatus.DRAFT
+        assert book_repo.get_chapter(slug, 1) is not None
+        assert book_repo.get_chapter(slug, 2) is not None
 
 
 def test_sequential_streaming_and_subheading_regression(tmp_path, monkeypatch):
