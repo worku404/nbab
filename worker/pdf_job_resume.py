@@ -23,6 +23,7 @@ from worker.chapter_accumulator import (
 from worker.chapter_builder import ChapterBuilder
 from worker.chapter_contract import ChapterPart
 from worker.chapter_validation import validate_translation_response
+from worker.back_matter import trim_back_matter_markdown
 from worker.formatter_errors import (
     FormatterMalformedResponseError,
     FormatterRecoverableRequestError,
@@ -63,6 +64,49 @@ def _emit_event(
             event_type,
             stage,
         )
+
+
+def _trim_and_report_back_matter(
+    processor: Any,
+    job_id: str,
+    markdown: str,
+    chapter_entries: Any = (),
+    all_toc_entries: Any = (),
+) -> str:
+    result = trim_back_matter_markdown(
+        markdown,
+        chapter_entries=chapter_entries,
+        all_toc_entries=all_toc_entries,
+    )
+    if result.unresolved_titles:
+        titles = list(result.unresolved_titles)
+        _emit_event(
+            processor,
+            job_id,
+            "back_matter_boundary_unresolved",
+            "prepare",
+            "Detected back matter but could not safely locate its start; stopped before sending document text to AI",
+            {"titles": titles, "action": "stopped_before_ai"},
+        )
+        raise PdfExtractionError(
+            "Could not safely locate the start of back matter "
+            f"({', '.join(titles)}); AI processing was stopped to avoid including it."
+        )
+    if result.removed_chars:
+        _emit_event(
+            processor,
+            job_id,
+            "back_matter_excluded",
+            "prepare",
+            "Excluded back matter locally before AI processing",
+            {
+                "cutoff_page": result.cutoff_page,
+                "cutoff_heading": result.cutoff_heading,
+                "cutoff_method": result.cutoff_method,
+                "removed_chars": result.removed_chars,
+            },
+        )
+    return result.markdown
 
 
 def _closed_chapters_to_checkpoint(chapters: list[ClosedChapter]) -> list[dict[str, Any]]:
@@ -855,6 +899,13 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 cleaned_raw = ChapterBuilder.strip_recurring_margin_lines(extracted.raw_markdown)
                 if not cleaned_raw.strip():
                     raise PdfExtractionError("No readable text could be extracted from this PDF.")
+                if not toc_result.entries:
+                    cleaned_raw = _trim_and_report_back_matter(
+                        processor,
+                        job_id,
+                        cleaned_raw,
+                        all_toc_entries=toc_result.all_entries,
+                    )
 
                 language_detection = detect_primary_language(cleaned_raw)
                 language_mode = language_detection.mode
@@ -916,6 +967,14 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         page_offset=page_offset,
                         toc_pdf_pages=toc_result.toc_pdf_pages,
                     )
+
+                cleaned_raw = _trim_and_report_back_matter(
+                    processor,
+                    job_id,
+                    cleaned_raw,
+                    chapter_entries=toc_result.entries,
+                    all_toc_entries=toc_result.all_entries,
+                )
 
                 if translate_to_amharic or bilingual:
                     chunks = ChapterBuilder.chunk_markdown(

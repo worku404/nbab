@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
+import zipfile
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -40,7 +42,11 @@ from worker.pdf_job_resume import (
     _translate_chapter_part_with_retry,
     _validate_segment_alignment,
 )
-from worker.toc_detector import TocDetectionResult, TocEntry
+from worker.toc_detector import (
+    TocDetectionResult,
+    TocEntry,
+    apply_skip_filter,
+)
 
 
 class MemoryStorage:
@@ -106,11 +112,14 @@ class EnglishFormatter:
     def __init__(self) -> None:
         self.calls = 0
         self.language_mode = ""
+        self.metadata_inputs: list[str] = []
+        self.chunk_inputs: list[str] = []
 
     def set_prompt_context(self, language_mode: str, source_mode: str) -> None:
         self.language_mode = language_mode
 
     def extract_metadata(self, front_matter_md: str, pdf_meta: dict[str, Any]) -> dict[str, Any]:
+        self.metadata_inputs.append(front_matter_md)
         return {
             "title_en": "Paired Test Book",
             "title_am": "የጥንድ ሙከራ መጽሐፍ",
@@ -131,6 +140,7 @@ class EnglishFormatter:
         **kwargs: Any,
     ) -> dict[str, Any]:
         self.calls += 1
+        self.chunk_inputs.append(chunk_md)
         assert self.language_mode == "english"
         return {
             "segments": [
@@ -272,6 +282,92 @@ def test_bilingual_worker_checkpoints_source_and_retries_only_translation(app) -
         assert amharic_chapter["title"] == "የመጀመሪያ ምዕራፍ"
         assert english_chapter["body"] == "English chapter content with enough words for validation."
         assert "የአማርኛ" in amharic_chapter["body"]
+
+
+@pytest.mark.parametrize("has_toc", [True, False], ids=["listed-in-toc", "no-toc"])
+def test_back_matter_is_absent_from_ai_inputs_and_saved_artifact(app, has_toc: bool) -> None:
+    appendix_sentinel = "UNIQUE_APPENDIX_BODY_SENTINEL"
+    markdown = (
+        "<!-- page 1 -->\n# First Chapter\n\n"
+        "This final chapter body is long enough for reliable English language detection "
+        "and must remain available to the chapter formatter.\n\n"
+        "# Appendix A\n"
+        f"{appendix_sentinel} must not reach any AI request or saved extracted artifact."
+    )
+
+    class AppendixExtractor(StaticExtractor):
+        def detect_toc(
+            self,
+            pdf_path: Path,
+            work_dir: Path,
+            formatter: Any,
+            language_callback=None,
+            preview_progress_callback=None,
+            require_english_only: bool = False,
+        ) -> TocDetectionResult:
+            self.english_only_required = require_english_only
+            if language_callback is not None:
+                language_callback("english", "opening_pages")
+            if not has_toc:
+                return TocDetectionResult(
+                    entries=(),
+                    all_entries=(),
+                    source="none",
+                    page_offset=None,
+                )
+            chapter = TocEntry(index=1, label="Chapter 1", title="First Chapter", page_hint=1)
+            appendix = TocEntry(index=2, label="", title="Appendix A", page_hint=1)
+            active, all_entries = apply_skip_filter((chapter, appendix))
+            return TocDetectionResult(
+                entries=active,
+                all_entries=all_entries,
+                source="bookmarks",
+                page_offset=None,
+            )
+
+    class ArtifactCapturingStorage(MemoryStorage):
+        def __init__(self) -> None:
+            super().__init__()
+            self.artifact_uploads: dict[str, bytes] = {}
+
+        def upload_bytes(self, object_key: str, data: bytes, content_type: str) -> None:
+            super().upload_bytes(object_key, data, content_type)
+            if object_key.endswith("/extraction.zip"):
+                self.artifact_uploads[object_key] = data
+
+    extractor = AppendixExtractor(markdown)
+    english = EnglishFormatter()
+    storage = ArtifactCapturingStorage()
+
+    with app.app_context():
+        job = app.pdf_job_repository.create_job(
+            "backmatter_author", "uploads/backmatter/source.pdf", 1024
+        )
+        app.pdf_job_repository.update_job(job["job_id"], status=JobStatus.QUEUED)
+        storage.upload_bytes(job["pdf_b2_key"], b"%PDF-1.7\\nbackmatter source", "application/pdf")
+        processor = PdfJobProcessor(
+            job_repo=app.pdf_job_repository,
+            book_repo=app.book_repository,
+            storage=cast(Any, storage),
+            extractor=cast(Any, extractor),
+            formatter=cast(Any, english),
+        )
+
+        processor.process_job(job["job_id"])
+
+        assert len(english.metadata_inputs) == 1
+        assert len(english.chunk_inputs) == 1
+        for formatter_input in (*english.metadata_inputs, *english.chunk_inputs):
+            assert appendix_sentinel not in formatter_input
+            assert "Appendix A" not in formatter_input
+            assert "This final chapter body is long enough" in formatter_input
+
+        artifact_key, _ = processor._artifact_keys(job["job_id"])
+        with zipfile.ZipFile(io.BytesIO(storage.artifact_uploads[artifact_key])) as artifact:
+            cleaned_markdown = artifact.read("cleaned_markdown.md").decode("utf-8")
+        assert appendix_sentinel not in cleaned_markdown
+        assert "Appendix A" not in cleaned_markdown
+        assert "This final chapter body is long enough" in cleaned_markdown
 
 
 def test_provider_clients_share_the_default_request_timeout() -> None:

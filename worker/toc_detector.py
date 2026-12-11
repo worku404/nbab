@@ -40,9 +40,8 @@ def _remove_markdown_images(text: str) -> str:
     return _MARKDOWN_IMAGE_RE.sub("", text)
 
 
-# Normalized patterns for front-matter sections excluded from chapter splitting.
-# Note: Introduction / መግቢያ and Acknowledgments / ምስጋና are intentionally NOT skipped
-# when listed inside a printed TOC, though pre-Chapter-1 front matter outside the TOC is dropped.
+# TOC entries excluded from chapter splitting. Back-matter patterns are also
+# maintained separately for local pre-AI boundary detection.
 SKIP_TOC_PATTERNS_EN: tuple[str, ...] = (
     "cover",
     "cover page",
@@ -56,6 +55,59 @@ SKIP_TOC_PATTERNS_EN: tuple[str, ...] = (
     "foreword",
     "contents",
     "table of contents",
+    "acknowledgment",
+    "acknowledgments",
+    "acknowledgement",
+    "acknowledgements",
+    "appendix",
+    "appendices",
+    "appendixes",
+    "annex",
+    "annexes",
+    "reference",
+    "references",
+    "bibliography",
+    "bibliographies",
+    "glossary",
+    "glossaries",
+    "index",
+    "indexes",
+    "indices",
+    "endnote",
+    "endnotes",
+    "footnote",
+    "footnotes",
+    "further reading",
+    "about the author",
+    "colophon",
+)
+
+BACKMATTER_TOC_PATTERNS_EN: tuple[str, ...] = (
+    "acknowledgment",
+    "acknowledgments",
+    "acknowledgement",
+    "acknowledgements",
+    "appendix",
+    "appendices",
+    "appendixes",
+    "annex",
+    "annexes",
+    "reference",
+    "references",
+    "bibliography",
+    "bibliographies",
+    "glossary",
+    "glossaries",
+    "index",
+    "indexes",
+    "indices",
+    "endnote",
+    "endnotes",
+    "footnote",
+    "footnotes",
+    "further reading",
+    "about the author",
+    "colophon",
 )
 
 SKIP_TOC_PATTERNS_AM: tuple[str, ...] = (
@@ -73,6 +125,30 @@ SKIP_TOC_PATTERNS_AM: tuple[str, ...] = (
     "ማውጫ",
     "የይዘት ማውጫ",
     "ዝርዝር ይዘት",
+    "ምስጋና",
+    "ምስጋናዎች",
+    "አባሪ",
+    "አባሪዎች",
+    "ማጣቀሻ",
+    "ማጣቀሻዎች",
+    "ዋቢ መጻሕፍት",
+    "የመጻሕፍት ዝርዝር",
+    "ቃላት መፍቻ",
+    "ቃላት ማብራሪያ",
+)
+
+BACKMATTER_TOC_PATTERNS_AM: tuple[str, ...] = (
+    "ምስጋና",
+    "ምስጋናዎች",
+    "አባሪ",
+    "አባሪዎች",
+    "ማጣቀሻ",
+    "ማጣቀሻዎች",
+    "ዋቢ መጻሕፍት",
+    "የመጻሕፍት ዝርዝር",
+    "ቃላት መፍቻ",
+    "ቃላት ማብራሪያ",
+    "ማውጫ",
 )
 
 _PART_DIVIDER_RE = re.compile(
@@ -264,21 +340,28 @@ def split_toc_label_and_title(raw_text: str) -> tuple[str, str]:
     return ("", cleaned)
 
 
-def is_skip_toc_title(title: str, label: str = "") -> bool:
-    """Return True if a TOC entry represents skippable front matter."""
-    norm_title = normalize_for_match(title)
-    norm_label = normalize_for_match(label)
-    skip_set = {normalize_for_match(p) for p in (*SKIP_TOC_PATTERNS_EN, *SKIP_TOC_PATTERNS_AM)}
+def _matches_title_patterns(value: str, patterns: Sequence[str]) -> bool:
+    candidate = normalize_for_match(value)
+    if not candidate:
+        return False
+    normalized_patterns = tuple(normalize_for_match(pattern) for pattern in patterns)
+    return any(
+        candidate == pattern or candidate.startswith(f"{pattern} ")
+        for pattern in normalized_patterns
+        if pattern
+    )
 
-    for candidate in (norm_title, norm_label):
-        if not candidate:
-            continue
-        if candidate in skip_set:
-            return True
-        for pat in skip_set:
-            if candidate.startswith(f"{pat} ") and pat in {"preface", "foreword", "cover", "copyright"}:
-                return True
-    return False
+
+def is_backmatter_toc_title(title: str, label: str = "") -> bool:
+    """Return True for acknowledgements and supplemental sections after the main chapters."""
+    patterns = (*BACKMATTER_TOC_PATTERNS_EN, *BACKMATTER_TOC_PATTERNS_AM)
+    return any(_matches_title_patterns(candidate, patterns) for candidate in (title, label))
+
+
+def is_skip_toc_title(title: str, label: str = "") -> bool:
+    """Return True if a TOC entry is front matter or excluded back matter."""
+    patterns = (*SKIP_TOC_PATTERNS_EN, *SKIP_TOC_PATTERNS_AM)
+    return any(_matches_title_patterns(candidate, patterns) for candidate in (title, label))
 
 
 def fuzzy_threshold_for(text: str) -> float:
@@ -501,7 +584,7 @@ def parse_toc_regex(first_pages_md: str) -> list[TocEntry]:
 
 
 def apply_skip_filter(entries: Sequence[TocEntry]) -> tuple[tuple[TocEntry, ...], tuple[TocEntry, ...]]:
-    """Annotate skip=True on front-matter entries and return (active_entries, all_entries)."""
+    """Annotate excluded front/back-matter entries and return active and complete TOCs."""
     all_marked: list[TocEntry] = []
     active: list[TocEntry] = []
     for entry in entries:
@@ -918,7 +1001,7 @@ def detect_toc(
 
 
 # ----------------------------------------------------------------------------- heading-based fallback
-def _collect_heading_candidates(pages: Sequence[tuple[int, str]]) -> list[dict[str, Any]]:
+def collect_heading_candidates(pages: Sequence[tuple[int, str]]) -> list[dict[str, Any]]:
     """Extract structural heading candidates across the full extracted document."""
     md_h1: list[dict[str, Any]] = []
     md_h2: list[dict[str, Any]] = []
@@ -999,6 +1082,9 @@ def _collect_heading_candidates(pages: Sequence[tuple[int, str]]) -> list[dict[s
     return _dedup(combined + standalone)[:140]
 
 
+_collect_heading_candidates = collect_heading_candidates
+
+
 def infer_toc_from_headings(
     raw_markdown: str,
     formatter: Optional[TocExtractorFormatter] = None,
@@ -1012,7 +1098,7 @@ def infer_toc_from_headings(
         raise PdfExtractionError("No readable pages were extracted to infer chapters.")
 
     total_pages = max(p for p, _ in pages)
-    candidates = _collect_heading_candidates(pages)
+    candidates = collect_heading_candidates(pages)
     logger.info(
         "Heading-based TOC fallback collected %d candidates across %d pages.",
         len(candidates),

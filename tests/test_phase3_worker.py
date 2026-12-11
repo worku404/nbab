@@ -944,10 +944,10 @@ def test_page_offset_calibration_and_skip_filter():
         "Introduction",
         "First Chapter",
         "Second Chapter",
-        "Acknowledgments",
         "መግቢያ",
     ]
-    assert [e.index for e in active] == [1, 2, 3, 4, 5]
+    assert marked[10].skip is True
+    assert [e.index for e in active] == [1, 2, 3, 4]
 
     # Consistent +4 printed -> PDF page offset
     consistent_entries = [
