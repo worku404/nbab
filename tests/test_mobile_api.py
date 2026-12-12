@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import hashlib
+import uuid
+
 from app.services.book_repository import BookStatus
 
 
@@ -132,3 +135,91 @@ def test_mobile_catalog_and_manifest_reuse_private_book_access(app):
 def test_mobile_catalog_rejects_invalid_pagination(app):
     response = app.test_client().get("/api/mobile/v1/catalog?page=0&per_page=20")
     assert response.status_code == 400
+
+
+def test_mobile_app_config_is_optional_and_validates_announcement(app):
+    client = app.test_client()
+
+    response = client.get("/api/mobile/v1/app-config")
+    assert response.status_code == 200
+    assert response.get_json() == {"announcement": None}
+    assert response.headers["Cache-Control"] == "no-store"
+
+    app.config.update(
+        MOBILE_ANNOUNCEMENT_ID="spring-update",
+        MOBILE_ANNOUNCEMENT_TITLE_EN="New books",
+        MOBILE_ANNOUNCEMENT_TITLE_AM="አዳዲስ መጽሐፍት",
+        MOBILE_ANNOUNCEMENT_BODY_EN="A new collection is available.",
+        MOBILE_ANNOUNCEMENT_BODY_AM="አዲስ ስብስብ ይገኛል።",
+        MOBILE_ANNOUNCEMENT_URL="https://nbab.vercel.app/",
+    )
+    response = client.get("/api/mobile/v1/app-config")
+    assert response.status_code == 200
+    assert response.get_json()["announcement"] == {
+        "id": "spring-update",
+        "title_en": "New books",
+        "title_am": "አዳዲስ መጽሐፍት",
+        "body_en": "A new collection is available.",
+        "body_am": "አዲስ ስብስብ ይገኛል።",
+        "action_url": "https://nbab.vercel.app/",
+    }
+
+    app.config["MOBILE_ANNOUNCEMENT_URL"] = "http://nbab.vercel.app/"
+    assert client.get("/api/mobile/v1/app-config").status_code == 500
+
+
+def test_mobile_launch_metrics_hash_installation_and_require_admin(app):
+    client = app.test_client()
+    installation_id = str(uuid.uuid4())
+    launch_url = "/api/mobile/v1/telemetry/launch"
+
+    assert client.post(launch_url, json={}).status_code == 400
+    first_launch = client.post(
+        launch_url,
+        json={"installation_id": installation_id},
+    )
+    second_launch = client.post(
+        launch_url,
+        json={"installation_id": installation_id},
+    )
+    assert first_launch.status_code == 202
+    assert second_launch.status_code == 202
+    assert client.get("/api/mobile/v1/admin/usage").status_code == 401
+
+    expected_hash = hashlib.sha256(uuid.UUID(installation_id).bytes).hexdigest()
+    with app.app_context():
+        cursor = app.db_service.execute(
+            "SELECT installation_hash, launch_count FROM mobile_install_usage"
+        )
+        rows = cursor.fetchall()
+        cursor.close()
+    assert len(rows) == 1
+    assert rows[0]["installation_hash"] == expected_hash
+    assert rows[0]["installation_hash"] != installation_id
+    assert rows[0]["launch_count"] == 2
+
+    with app.app_context():
+        assert app.user_service.create_user("metrics_reader", "test-password")
+        assert app.user_service.create_user("metrics_admin", "test-password")
+        app.user_service._admin_usernames = {"metrics_admin"}
+
+    assert client.post(
+        "/api/auth/login",
+        json={"username": "metrics_reader", "password": "test-password"},
+    ).status_code == 200
+    assert client.get("/api/mobile/v1/admin/usage").status_code == 403
+
+    admin_client = app.test_client()
+    assert admin_client.post(
+        "/api/auth/login",
+        json={"username": "metrics_admin", "password": "test-password"},
+    ).status_code == 200
+    metrics = admin_client.get("/api/mobile/v1/admin/usage")
+    assert metrics.status_code == 200
+    assert metrics.get_json() == {
+        "tracked_installations": 1,
+        "active_installations_24h": 1,
+        "active_installations_7d": 1,
+        "active_installations_30d": 1,
+        "app_opens": 2,
+    }

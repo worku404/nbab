@@ -692,6 +692,36 @@ class DatabaseService:
                 "INSERT INTO schema_migrations (name) VALUES ('v9_pdf_jobs_source_language')"
             )
 
+        cursor.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = 'v10_mobile_install_usage'"
+        )
+        if cursor.fetchone() is None:
+            if self.is_postgres():
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS mobile_install_usage (
+                        installation_hash CHAR(64) PRIMARY KEY,
+                        first_seen TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        last_seen TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        launch_count INTEGER NOT NULL DEFAULT 1
+                    )
+                """)
+            else:
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS mobile_install_usage (
+                        installation_hash TEXT PRIMARY KEY,
+                        first_seen TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        last_seen TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        launch_count INTEGER NOT NULL DEFAULT 1
+                    )
+                """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_mobile_install_usage_last_seen
+                ON mobile_install_usage (last_seen)
+            """)
+            cursor.execute(
+                "INSERT INTO schema_migrations (name) VALUES ('v10_mobile_install_usage')"
+            )
+
         conn.commit()
         cursor.close()
 

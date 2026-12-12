@@ -70,7 +70,13 @@ def create_app(test_config=None):
         PERMANENT_SESSION_LIFETIME=timedelta(days=30),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE='Lax',
-        SESSION_COOKIE_SECURE=session_cookie_secure
+        SESSION_COOKIE_SECURE=session_cookie_secure,
+        MOBILE_ANNOUNCEMENT_ID=os.environ.get('MOBILE_ANNOUNCEMENT_ID', '').strip(),
+        MOBILE_ANNOUNCEMENT_TITLE_EN=os.environ.get('MOBILE_ANNOUNCEMENT_TITLE_EN', '').strip(),
+        MOBILE_ANNOUNCEMENT_TITLE_AM=os.environ.get('MOBILE_ANNOUNCEMENT_TITLE_AM', '').strip(),
+        MOBILE_ANNOUNCEMENT_BODY_EN=os.environ.get('MOBILE_ANNOUNCEMENT_BODY_EN', '').strip(),
+        MOBILE_ANNOUNCEMENT_BODY_AM=os.environ.get('MOBILE_ANNOUNCEMENT_BODY_AM', '').strip(),
+        MOBILE_ANNOUNCEMENT_URL=os.environ.get('MOBILE_ANNOUNCEMENT_URL', '').strip(),
     )
 
     if test_config:

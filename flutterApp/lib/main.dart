@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app/nebab_app.dart';
+import 'core/analytics/mobile_usage_tracker.dart';
 import 'core/api/mobile_api_client.dart';
 import 'core/auth/session_store.dart';
 import 'core/storage/local_database.dart';
@@ -16,6 +19,7 @@ Future<void> main() async {
     baseUrl: const String.fromEnvironment('API_BASE_URL'),
     sessionStore: sessionStore,
   );
+  final usageTracker = MobileUsageTracker(api: api);
 
   runApp(
     NebabApp(
@@ -26,4 +30,5 @@ Future<void> main() async {
       chapterEditService: ChapterEditService(api: api, database: database),
     ),
   );
+  unawaited(usageTracker.recordLaunch());
 }

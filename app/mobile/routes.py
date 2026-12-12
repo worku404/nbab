@@ -1,5 +1,8 @@
 import hashlib
 import json
+import uuid
+from datetime import UTC, datetime, timedelta
+from urllib.parse import urlparse
 
 from flask import Blueprint, current_app, jsonify, make_response, request, url_for
 
@@ -218,3 +221,135 @@ def book_manifest_api(slug: str):
     response.headers['Cache-Control'] = 'private, max-age=0, must-revalidate'
     response.make_conditional(request)
     return response
+
+
+def _announcement_value(key: str, max_length: int) -> str:
+    value = current_app.config[key]
+    if not isinstance(value, str):
+        raise TypeError(f"{key} must be a string.")
+    value = value.strip()
+    if len(value) > max_length:
+        raise RuntimeError(f"{key} must be at most {max_length} characters.")
+    return value
+
+
+@bp.route('/api/mobile/v1/app-config')
+def mobile_app_config_api():
+    announcement_id = _announcement_value('MOBILE_ANNOUNCEMENT_ID', 80)
+    title_en = _announcement_value('MOBILE_ANNOUNCEMENT_TITLE_EN', 120)
+    title_am = _announcement_value('MOBILE_ANNOUNCEMENT_TITLE_AM', 120)
+    body_en = _announcement_value('MOBILE_ANNOUNCEMENT_BODY_EN', 600)
+    body_am = _announcement_value('MOBILE_ANNOUNCEMENT_BODY_AM', 600)
+    action_url = _announcement_value('MOBILE_ANNOUNCEMENT_URL', 2048)
+
+    configured = any((announcement_id, title_en, title_am, body_en, body_am, action_url))
+    announcement = None
+    if configured:
+        if not announcement_id:
+            return jsonify({'error': 'MOBILE_ANNOUNCEMENT_ID is required.'}), 500
+        if not (title_en or title_am) or not (body_en or body_am):
+            return jsonify({
+                'error': 'Configure at least one announcement title and body.'
+            }), 500
+        if action_url:
+            parsed_url = urlparse(action_url)
+            if (
+                parsed_url.scheme != 'https'
+                or not parsed_url.netloc
+                or parsed_url.username is not None
+                or parsed_url.password is not None
+            ):
+                return jsonify({
+                    'error': 'MOBILE_ANNOUNCEMENT_URL must be an HTTPS URL.'
+                }), 500
+        announcement = {
+            'id': announcement_id,
+            'title_en': title_en,
+            'title_am': title_am,
+            'body_en': body_en,
+            'body_am': body_am,
+            'action_url': action_url,
+        }
+
+    response = make_response(jsonify({'announcement': announcement}))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@bp.route('/api/mobile/v1/telemetry/launch', methods=['POST'])
+def record_mobile_launch():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'A JSON request body is required.'}), 400
+
+    raw_installation_id = data.get('installation_id')
+    if not isinstance(raw_installation_id, str):
+        return jsonify({'error': 'installation_id must be a UUID v4.'}), 400
+    try:
+        installation_id = uuid.UUID(raw_installation_id)
+    except ValueError:
+        return jsonify({'error': 'installation_id must be a UUID v4.'}), 400
+    if (
+        installation_id.version != 4
+        or str(installation_id) != raw_installation_id.lower()
+    ):
+        return jsonify({'error': 'installation_id must be a UUID v4.'}), 400
+
+    if not current_app.db_service.check_availability():
+        return jsonify({'error': 'Usage metrics are temporarily unavailable.'}), 503
+
+    installation_hash = hashlib.sha256(installation_id.bytes).hexdigest()
+    cursor = current_app.db_service.execute("""
+        INSERT INTO mobile_install_usage (installation_hash, launch_count)
+        VALUES (?, 1)
+        ON CONFLICT (installation_hash) DO UPDATE SET
+            last_seen = CURRENT_TIMESTAMP,
+            launch_count = mobile_install_usage.launch_count + 1
+    """, (installation_hash,))
+    cursor.close()
+    current_app.db_service.commit()
+    return jsonify({'recorded': True}), 202
+
+
+@bp.route('/api/mobile/v1/admin/usage')
+def admin_mobile_usage_api():
+    db_available, username, is_admin = viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Usage metrics are temporarily unavailable.'}), 503
+    if not username:
+        return jsonify({'error': 'Authentication required.'}), 401
+    if not is_admin:
+        return jsonify({'error': 'Administrator access required.'}), 403
+
+    db_service = current_app.db_service
+    now = datetime.now(UTC)
+    if not db_service.is_postgres():
+        now = now.replace(tzinfo=None)
+    cutoffs = (
+        now - timedelta(hours=24),
+        now - timedelta(days=7),
+        now - timedelta(days=30),
+    )
+    cursor = db_service.execute("""
+        SELECT
+            COUNT(*) AS total_installations,
+            COALESCE(SUM(CASE WHEN last_seen >= ? THEN 1 ELSE 0 END), 0)
+                AS active_installations_24h,
+            COALESCE(SUM(CASE WHEN last_seen >= ? THEN 1 ELSE 0 END), 0)
+                AS active_installations_7d,
+            COALESCE(SUM(CASE WHEN last_seen >= ? THEN 1 ELSE 0 END), 0)
+                AS active_installations_30d,
+            COALESCE(SUM(launch_count), 0) AS app_opens
+        FROM mobile_install_usage
+    """, cutoffs)
+    row = cursor.fetchone()
+    cursor.close()
+    if row is None:
+        raise RuntimeError('The mobile usage query returned no aggregate row.')
+    return jsonify({
+        'tracked_installations': int(row['total_installations']),
+        'active_installations_24h': int(row['active_installations_24h']),
+        'active_installations_7d': int(row['active_installations_7d']),
+        'active_installations_30d': int(row['active_installations_30d']),
+        'app_opens': int(row['app_opens']),
+    })

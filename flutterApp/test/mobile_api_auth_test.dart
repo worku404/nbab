@@ -14,6 +14,49 @@ void main() {
     'plugins.it_nomads.com/flutter_secure_storage',
   );
 
+  test(
+    'app config and telemetry requests omit the account session cookie',
+    () async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(secureStorageChannel, (call) async {
+        if (call.method == 'read' &&
+            (call.arguments as Map<Object?, Object?>)['key'] ==
+                'nebab_session_cookie') {
+          return 'session=private';
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(secureStorageChannel, null),
+      );
+
+      final requests = <http.Request>[];
+      final client = MockClient((request) async {
+        requests.add(request);
+        return http.Response('{}', 200);
+      });
+      final api = MobileApiClient(
+        baseUrl: 'https://api.example.test',
+        sessionStore: SessionStore(storage: const FlutterSecureStorage()),
+        client: client,
+      );
+      addTearDown(api.close);
+      addTearDown(client.close);
+
+      await api.getJson('/api/mobile/v1/app-config', includeSession: false);
+      await api.postJson('/api/mobile/v1/telemetry/launch', {
+        'installation_id': '00000000-0000-4000-8000-000000000000',
+      }, includeSession: false);
+
+      expect(requests, hasLength(2));
+      expect(
+        requests.every((request) => !request.headers.containsKey('cookie')),
+        isTrue,
+      );
+    },
+  );
+
   for (final path in ['/api/auth/login', '/api/auth/register']) {
     test(
       '$path stores the session cookie when the server also sets a visitor cookie',

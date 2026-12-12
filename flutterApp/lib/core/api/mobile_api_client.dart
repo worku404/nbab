@@ -71,9 +71,17 @@ class MobileApiClient {
     return base.resolve(path);
   }
 
-  Future<http.Response> get(String path, {Map<String, String>? headers}) async {
+  Future<http.Response> get(
+    String path, {
+    Map<String, String>? headers,
+    bool includeSession = true,
+  }) async {
     final uri = resolveUri(path);
-    final requestHeaders = await _headers(headers, target: uri);
+    final requestHeaders = await _headers(
+      headers,
+      target: uri,
+      includeSession: includeSession,
+    );
     try {
       return await _client
           .get(uri, headers: requestHeaders)
@@ -86,8 +94,11 @@ class MobileApiClient {
     }
   }
 
-  Future<Map<String, dynamic>> getJson(String path) async {
-    final response = await get(path);
+  Future<Map<String, dynamic>> getJson(
+    String path, {
+    bool includeSession = true,
+  }) async {
+    final response = await get(path, includeSession: includeSession);
     return _decodeObject(response);
   }
 
@@ -225,12 +236,15 @@ class MobileApiClient {
 
   Future<Map<String, dynamic>> postJson(
     String path,
-    Map<String, Object?> body,
-  ) async {
+    Map<String, Object?> body, {
+    bool includeSession = true,
+  }) async {
     final uri = resolveUri(path);
-    final requestHeaders = await _headers(const {
-      'Content-Type': 'application/json',
-    }, target: uri);
+    final requestHeaders = await _headers(
+      const {'Content-Type': 'application/json'},
+      target: uri,
+      includeSession: includeSession,
+    );
     try {
       final response = await _client
           .post(uri, headers: requestHeaders, body: jsonEncode(body))
@@ -329,8 +343,9 @@ class MobileApiClient {
   Future<Map<String, String>> _headers(
     Map<String, String>? extra, {
     required Uri target,
+    bool includeSession = true,
   }) async {
-    final cookie = await _sessionStore.readCookie();
+    final cookie = includeSession ? await _sessionStore.readCookie() : null;
     final base = _baseUri;
     final isBackendOrigin =
         base != null &&

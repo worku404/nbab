@@ -5,6 +5,7 @@ import '../../core/api/mobile_api_client.dart';
 import '../../core/storage/local_database.dart';
 import 'book_card.dart';
 import 'book_cover.dart';
+import 'mobile_announcement_banner.dart';
 import 'platform_widgets.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -84,6 +85,11 @@ class HomeScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
             sliver: SliverList.list(
               children: [
+                MobileAnnouncementBanner(
+                  api: api,
+                  database: database,
+                  language: language,
+                ),
                 if (featured != null)
                   _FeaturePanel(
                     book: featured,
@@ -193,6 +199,20 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ),
                 PlatformFooter(onBooks: onBrowse, language: language),
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    localized(
+                      language,
+                      'Usage counts use a random install ID (stored as a hash) to count installations and app opens. They do not include your account name or reading activity.',
+                      'የአጠቃቀም ቁጥሮች ጭነቶችን እና የመተግበሪያ መክፈቻዎችን ለመቁጠር በዘፈቀደ የተፈጠረ መለያን (በሃሽ መልክ የተቀመጠ) ይጠቀማሉ። የመለያ ስምዎን ወይም የሚያነቡትን አንመዘግብም።',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

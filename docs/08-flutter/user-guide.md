@@ -57,3 +57,18 @@ Signing out contacts the server when possible and always removes the local sessi
 ## Audio
 
 A bundled background-music asset is separate from book narration. The Flutter app does not currently download or play per-chapter generated narration offline.
+
+## Announcements and usage metrics (maintainers)
+
+The Home screen can show one optional announcement supplied by the backend. With the announcement settings empty, the app-config endpoint returns no announcement and the banner is hidden. Configure these backend environment variables to publish one:
+
+- `MOBILE_ANNOUNCEMENT_ID` — required; change this ID when publishing a replacement so users who dismissed the previous announcement can see the new one.
+- `MOBILE_ANNOUNCEMENT_TITLE_EN` and/or `MOBILE_ANNOUNCEMENT_TITLE_AM` — at least one title is required.
+- `MOBILE_ANNOUNCEMENT_BODY_EN` and/or `MOBILE_ANNOUNCEMENT_BODY_AM` — at least one body is required.
+- `MOBILE_ANNOUNCEMENT_URL` — optional HTTPS link opened outside the app.
+
+Set or update these in the backend host's environment configuration, then redeploy the backend. This does not require rebuilding the APK; the app requests the announcement from `/api/mobile/v1/app-config` when Home loads. Invalid partial settings or a non-HTTPS action URL return an error and are logged by the app rather than blocking reading.
+
+Release builds send a launch event to `/api/mobile/v1/telemetry/launch` when the app starts and has a configured backend. Each installation gets a random ID stored on the device; the backend stores its SHA-256 hash, not the raw ID. The event contains no account name or reading progress. The Home screen discloses this collection. Launches that happen without internet are not queued, so totals are approximate; reinstalling or clearing app storage can also create a new installation count. These are installation counts, not verified unique people, and should not be treated as tamper-proof analytics.
+
+To view the summary, sign in to the backend as an administrator and open `/api/mobile/v1/admin/usage`. The endpoint returns JSON with tracked installations, active installations over 24 hours/7 days/30 days, and total recorded app opens. Admin access uses the existing `ADMIN_USERNAMES` setting or an account with the admin role. The endpoint requires the database to be available. Metrics begin only after users install and launch a release APK containing this telemetry implementation while online.
