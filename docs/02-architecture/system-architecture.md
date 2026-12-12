@@ -1,6 +1,6 @@
 # System architecture
 
-**Audience:** developers and maintainers. This document describes the Flask website, not the Flutter application.
+**Audience:** developers and maintainers. This document describes the Flask website/backend. The separate native client is documented in the [Flutter architecture guide](../08-flutter/architecture.md), including its API, local storage, and upload boundaries.
 
 ## Runtime shape
 

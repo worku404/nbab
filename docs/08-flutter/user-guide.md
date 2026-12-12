@@ -1,0 +1,59 @@
+# Flutter app user guide
+
+**Audience:** readers and contributors using the Nebab Android app.
+
+The app is a native Flutter client of the Nebab website. A network connection and configured backend are needed for sign-in and new content. Previously cached chapters can be read offline.
+
+## Sign in or create an account
+
+1. Open the account/sign-in action in the app header.
+2. Choose sign-in or account creation.
+3. Enter the username and password used by the Nebab website.
+4. Keep the device protected; the app securely stores the session cookie until sign-out.
+
+Browsing public books does not require an account. An account is required for PDF uploads and for editing a book when the server grants the account edit access.
+
+## Browse and read
+
+1. Use Home or Library to view cached and/or server catalog entries. Pull to refresh or use the refresh control while online.
+2. Open a book to view its available chapters and languages. Language availability is per book; not every title is bilingual.
+3. Open a chapter to read. Reader appearance controls (theme/font options) and the app language are stored as local settings.
+4. The reader saves its last chapter, scroll position, and completed-chapter state on this device.
+
+The Flutter reader's progress is local-only. It is not currently synchronized with the website account or another device.
+
+## Make a book available offline
+
+Open the book details and use its download action while online. The app saves the listed chapter text, available covers, and accepted same-book images. A chapter read online is cached as well, but opening a catalog entry offline does not guarantee every chapter has been downloaded. Reconnect to refresh content and assets.
+
+Some local data remains after sign-out and is associated with the account that downloaded it. Sign back into the same account to continue using that local cache. Sign-out does not erase downloads.
+
+## Edit a book you own
+
+Editing controls appear only when the server says the signed-in account can edit the book. The backend checks permission again on each write; being able to view or cache a book does not grant edit access.
+
+1. Open an editable book and choose the chapter editor.
+2. Edit the title or Markdown text and save. The app records the edit locally first.
+3. When connected and the app is active, the pending edit is sent to Flask. If the server has a newer chapter, the app saves a local copy of that server version before applying the local edit.
+4. Review the editor's saved-version history if concurrent edits might have occurred. The app does not merge edits automatically.
+
+The mobile app does not currently provide every website book-management/moderation workflow. Use the website for operations that are not present in the mobile UI, such as moderation/review actions.
+
+## Upload a PDF
+
+1. Sign in and open the Upload tab/action.
+2. Choose the source language when offered, then select one PDF.
+3. Review the filename/size confirmation. Upload may use mobile data.
+4. Keep the app available for upload progress. When uploaded, the backend processes the file asynchronously; the client refreshes status while active and when reopened/resumed.
+5. On completion, the app automatically downloads the resulting book for offline reading when the backend returns a book identifier.
+6. Use retry/cancel/discard controls when available. A transfer interrupted before server processing may have to resend the full file from the beginning; the app does not support chunk-level resume.
+
+The current client rejects an empty file, files above 25 MiB, a non-`.pdf` extension, or a file without the `%PDF-` signature. The backend enforces its own validation and account/job quotas. Upload completion creates a private draft; publication and moderation remain governed by the website/backend workflow.
+
+## Sign out and device storage
+
+Signing out contacts the server when possible and always removes the local session. It does not remove downloaded books, reading position, queued state, or files. To remove all app data, use Android's app storage controls or uninstall the app; that may also delete queued PDFs or unsynchronized edits. See [Local data and offline behavior](offline-and-local-data.md) before sharing a device.
+
+## Audio
+
+A bundled background-music asset is separate from book narration. The Flutter app does not currently download or play per-chapter generated narration offline.

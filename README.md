@@ -2,7 +2,7 @@
 
 **Live site:** [nbab.vercel.app](https://nbab.vercel.app/)
 
-Nebab is a mobile-first Amharic/English reading website built with Flask. It serves a public book catalog and reader, saves account-based reading state, and includes an optional PDF-to-draft publishing workflow. The source tree also contains a Flutter client; that client is intentionally outside the scope of this website documentation.
+Nebab is a mobile-first Amharic/English reading platform built around a Flask website and a native Flutter Android client. The website serves the public catalog and reader, account features, and an optional PDF-to-draft publishing workflow. The Flutter app reuses the website's session-authenticated APIs and adds device-local reading, downloads, editing, and PDF upload workflows. Both parts are documented; see the [project documentation index](docs/README.md).
 
 ## What the website does
 
@@ -31,6 +31,7 @@ For The 48 Laws of Power, the manifest reports 48 English chapters and 40 Amhari
 - **Object storage:** Backblaze B2 through its S3-compatible API for remote PDF and book assets; a filesystem adapter is available for the explicitly selected local PDF runtime.
 - **PDF worker:** PyMuPDF, Pillow, Tesseract OCR, Groq text structuring, and Gemini translation for English-source bilingual jobs.
 - **Hosting:** `vercel.json` routes requests to the Flask WSGI application in `api/index.py`.
+- **Android client:** Flutter/Dart in `flutterApp/`, calling the same Flask API with session-cookie authentication and maintaining its own device-local SQLite/file cache; see the [Flutter docs](docs/08-flutter/README.md).
 
 ## Run the website locally
 
@@ -57,7 +58,7 @@ The repository also contains a standalone test-like file under `scratch/`; the r
 
 ## Documentation
 
-Start at the [documentation index](docs/README.md). It links to the project overview, architecture, data model, API, development, operations, and user guides. The detailed [PDF pipeline architecture](docs/PDF_PIPELINE_ARCHITECTURE.md) and [PDF engineering guide](docs/PDF_PIPELINE_LEARNING_GUIDE.md) cover the worker in more depth.
+Start at the [documentation index](docs/README.md). It links to the project overview, website architecture, data model, API, development, operations, and user guides, plus the complete [Flutter Android client guide](docs/08-flutter/README.md). The detailed [PDF pipeline architecture](docs/PDF_PIPELINE_ARCHITECTURE.md) and [PDF engineering guide](docs/PDF_PIPELINE_LEARNING_GUIDE.md) cover the worker in more depth.
 
 ## Repository map
 
@@ -71,8 +72,8 @@ data/                Legacy/flagship bilingual section JSON
 worker/              PDF extraction, formatting, translation, and job runner
 scripts/             Content maintenance/import scripts
 tests/               Pytest unit and integration tests
-docs/                Website and worker documentation
-flutterApp/          Separate client; not documented by this website guide
+docs/                Website, backend, worker, and Flutter documentation
+flutterApp/          Native Android client using Flask APIs
 ```
 
 ## Key implementation notes

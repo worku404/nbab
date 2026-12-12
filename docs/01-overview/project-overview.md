@@ -4,9 +4,9 @@
 
 ## Purpose
 
-Nebab is a bilingual reading platform. Its central experience is a distraction-reduced book reader backed by a catalog. Public books are readable without an account; accounts add saved reading state and allow book contributions through the PDF-to-draft workflow.
+Nebab is a bilingual reading platform. Its central experience is a distraction-reduced book reader backed by a catalog. Public books are readable without an account; accounts add website-backed features and allow book contributions through the PDF-to-draft workflow.
 
-The deployed website is a Python/Flask application. `flutterApp/` is a separate client and is outside this documentation's scope.
+The system has a Python/Flask website/backend and a native Flutter Android client in `flutterApp/`. The app uses the Flask API and signed session cookie, while keeping its reading cache and progress on the device. See the [Flutter documentation](../08-flutter/README.md) for the mobile architecture and behavior.
 
 ## Main capabilities
 
@@ -28,6 +28,13 @@ The deployed website is a Python/Flask application. `flutterApp/` is a separate 
 
 - Reader audio routes look up a pre-generated audio file using a SHA-256 hash of the section body. A missing cache entry returns an unavailable response; a web request does not call a TTS provider.
 - Remote background music and protected book assets are served through object-storage URLs. The local PDF runtime uses local storage instead.
+
+### Flutter Android client
+
+- Native catalog, reader, sign-in/register, account-scoped local cache, offline chapter access, and local reading progress.
+- Chapter edits for books the server permits the signed-in user to edit; edits save locally first and sync through the website API.
+- PDF upload through the existing Flask presign/start/job-status workflow; processed books are cached for offline reading.
+- The app's reader progress is local-only and does not sync through the website progress APIs. Background transfer and per-chapter offline narration are not implemented. See the [mobile guide](../08-flutter/README.md) for exact boundaries.
 
 ## Current filesystem catalog
 
@@ -76,4 +83,5 @@ These integrations are not all needed to browse the built-in catalog locally. Th
 - [Feature and module map](../02-architecture/system-architecture.md#module-map)
 - [Data model](../03-technical/data-model.md)
 - [HTTP API reference](../04-api/api-reference.md)
-- [Local and remote configuration](../05-development/configuration.md)
+- [Local and remote backend configuration](../05-development/configuration.md)
+- [Flutter Android client documentation](../08-flutter/README.md)

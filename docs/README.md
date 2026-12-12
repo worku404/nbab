@@ -1,6 +1,6 @@
-# Website documentation
+# Nebab project documentation
 
-This documentation describes the Flask website and its backend services. It does not document the separate Flutter client under `flutterApp/`.
+This documentation covers the Flask website/backend and the native Flutter Android client under `flutterApp/`. The website/backend guides explain server behavior; [section 08](08-flutter/README.md) documents the mobile app and its integration with the same APIs.
 
 ## Start here
 
@@ -9,7 +9,8 @@ This documentation describes the Flask website and its backend services. It does
 | New to the project | [Project overview](01-overview/project-overview.md) |
 | Wants the system map | [System architecture](02-architecture/system-architecture.md) and [Module reference](03-technical/module-reference.md) |
 | Needs to run or test the site | [Development setup](05-development/setup.md), then [Testing and change workflow](05-development/testing-and-changes.md) |
-| Needs environment settings | [Configuration reference](05-development/configuration.md) |
+| Needs environment settings | [Backend configuration reference](05-development/configuration.md) |
+| Works on the Flutter Android client | [Flutter documentation index](08-flutter/README.md) |
 | Integrating with the site | [HTTP API reference](04-api/api-reference.md) |
 | Needs schema details | [Data model](03-technical/data-model.md) |
 | Adding/changing catalog content | [Book content authoring](03-technical/book-content.md) |
@@ -25,4 +26,4 @@ This documentation describes the Flask website and its backend services. It does
 
 ## Documentation policy
 
-The guides describe the current checked-in website implementation, not the Flutter client or planned features. When behavior depends on external provider configuration, the relevant guide says so. The repository does not define a complete production backup, monitoring, or incident-response service; those operational responsibilities are called out rather than assumed.
+The guides describe the current checked-in implementation of the website/backend and Flutter client, not planned features. Website and mobile responsibilities are kept distinct where behavior differs (for example, the mobile app's local-only reading progress). When behavior depends on external provider configuration, the relevant guide says so. The repository does not define a complete production backup, monitoring, or incident-response service; those operational responsibilities are called out rather than assumed.

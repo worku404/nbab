@@ -1,0 +1,57 @@
+# Flutter-to-Flask API contract
+
+**Audience:** mobile and backend developers. This guide documents the requests the checked-in Flutter code makes. Flask route behavior remains authoritative; see the broader [website API reference](../04-api/api-reference.md).
+
+## Base URL and request conventions
+
+- `API_BASE_URL` is an absolute HTTP(S) origin with no credentials, path (except `/`), query, or fragment.
+- Relative API paths are resolved against that origin.
+- JSON requests use `Accept: application/json`; JSON writes use `Content-Type: application/json`.
+- Requests include the saved Flask `session` cookie only when scheme, host, and port match the configured origin. No bearer-token header is used.
+- Typical request timeout is 30 seconds. Upload streaming has a 10-minute timeout. These are client timeouts, not server guarantees.
+- Most error responses are JSON objects with an `error` field; the client maps HTTP failures into `ApiException`.
+- `API_BASE_URL` must point at the Flask site, not a separate storage host or `/api` prefix.
+
+## Routes used by the client
+
+| Method and path | Auth/permission | How the app uses it |
+|---|---|---|
+| `POST /api/auth/register` | Public | JSON `{ "username": "...", "password": "..." }`; expects a session cookie in `Set-Cookie`. |
+| `POST /api/auth/login` | Public | Same request shape; starts the signed website session. |
+| `POST /api/auth/logout` | Optional session | Requests server logout, then always clears the local session cookie/username. |
+| `GET /api/mobile/v1/catalog?page=<n>&per_page=50&lang=<am\|en>` | Public catalog; signed-in viewer gets applicable private rows/state | Fetches pages until `has_more` is false. The server accepts `per_page` up to 50 and applies book visibility rules. |
+| `GET /api/mobile/v1/books/<slug>/manifest` | Public if visible; owner/admin can access applicable private books | Returns book summary, revision, and chapter entries, with ETag/conditional response support. |
+| `GET <chapter.download_url>` | Public if the book/chapter is visible | Fetches chapter JSON. The current Flask manifest points to `/api/books/<slug>/chapters/<id>?lang=<language>`. Client sends `If-None-Match` when it has a cached ETag. |
+| `GET /api/books/<slug>/assets/<filename>` | Public if visible; private-book access checked | Fetches protected book images. Remote mode can return a redirect to a short-lived storage URL. |
+| `PUT /api/books/<slug>/chapters/<id>` | Signed in; owner of editable database book or admin | Sends `{ "title", "body_markdown", "language" }` from the local edit queue. Flask independently enforces edit permission. |
+| `POST /api/uploads/presign` | Signed in; DB/storage available; backend limits apply | Requests a new PDF job and upload URL with filename, byte size, `application/pdf`, and source language. |
+| `POST /api/uploads/<job_id>/presign` | Job owner or admin; job must still accept upload | Refreshes an expired upload URL. |
+| `PUT <upload_url>` | URL capability; no permanent storage key | Sends PDF bytes directly to the URL returned by Flask. The URL may target object storage or the local-storage route. |
+| `POST /api/uploads/<job_id>/start` | Job owner or admin | Tells Flask the upload finished; Flask verifies the object and dispatches processing. |
+| `GET /api/jobs/<job_id>?include_events=false` | Job owner or admin | Reads remote processing state during synchronization. The UI may request event records after an event cursor. |
+| `POST /api/jobs/<job_id>/cancel` | Job owner or admin | Requests cancellation of an eligible job. |
+| `POST /api/jobs/<job_id>/retry` | Job owner or admin; backend state/quotas apply | Retries a failed/cancelled server job when allowed. |
+
+For request validation, status codes, upload quotas, and additional backend-only routes, consult the [website API reference](../04-api/api-reference.md).
+
+## Catalog and manifest data
+
+The mobile catalog returns `api_version`, `books`, pagination fields, and `has_more`. Book summaries include titles/authors/descriptions, languages, status/source, audio flag, counts/stats, cover URLs, and `can_edit`. That permission field is for presenting controls; the backend still checks every write.
+
+A book manifest returns `api_version`, a `revision`, the `book` summary, and `chapters`. Each chapter entry includes `id`, `language`, `title`, label, word count, estimated reading seconds, and a `download_url`. The app uses the supplied URL instead of reconstructing it, and stores the manifest with its ETag.
+
+Chapter response content uses the website schema, including `body`; the Flutter cache stores that string as `body_markdown`. A request with an unchanged ETag can return `304 Not Modified`. The client can use `304` only when it already has a cached body/file; an empty cache plus `304` is treated as an error.
+
+## Authentication and permission semantics
+
+The client authenticates using the website session cookie. There is no `/api/mobile/v1/login`, OAuth, or bearer-token exchange. Public catalog/reading remains possible without an account, subject to normal book visibility. PDF uploads require an account. Chapter editing requires the same owner/admin permission enforced by the website editor API.
+
+## Redirects and storage URLs
+
+The API client handles book-asset redirects itself (up to five HTTP(S) redirects). It validates redirect URLs and attaches the session cookie only to the configured backend origin; redirected object-storage requests do not receive that cookie. Asset bytes stream to a temporary file and are renamed into the cache after transfer.
+
+For uploads, the client sends bytes to the exact `upload_url` returned by Flask and does not construct a B2 URL. That URL is a time-limited capability; do not log it or treat it as a reusable credential. `putFile` includes `Content-Type: application/pdf`; it does not send backend storage keys.
+
+## Routes intentionally not used by the Flutter app
+
+The current client stores reading progress locally and does not call the website progress-write endpoints. It also does not call the website's per-section generated audio route. The presence of those web APIs does not imply mobile sync or offline narration support.

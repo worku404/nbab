@@ -1,36 +1,40 @@
 # Nebab Android client
 
-This is the native Flutter client for Nebab. It uses the existing Flask backend for authentication, book access checks, chapter content, editing, PDF uploads, processing, and publishing. Neon/PostgreSQL, B2, GitHub, and AI-provider credentials remain on the backend; configure only the public API origin in the app.
+The Flutter app in this directory is a native Android client for the Flask website; it does not embed the website in a WebView. Flask remains responsible for authentication, book visibility/edit permissions, PDF jobs, storage access, and processing.
 
-## Local setup
+## Quick start
 
-Flutter 3.50.3 is installed at `C:\src\flutter-stable`. The Android runner is already generated under `android/`; do not rerun `flutter create` to work on the Dart client or replace `lib/`.
+Requirements: Flutter `>=3.47.0`, Dart `>=3.13.0`, Android SDK, accepted Android SDK licenses, and JDK 17 for Android builds. The repository includes the Android runner; do not rerun `flutter create` to work on the Dart client.
 
-From PowerShell:
+From PowerShell at the repository root:
 
 ```powershell
 Set-Location .\flutterApp
-& 'C:\src\flutter-stable\bin\flutter.bat' pub get
-& 'C:\src\flutter-stable\bin\flutter.bat' analyze
-& 'C:\src\flutter-stable\bin\flutter.bat' test
-& 'C:\src\flutter-stable\bin\flutter.bat' run --dart-define=API_BASE_URL=https://your-backend.example
+flutter pub get
+flutter analyze
+flutter test
+flutter run --dart-define=API_BASE_URL=https://your-backend.example
 ```
 
-For a Flask server running on the development computer, the Android emulator usually reaches the host through `http://10.0.2.2:<port>`. `API_BASE_URL` is configuration, not a secret. Android builds also require an installed Android SDK and accepted licenses; check the toolchain with `flutter doctor -v`.
+`API_BASE_URL` is a public HTTP(S) origin, not a secret. It must not include `/api`, credentials, query, or fragment. For an Android emulator and a host machine backend, the host alias is usually `10.0.2.2`; see the [development setup guide](../docs/08-flutter/development-setup.md) for local HTTP policy and device networking.
 
-## Implemented source scope
+## What is implemented
 
-- Native sign-in/register and an account-scoped local-first library. Explicit logout locks that account's downloaded data without deleting it.
-- SQLite stores book metadata, manifests, chapter text, device-local reading progress, conflict copies, PDF upload queue state, and downloaded-asset records.
-- Chapter requests use ETags. Chapter text and progress remain available offline.
-- Covers and inline images from the backend's protected `/api/books/<slug>/assets/<filename>` route are cached in app-private files. Image transfers stream to disk rather than buffering whole assets in memory. Only same-book relative asset URLs are accepted, and the app's session cookie is not forwarded to redirected storage hosts.
-- Chapter edits save locally first, retry against the existing editor API, preserve a newer server copy in local history, and apply the local edit last.
-- PDFs are queued locally and sent through the existing presign/upload/start/job-status workflow. The user confirms before an upload that may use mobile data; interrupted uploads can resume while the app is active.
-- Processed books are cached automatically, including chapter text, covers, and referenced inline images.
-- The UI is native and follows the website's paper-and-ink visual tokens; it does not embed the website in a WebView.
+- Sign-in/register using the website's signed Flask session cookie; the cookie is stored with `flutter_secure_storage` and sent only to the configured backend origin.
+- Public catalog and reader with local SQLite caching, ETag revalidation, and account-keyed downloaded data.
+- Offline chapter text, local reading position/completion state, cached covers and supported same-book inline images.
+- Local-first chapter edits for books the signed-in user is allowed to edit. Changed server content is saved as a local version before the local edit is applied.
+- PDF selection/validation, a persistent local queue, direct upload using a short-lived URL returned by Flask, job status/retry/cancel, and automatic caching of a processed book.
 
-## Remaining limitations
+Reading progress is stored locally by this client and is not synchronized to the website's progress API. Signing out clears the session but leaves account-keyed downloads and progress on the device. SQLite and downloaded files are app-private but are not encrypted by an app-level database encryption layer.
 
-- Offline audio is not implemented. The current website audio route serves the legacy section reader and does not provide a generic per-book audio manifest/download contract, so the mobile client does not guess one.
-- Upload and edit queues retry while their screens/app are active. Android WorkManager integration and platform-managed background transfers remain pending.
-- An Android APK/device build has not been validated in this environment until the Android SDK is installed and configured. Flutter analysis and tests can run without it.
+## Boundaries and limitations
+
+- Upload and edit queue synchronization runs while the app is active/resumed. Android WorkManager and platform-managed background transfers are not integrated.
+- An interrupted PDF PUT can be retried from the beginning; this is not chunked/byte-range resume.
+- Per-book/per-chapter offline narration is not implemented. A bundled background-music asset is not the same as generated book audio.
+- The checked-in runner is Android. iOS, web, and desktop targets are not documented as configured.
+
+## Full documentation
+
+Start at the [Flutter documentation index](../docs/08-flutter/README.md) for architecture, backend routes, credential ownership, offline storage, user workflows, PDF processing, tests/releases, and troubleshooting. The project-wide [documentation index](../docs/README.md) covers the website and backend too.

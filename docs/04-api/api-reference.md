@@ -1,6 +1,6 @@
 # HTTP API reference
 
-**Audience:** web and mobile-client integrators. The endpoints below are registered by the Flask website. This reference documents the website API, not the separate Flutter source tree.
+**Audience:** web and mobile-client integrators. The endpoints below are registered by the Flask website and form the server contract used by the Flutter client. For the request-to-client mapping, cookie scoping, upload state machine, and offline behavior, see the [Flutter API contract](../08-flutter/backend-api-contract.md).
 
 ## Conventions
 
@@ -61,7 +61,7 @@ Likes require a signed-in user and an available database (`401`/`503` otherwise)
 
 ## Mobile JSON API
 
-The versioned mobile endpoints return JSON but use the same optional session cookie and book visibility rules as the website.
+The versioned mobile endpoints return JSON but use the same optional signed Flask session cookie and book visibility rules as the website. The Flutter client does not use bearer tokens. See the detailed [Flutter API contract](../08-flutter/backend-api-contract.md) for its exact calls and caching behavior.
 
 ### `GET /api/mobile/v1/catalog?page=1&per_page=20`
 

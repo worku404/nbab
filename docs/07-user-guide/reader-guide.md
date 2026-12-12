@@ -1,6 +1,6 @@
 # Reader guide
 
-**Audience:** readers using the Nebab website. This guide does not cover the separate Flutter app.
+**Audience:** readers using the Nebab website. For the native Android app's reader, offline downloads, and local progress behavior, see the [Flutter user guide](../08-flutter/user-guide.md).
 
 ## Browse and open books
 
