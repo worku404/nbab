@@ -1,0 +1,128 @@
+{% extends "base_platform.html" %}
+
+{% block title %}Admin — Nebab{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin-dashboard.css', v='1.0.0') }}" />
+{% endblock %}
+
+{% block content %}
+<section class="admin-dashboard">
+    <header class="admin-dashboard-header">
+        <div>
+            <p class="admin</div>-eyebrow" data-am="የአስተዳደር ማዕከል" data-en="ADMIN CONTROL CENTER">ADMIN CONTROL CENTER</p>
+            <h1 data-am="አስተዳደር" data-en="Admin">Admin</h1>
+            <p data-am="የመተግበሪያ ማስታወቂያዎችን፣ አጠቃቀምን እና የመጽሐፍ ግምገማን ከዚህ ያስተዳድሩ።" data-en="Manage app announcements, usage, and book review from one place.">Manage app announcements, usage, and book review from one place.</p>
+        </div>
+        <span class="admin-signed-in" data-am="ገብተዋል: {{ username }}" data-en="Signed in: {{ username }}">Signed in: {{ username }}</span>
+    </header>
+
+
+    <div class="admin-dashboard-grid">
+        <section class="admin-panel admin-usage-panel" aria-labelledby="admin-usage-heading">
+            <div class="admin-panel-heading">
+                <div>
+                    <p class="admin</div>-eyebrow" data-am="የሞባይል መተግበሪያ" data-en="ANDROID APP">ANDROID APP</p>
+                    <h2 id="admin-usage-heading" data-am="አጠቃቀም" data-en="Usage">Usage</h2>
+                </div>
+                <button type="button" class="btn-outline admin-refresh-button" id="admin-usage-refresh" data-am="አድስ" data-en="Refresh">Refresh</button>
+            </div>
+            <p class="admin-panel-description" data-am="ቁጥሮቹ የመተግበሪያ ጭነቶችን እና መክፈቻዎችን ያሳያሉ፤ ልዩ ሰዎችን አያረጋግጡም።" data-en="Counts represent app installations and opens; they do not verify unique people.">Counts represent app installations and opens; they do not verify unique people.</p>
+            <div class="admin-metric-grid" aria-live="polite">
+                <article class="admin-metric-card">
+                    <span data-am="የተመዘገቡ ጭነቶች" data-en="Tracked installations">Tracked installations</span>
+                    <strong id="usage-installations">—</strong>
+                </article>
+                <article class="admin-metric-card">
+                    <span data-am="ንቁ በ24 ሰዓት" data-en="Active · 24 hours">Active · 24 hours</span>
+                    <strong id="usage-active-24h">—</strong>
+                </article>
+                <article class="admin-metric-card">
+                    <span data-am="ንቁ በ7 ቀን" data-en="Active · 7 days">Active · 7 days</span>
+                    <strong id="usage-active-7d">—</strong>
+                </article>
+                <article class="admin-metric-card">
+                    <span data-am="ንቁ በ30 ቀን" data-en="Active · 30 days">Active · 30 days</span>
+                    <strong id="usage-active-30d">—</strong>
+                </article>
+                <article class="admin-metric-card admin-metric-card-wide">
+                    <span data-am="ጠቅላላ የመተግበሪያ መክፈቻዎች" data-en="Total app opens">Total app opens</span>
+                    <strong id="usage-app-opens">—</strong>
+                </article>
+            </div>
+            <p class="admin-feedback" id="admin-usage-feedback" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="admin-panel admin-announcement-panel" aria-labelledby="admin-announcement-heading">
+            <div class="admin-panel-heading">
+                <div>
+                    <p class="admin-eyebrow" data-am="በ</div>ስልክ መተግበሪያው ላይ" data-en="SHOWN IN THE MOBILE APP">SHOWN IN THE MOBILE APP</p>
+                    <h2 id="admin-announcement-heading" data-am="ማስታወቂያ" data-en="Announcement">Announcement</h2>
+                </div>
+                <span class="admin-source-pill" id="admin-announcement-source">Loading…</span>
+            </div>
+            <p class="admin-panel-description" data-am="አንድ በሁለት ቋንቋ የተዘጋጀ ማስታወቂያ ያትሙ። አዲስ መታወቂያ ከቀድሞውን ያጠፉ ተጠቃሚዎች አዲሱን እንዲያዩ ያደርጋል።" data-en="Publish one announcement in either or both languages. A new ID lets people who dismissed the previous one see the replacement.">Publish one announcement in either or both languages. A new ID lets people who dismissed the previous one see the replacement.</p>
+
+            <form id="admin-announcement-form" class="admin-announcement-form">
+                <div class="admin-field admin-field-full">
+                    <label for="announcement-id" data-am="የማስታወቂያ መታወቂያ" data-en="Announcement ID">Announcement ID</label>
+                    <input id="announcement-id" name="id" type="text" maxlength="80" autocomplete="off" />
+                    <small data-am="ለምሳሌ: summer-reading-2026" data-en="Example: summer-reading-2026">Example: summer-reading-2026</small>
+                </div>
+                <div class="admin-field">
+                    <label for="announcement-title-en" data-am="ርዕስ (English)" data-en="Title (English)">Title (English)</label>
+                    <input id="announcement-title-en" name="title_en" type="text" maxlength="120" />
+                </div>
+                <div class="admin-field">
+                    <label for="announcement-title-am" data-am="ርዕስ (አማርኛ)" data-en="Title (Amharic)">Title (Amharic)</label>
+                    <input id="announcement-title-am" name="title_am" type="text" maxlength="120" />
+                </div>
+                <div class="admin-field">
+                    <label for="announcement-body-en" data-am="መልዕክት (English)" data-en="Message (English)">Message (English)</label>
+                    <textarea id="announcement-body-en" name="body_en" rows="4" maxlength="600"></textarea>
+                </div>
+                <div class="admin-field">
+                    <label for="announcement-body-am" data-am="መልዕክት (አማርኛ)" data-en="Message (Amharic)">Message (Amharic)</label>
+                    <textarea id="announcement-body-am" name="body_am" rows="4" maxlength="600"></textarea>
+                </div>
+                <div class="admin-field admin-field-full">
+                    <label for="announcement-url" data-am="አማራጭ የድር አገናኝ (HTTPS)" data-en="Optional link (HTTPS)">Optional link (HTTPS)</label>
+                    <input id="announcement-url" name="action_url" type="url" maxlength="2048" placeholder="https://…" />
+                </div>
+                <div class="admin-form-actions admin-field-full">
+                    <button type="submit" class="btn-lapis" id="admin-announcement-save" data-am="አትም" data-en="Publish announcement">Publish announcement</button>
+                    <button type="button" class="btn-outline" id="admin-announcement-hide" data-am="ደብቅ" data-en="Hide announcement">Hide announcement</button>
+                    <button type="button" class="btn-outline" id="admin-announcement-reset" data-am="የVercel ቅንብሮችን ተጠቀም" data-en="Restore Vercel settings">Restore Vercel settings</button>
+                </div>
+            </form>
+            <p class="admin-feedback" id="admin-announcement-feedback" role="status" aria-live="polite"></p>
+            <p class="admin-note" data-am="ለተጠቃሚዎች ማስታወቂያው እንዲጫን መተግበሪያው ኢንተርኔት እና የHome ገጹን እንደገና መክፈት ይፈልጋል።" data-en="The app needs internet and must reload Home to fetch changes.">The app needs internet and must reload Home to fetch changes.</p>
+        </section>
+
+        <section class="admin-panel admin-shortcuts-panel" aria-labelledby="admin-shortcuts-heading">
+            <div class="admin-panel-heading">
+                <div>
+                    <p class="admin-eyebrow" data-am="የድር መጽሐፍት" data-en="WEBSITE BOOKS">WEBSITE BOOKS</p>
+                    <h2 id="admin-shortcuts-heading" data-am="የአስተዳዳሪ መሳሪያዎች" data-en="Admin tools">Admin tools</h2>
+                </div>
+            </div>
+            <div class="admin-shortcut-grid">
+</div>                <a class="admin-shortcut" href="/admin/moderation">
+                    <span class="admin-shortcut-icon" aria-hidden="true">✓</span>
+                    <span><strong data-am="ግምገማ" data-en="Review">Review</strong><small data-am="ለህዝብ የሚታዩ መጽሐፍትን ይገምግሙ።" data-en="Review books submitted for public access.">Review books submitted for public access.</small></span>
+                    <span class="admin-shortcut-arrow" aria-hidden="true">→</span>
+                </a>
+                <a class="admin-shortcut" href="/admin/books">
+                    <span class="admin-shortcut-icon" aria-hidden="true">▤</span>
+                    <span><strong data-am="መጻሕፍትን አስተዳድር" data-en="Manage Books">Manage Books</strong><small data-am="የተጫኑ መጻሕፍትን ይመልከቱ፣ ያርትዑ ወይም ያስወግዱ።" data-en="View, edit, or remove uploaded books.">View, edit, or remove uploaded books.</small></span>
+                    <span class="admin-shortcut-arrow" aria-hidden="true">→</span>
+                </a>
+            </div>
+        </section>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/admin_dashboard.js', v='1.0.0') }}"></script>
+{% endblock %}

@@ -139,6 +139,14 @@ def test_mobile_catalog_rejects_invalid_pagination(app):
 
 def test_mobile_app_config_is_optional_and_validates_announcement(app):
     client = app.test_client()
+    app.config.update(
+        MOBILE_ANNOUNCEMENT_ID="",
+        MOBILE_ANNOUNCEMENT_TITLE_EN="",
+        MOBILE_ANNOUNCEMENT_TITLE_AM="",
+        MOBILE_ANNOUNCEMENT_BODY_EN="",
+        MOBILE_ANNOUNCEMENT_BODY_AM="",
+        MOBILE_ANNOUNCEMENT_URL="",
+    )
 
     response = client.get("/api/mobile/v1/app-config")
     assert response.status_code == 200
@@ -223,3 +231,115 @@ def test_mobile_launch_metrics_hash_installation_and_require_admin(app):
         "active_installations_30d": 1,
         "app_opens": 2,
     }
+
+
+def test_admin_announcement_ui_api_publishes_hides_and_restores_environment(app):
+    app.config.update(
+        MOBILE_ANNOUNCEMENT_ID="env-default",
+        MOBILE_ANNOUNCEMENT_TITLE_EN="Environment title",
+        MOBILE_ANNOUNCEMENT_TITLE_AM="",
+        MOBILE_ANNOUNCEMENT_BODY_EN="Environment message",
+        MOBILE_ANNOUNCEMENT_BODY_AM="",
+        MOBILE_ANNOUNCEMENT_URL="",
+    )
+    guest = app.test_client()
+    settings_url = "/api/mobile/v1/admin/announcement"
+    assert guest.get(settings_url).status_code == 401
+
+    with app.app_context():
+        assert app.user_service.create_user("announcement_reader", "test-password")
+        assert app.user_service.create_user("announcement_admin", "test-password")
+        app.user_service._admin_usernames = {"announcement_admin"}
+
+    reader = app.test_client()
+    assert reader.post(
+        "/api/auth/login",
+        json={"username": "announcement_reader", "password": "test-password"},
+    ).status_code == 200
+    assert reader.get(settings_url).status_code == 403
+
+    admin = app.test_client()
+    assert admin.post(
+        "/api/auth/login",
+        json={"username": "announcement_admin", "password": "test-password"},
+    ).status_code == 200
+
+    environment_settings = admin.get(settings_url)
+    assert environment_settings.status_code == 200
+    assert environment_settings.get_json()["source"] == "environment"
+    assert environment_settings.get_json()["enabled"] is True
+
+    published = admin.put(
+        settings_url,
+        json={
+            "enabled": True,
+            "id": "mobile-update-1",
+            "title_en": "New feature",
+            "title_am": "አዲስ ባህሪ",
+            "body_en": "A new announcement from the admin page.",
+            "body_am": "ከአስተዳደር ገጽ የተላከ ማስታወቂያ።",
+            "action_url": "https://nbab.vercel.app/",
+        },
+    )
+    assert published.status_code == 200
+    assert published.get_json()["source"] == "database"
+    assert admin.get("/api/mobile/v1/app-config").get_json()["announcement"]["id"] == "mobile-update-1"
+
+    invalid_link = admin.put(
+        settings_url,
+        json={
+            "enabled": True,
+            "id": "bad-link",
+            "title_en": "Title",
+            "body_en": "Body",
+            "action_url": "javascript:alert(1)",
+        },
+    )
+    assert invalid_link.status_code == 400
+
+    hidden = admin.put(
+        settings_url,
+        json={"enabled": False, "id": "mobile-update-1"},
+    )
+    assert hidden.status_code == 200
+    assert hidden.get_json()["enabled"] is False
+    assert admin.get("/api/mobile/v1/app-config").get_json()["announcement"] is None
+
+    restored = admin.delete(settings_url)
+    assert restored.status_code == 200
+    assert restored.get_json()["source"] == "environment"
+    assert admin.get("/api/mobile/v1/app-config").get_json()["announcement"]["id"] == "env-default"
+
+
+def test_admin_dashboard_is_protected_and_contains_management_sections(app):
+    guest = app.test_client()
+    assert guest.get("/admin").status_code == 403
+
+    with app.app_context():
+        assert app.user_service.create_user("dashboard_admin", "test-password")
+        app.user_service._admin_usernames = {"dashboard_admin"}
+
+    admin = app.test_client()
+    assert admin.post(
+        "/api/auth/login",
+        json={"username": "dashboard_admin", "password": "test-password"},
+    ).status_code == 200
+    response = admin.get("/admin")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert "admin-dashboard" in html
+    assert 'href="/admin/moderation"' in html
+    assert 'href="/admin/books"' in html
+    assert 'id="admin-announcement-form"' in html
+    assert 'id="usage-installations"' in html
+
+    desktop_nav = html.split('<nav class="platform-nav"', 1)[1].split(
+        '</nav>', 1
+    )[0]
+    mobile_nav = html.split('<nav class="bottom-nav"', 1)[1].split(
+        '</nav>', 1
+    )[0]
+    for nav in (desktop_nav, mobile_nav):
+        assert 'href="/admin"' in nav
+        assert 'href="/admin/moderation"' not in nav
+        assert 'href="/admin/books"' not in nav

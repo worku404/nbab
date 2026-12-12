@@ -1,0 +1,334 @@
+.admin-dashboard {
+    width: min(1160px, calc(100% - 2rem));
+    margin: 0 auto;
+    padding: clamp(1.5rem, 4vw, 3.5rem) 0 calc(6rem + env(safe-area-inset-bottom));
+}
+
+.admin-dashboard-header,
+.admin-panel-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.admin-dashboard-header {
+    margin-bottom: 1.5rem;
+}
+
+.admin-dashboard-header h1,
+.admin-panel-heading h2 {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--font-display);
+    letter-spacing: -0.025em;
+}
+
+.admin-dashboard-header h1 {
+    font-size: clamp(2rem, 5vw, 3.1rem);
+}
+
+.admin-dashboard-header p:last-child,
+.admin-panel-description,
+.admin-note {
+    color: var(--ink-faint);
+    line-height: 1.6;
+}
+
+.admin-dashboard-header p:last-child {
+    max-width: 42rem;
+    margin: 0.55rem 0 0;
+}
+
+.admin-eyebrow {
+    margin: 0 0 0.35rem;
+    color: var(--lapis);
+    font-size: 0.72rem;
+    font-weight: 750;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.admin-signed-in,
+.admin-source-pill {
+    display: inline-flex;
+    align-items: center;
+    min-height: 30px;
+    flex: 0 0 auto;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-pill);
+    background: var(--paper-tint);
+    color: var(--ink-soft);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.admin-dashboard-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.25fr);
+    gap: 1rem;
+    align-items: start;
+}
+
+.admin-panel {
+    min-width: 0;
+    padding: clamp(1rem, 2.2vw, 1.5rem);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-l);
+    background: var(--paper-raised);
+    box-shadow: var(--shadow-card);
+}
+
+.admin-panel-heading {
+    align-items: center;
+}
+
+.admin-panel-heading h2 {
+    font-size: clamp(1.35rem, 2.5vw, 1.75rem);
+}
+
+.admin-panel-description {
+    margin: 0.8rem 0 1rem;
+    font-size: 0.88rem;
+}
+
+.admin-refresh-button {
+    min-height: 38px;
+    white-space: nowrap;
+}
+
+.admin-metric-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+}
+
+.admin-metric-card {
+    display: flex;
+    min-height: 92px;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.7rem;
+    padding: 0.85rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-m);
+    background: var(--paper);
+}
+
+.admin-metric-card span {
+    color: var(--ink-faint);
+    font-size: 0.78rem;
+    line-height: 1.35;
+}
+
+.admin-metric-card strong {
+    color: var(--ink);
+    font-size: clamp(1.45rem, 3vw, 2rem);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.admin-metric-card-wide {
+    grid-column: 1 / -1;
+    min-height: 74px;
+}
+
+.admin-announcement-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem;
+}
+
+.admin-field {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.admin-field-full {
+    grid-column: 1 / -1;
+}
+
+.admin-field label {
+    color: var(--ink-soft);
+    font-size: 0.82rem;
+    font-weight: 650;
+}
+
+.admin-field input,
+.admin-field textarea {
+    width: 100%;
+    min-height: 42px;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-s);
+    outline: none;
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.9rem;
+}
+
+.admin-field textarea {
+    min-height: 112px;
+    resize: vertical;
+    line-height: 1.5;
+}
+
+.admin-field input:focus,
+.admin-field textarea:focus {
+    border-color: var(--lapis);
+    box-shadow: 0 0 0 3px var(--lapis-ring);
+}
+
+.admin-field small {
+    color: var(--ink-faint);
+    font-size: 0.74rem;
+}
+
+.admin-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+    margin-top: 0.15rem;
+}
+
+.admin-form-actions button {
+    min-height: 40px;
+}
+
+.admin-form-actions button:disabled,
+.admin-refresh-button:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+
+.admin-feedback {
+    min-height: 1.25rem;
+    margin: 0.7rem 0 0;
+    color: var(--ink-faint);
+    font-size: 0.82rem;
+}
+
+.admin-feedback.is-error {
+    color: var(--danger);
+}
+
+.admin-feedback.is-success {
+    color: var(--sage);
+}
+
+.admin-note {
+    margin: 0.45rem 0 0;
+    font-size: 0.78rem;
+}
+
+.admin-shortcuts-panel {
+    grid-column: 1 / -1;
+}
+
+.admin-shortcut-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-top: 0.9rem;
+}
+
+.admin-shortcut {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 1rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-m);
+    background: var(--paper);
+    color: var(--ink);
+    text-decoration: none;
+    transition: border-color var(--t), transform var(--t), box-shadow var(--t);
+}
+
+.admin-shortcut:hover {
+    transform: translateY(-1px);
+    border-color: var(--rule-strong);
+    box-shadow: var(--shadow-press);
+}
+
+.admin-shortcut-icon {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    flex: 0 0 auto;
+    place-items: center;
+    border-radius: 12px;
+    background: var(--lapis-wash);
+    color: var(--lapis);
+    font-size: 1.2rem;
+    font-weight: 750;
+}
+
+.admin-shortcut > span:nth-child(2) {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.admin-shortcut strong {
+    font-size: 0.9rem;
+}
+
+.admin-shortcut small {
+    color: var(--ink-faint);
+    font-size: 0.76rem;
+    line-height: 1.4;
+}
+
+.admin-shortcut-arrow {
+    margin-left: auto;
+    color: var(--lapis);
+    font-size: 1.25rem;
+}
+
+@media (max-width: 900px) {
+    .admin-dashboard-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .admin-shortcuts-panel {
+        grid-column: auto;
+    }
+}
+
+@media (max-width: 600px) {
+    .admin-dashboard {
+        width: min(100% - 1.25rem, 36rem);
+        padding-top: 1.2rem;
+    }
+
+    .admin-dashboard-header {
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+
+    .admin-announcement-form,
+    .admin-shortcut-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .admin-field-full {
+        grid-column: auto;
+    }
+
+    .admin-form-actions {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .admin-form-actions button {
+        width: 100%;
+    }
+}

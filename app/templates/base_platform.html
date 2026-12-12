@@ -124,18 +124,11 @@
                     >
                     {% if nav_is_admin %}
                     <a
-                        href="/admin/moderation"
-                        class="nav-pill {% if request.endpoint == 'main.admin_moderation_page' %}active{% endif %}"
-                        data-am="ግምገማ"
-                        data-en="Review"
-                        >ግምገማ</a
-                    >
-                    <a
-                        href="/admin/books"
-                        class="nav-pill {% if request.endpoint == 'main.admin_books_page' %}active{% endif %}"
-                        data-am="መጻሕፍትን አስተዳድር"
-                        data-en="Manage Books"
-                        >መጻሕፍትን አስተዳድር</a
+                        href="/admin"
+                        class="nav-pill {% if request.endpoint in ('main.admin_dashboard_page', 'main.admin_moderation_page', 'main.admin_books_page') %}active{% endif %}"
+                        data-am="አስተዳደር"
+                        data-en="Admin"
+                        >አስተዳደር</a
                     >
                     {% endif %}
                 </nav>
@@ -279,20 +272,12 @@
                             >
                             {% if nav_is_admin %}
                             <a
-                                href="/admin/moderation"
+                                href="/admin"
                                 class="account-menu-item"
                                 role="menuitem"
-                                data-am="ግምገማ"
-                                data-en="Moderation Queue"
-                                >Moderation Queue</a
-                            >
-                            <a
-                                href="/admin/books"
-                                class="account-menu-item"
-                                role="menuitem"
-                                data-am="መጻሕፍትን አስተዳድር"
-                                data-en="Manage Books"
-                                >Manage Books</a
+                                data-am="የአስተዳዳሪ ገጽ"
+                                data-en="Admin dashboard"
+                                >Admin dashboard</a
                             >
                             {% endif %}
                             <div
@@ -474,8 +459,8 @@
             </a>
             {% if nav_is_admin %}
             <a
-                href="/admin/moderation"
-                class="bottom-nav-item {% if request.endpoint == 'main.admin_moderation_page' %}active{% endif %}"
+                href="/admin"
+                class="bottom-nav-item {% if request.endpoint in ('main.admin_dashboard_page', 'main.admin_moderation_page', 'main.admin_books_page') %}active{% endif %}"
             >
                 <svg
                     class="nav-icon-outline"
@@ -506,7 +491,7 @@
                         d="M5 3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H5zm11.7 6.3l-5.5 5.5a1 1 0 0 1-1.4 0l-2.5-2.5a1 1 0 1 1 1.4-1.4l1.8 1.8 4.8-4.8a1 1 0 1 1 1.4 1.4z"
                     />
                 </svg>
-                <span data-am="ግምገማ" data-en="Review">ግምገማ</span>
+                <span data-am="አስተዳደር" data-en="Admin">አስተዳደር</span>
             </a>
             {% endif %}
         </nav>

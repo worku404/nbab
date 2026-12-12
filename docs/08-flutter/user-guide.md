@@ -60,14 +60,11 @@ A bundled background-music asset is separate from book narration. The Flutter ap
 
 ## Announcements and usage metrics (maintainers)
 
-The Home screen can show one optional announcement supplied by the backend. With the announcement settings empty, the app-config endpoint returns no announcement and the banner is hidden. Configure these backend environment variables to publish one:
+Administrators can open `/admin` on the website to view mobile usage, publish or hide an announcement, and open the existing Review and Manage Books tools. The page and its APIs require a signed-in admin account.
 
-- `MOBILE_ANNOUNCEMENT_ID` — required; change this ID when publishing a replacement so users who dismissed the previous announcement can see the new one.
-- `MOBILE_ANNOUNCEMENT_TITLE_EN` and/or `MOBILE_ANNOUNCEMENT_TITLE_AM` — at least one title is required.
-- `MOBILE_ANNOUNCEMENT_BODY_EN` and/or `MOBILE_ANNOUNCEMENT_BODY_AM` — at least one body is required.
-- `MOBILE_ANNOUNCEMENT_URL` — optional HTTPS link opened outside the app.
+The announcement form stores its current setting in the database. Provide an ID, at least one English/Amharic title, and at least one English/Amharic message; an optional action link must be HTTPS. Use a new ID for each replacement so users who dismissed the earlier announcement can see the new one. **Publish** updates the backend immediately; the Android app fetches it from `/api/mobile/v1/app-config` when Home loads, so users need internet and may need to reopen the app. No APK rebuild or backend redeploy is needed for routine announcement edits. **Hide announcement** disables it; **Restore Vercel settings** removes the database override and returns to the legacy environment-variable configuration.
 
-Set or update these in the backend host's environment configuration, then redeploy the backend. This does not require rebuilding the APK; the app requests the announcement from `/api/mobile/v1/app-config` when Home loads. Invalid partial settings or a non-HTTPS action URL return an error and are logged by the app rather than blocking reading.
+The legacy fallback variables are `MOBILE_ANNOUNCEMENT_ID`, `MOBILE_ANNOUNCEMENT_TITLE_EN`, `MOBILE_ANNOUNCEMENT_TITLE_AM`, `MOBILE_ANNOUNCEMENT_BODY_EN`, `MOBILE_ANNOUNCEMENT_BODY_AM`, and optional `MOBILE_ANNOUNCEMENT_URL`. If no database override exists and these are empty, the banner is hidden.
 
 Release builds send a launch event to `/api/mobile/v1/telemetry/launch` when the app starts and has a configured backend. Each installation gets a random ID stored on the device; the backend stores its SHA-256 hash, not the raw ID. The event contains no account name or reading progress. The Home screen discloses this collection. Launches that happen without internet are not queued, so totals are approximate; reinstalling or clearing app storage can also create a new installation count. These are installation counts, not verified unique people, and should not be treated as tamper-proof analytics.
 

@@ -722,6 +722,30 @@ class DatabaseService:
                 "INSERT INTO schema_migrations (name) VALUES ('v10_mobile_install_usage')"
             )
 
+        cursor.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = 'v11_admin_site_settings'"
+        )
+        if cursor.fetchone() is None:
+            if self.is_postgres():
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS site_settings (
+                        setting_key VARCHAR(120) PRIMARY KEY,
+                        setting_value TEXT NOT NULL,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+            else:
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS site_settings (
+                        setting_key TEXT PRIMARY KEY,
+                        setting_value TEXT NOT NULL,
+                        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+            cursor.execute(
+                "INSERT INTO schema_migrations (name) VALUES ('v11_admin_site_settings')"
+            )
+
         conn.commit()
         cursor.close()
 

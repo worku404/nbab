@@ -1749,6 +1749,23 @@ def delete_book_api(slug):
     return jsonify({'deleted': slug}), 200
 
 
+@bp.route('/admin')
+def admin_dashboard_page():
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        abort(503)
+    if not username or not is_admin:
+        abort(403)
+
+    return render_template(
+        'admin_dashboard.html',
+        ui_lang=_get_ui_lang(),
+        db_available=db_available,
+        username=username,
+        is_admin=is_admin,
+    )
+
+
 @bp.route('/admin/moderation')
 def admin_moderation_page():
     db_available, username, is_admin = _viewer_context()
