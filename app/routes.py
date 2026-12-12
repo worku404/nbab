@@ -1051,6 +1051,8 @@ def job_status_page(job_id):
     job = current_app.pdf_job_repository.get_job(job_id)
     if not job or (job['owner_username'] != username and not is_admin):
         abort(404)
+    current_app.pdf_job_repository.reconcile_stale_job(job_id)
+    job = current_app.pdf_job_repository.get_job(job_id)
 
     ready_chapters = 0
     ready_chapter_list = []
@@ -1095,6 +1097,8 @@ def get_job_status(job_id):
     job = current_app.pdf_job_repository.get_job(job_id)
     if not job or (job['owner_username'] != username and not is_admin):
         return jsonify({'error': 'Job not found'}), 404
+    current_app.pdf_job_repository.reconcile_stale_job(job_id)
+    job = current_app.pdf_job_repository.get_job(job_id)
 
     ready_chapter_list = []
     if job.get('book_slug'):
@@ -1262,6 +1266,11 @@ def retry_job_api(job_id):
     except Exception as exc:
         return jsonify({'error': f'Could not load the job to retry it: {exc}'}), 503
     if not job or (job['owner_username'] != username and not is_admin):
+        return jsonify({'error': 'Job not found'}), 404
+
+    current_app.pdf_job_repository.reconcile_stale_job(job_id)
+    job = current_app.pdf_job_repository.get_job(job_id)
+    if job is None:
         return jsonify({'error': 'Job not found'}), 404
 
     if job['status'] not in {JobStatus.FAILED, JobStatus.CANCELLED}:

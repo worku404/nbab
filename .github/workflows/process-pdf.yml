@@ -12,7 +12,7 @@ on:
 jobs:
   process-pdf:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 80
     env:
       OMP_THREAD_LIMIT: "1"
 

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import logging
+import math
 import os
 import random
 import re
@@ -370,6 +371,7 @@ class GeminiKeyPool:
         labels: tuple[str, ...] = (),
         clock_fn: Callable[[], float] = time.monotonic,
         shuffle_fn: Callable[[list[Any]], None] = random.shuffle,
+        jitter_fn: Callable[[float, float], float] = random.uniform,
     ) -> None:
         if not keys:
             raise GeminiConfigError("GeminiKeyPool requires at least one API key.")
@@ -381,8 +383,10 @@ class GeminiKeyPool:
         self._fingerprints = {key: key_fingerprint(key) for key in keys}
         self._clock = clock_fn
         self._shuffle = shuffle_fn
+        self._jitter = jitter_fn
         self._global_disabled: dict[str, dict[str, Any]] = {}
         self._cooldowns: dict[tuple[str, str], dict[str, Any]] = {}
+        self._quota_failure_counts: dict[tuple[str, str], int] = {}
         self._lock = threading.Lock()
 
     def partition_keys(
@@ -455,8 +459,29 @@ class GeminiKeyPool:
         with self._lock:
             now = self._clock()
             if status_code == 429:
-                ttl = retry_after or DEFAULT_QUOTA_COOLDOWN_SECONDS
-                self._cooldowns[(fingerprint, model_name)] = {
+                quota_key = (fingerprint, model_name)
+                failure_count = self._quota_failure_counts.get(quota_key, 0) + 1
+                self._quota_failure_counts[quota_key] = failure_count
+
+                backoff = DEFAULT_QUOTA_COOLDOWN_SECONDS
+                for _ in range(failure_count - 1):
+                    if backoff >= MAX_QUOTA_COOLDOWN_SECONDS:
+                        break
+                    backoff = min(backoff * 2, MAX_QUOTA_COOLDOWN_SECONDS)
+
+                provider_retry_after = retry_after or DEFAULT_QUOTA_COOLDOWN_SECONDS
+                base_ttl = max(backoff, provider_retry_after)
+                jitter_max = min(30.0, base_ttl * 0.1)
+                jitter = (
+                    min(jitter_max, max(0.0, self._jitter(0.0, jitter_max)))
+                    if jitter_max
+                    else 0.0
+                )
+                ttl = min(
+                    MAX_QUOTA_COOLDOWN_SECONDS,
+                    math.ceil(base_ttl + jitter),
+                )
+                self._cooldowns[quota_key] = {
                     "until": now + ttl,
                     "status": 429,
                     "reason": message or "Quota exceeded",
@@ -498,6 +523,11 @@ class GeminiKeyPool:
                 }
 
             return {"key_index": key_index, "status": status_code, "message": message}
+
+    def record_success(self, *, fingerprint: str, model_name: str) -> None:
+        """Reset repeated-quota backoff after this key succeeds for this model."""
+        with self._lock:
+            self._quota_failure_counts.pop((fingerprint, model_name), None)
 
     def label_for(self, key: str) -> str:
         """Return the environment variable name, never the credential itself."""
@@ -635,14 +665,18 @@ class GeminiFormatter:
         cooled_down: Sequence[Mapping[str, Any]],
         request_label: str,
         semantic_attempt: int,
+        deadline: Optional[float],
     ) -> tuple[Optional[str], list[dict[str, Any]]]:
-        """Attempt one request across all healthy keys for `model_name`; fail fast on 400."""
+        """Attempt one request across healthy keys until the optional deadline."""
         url = self._build_generate_url(model_name)
         failures: list[dict[str, Any]] = [dict(item) for item in cooled_down]
         max_attempts = len(healthy)
 
         for api_attempt, (key_index, api_key, fp) in enumerate(healthy, start=1):
             attempt_start = self._clock()
+            if deadline is not None and deadline - attempt_start <= 0:
+                break
+
             req = Request(
                 url=url,
                 data=body,
@@ -652,8 +686,19 @@ class GeminiFormatter:
                     "x-goog-api-key": api_key,
                 },
             )
+            remaining_budget = (
+                deadline - self._clock() if deadline is not None else None
+            )
+            if remaining_budget is not None and remaining_budget <= 0:
+                break
+            timeout_seconds = (
+                min(self._config.timeout_seconds, remaining_budget)
+                if remaining_budget is not None
+                else self._config.timeout_seconds
+            )
+
             try:
-                with self._urlopen(req, timeout=self._config.timeout_seconds) as resp:
+                with self._urlopen(req, timeout=timeout_seconds) as resp:
                     raw = resp.read().decode("utf-8")
                 text = self._parse_success_response(
                     raw,
@@ -663,6 +708,9 @@ class GeminiFormatter:
                     api_attempt=api_attempt,
                     elapsed_ms=round((self._clock() - attempt_start) * 1000),
                 )
+                if deadline is not None and self._clock() >= deadline:
+                    raise TimeoutError("Gemini request completed at the retry deadline")
+                self._pool.record_success(fingerprint=fp, model_name=model_name)
                 return text, failures
             except HTTPError as exc:
                 elapsed_ms = int((self._clock() - attempt_start) * 1000)
@@ -726,6 +774,14 @@ class GeminiFormatter:
             for err in failures
         )
 
+    @staticmethod
+    def _should_retry_after_cooldown(failures: Sequence[Mapping[str, Any]]) -> bool:
+        """Unsupported-model and auth failures do not justify another retry cycle."""
+        return any(
+            err.get("status") in (429, 500, 502, 503, 504, None)
+            for err in failures
+        )
+
     def generate_text(
         self,
         prompt: str,
@@ -764,11 +820,21 @@ class GeminiFormatter:
             if fallback_model and fallback_model != primary_model
             else [primary_model]
         )
-        deadline = self._clock() + max(0.0, self._config.max_retry_window_seconds)
+        retry_window_seconds = max(0.0, self._config.max_retry_window_seconds)
+        deadline = self._clock() + retry_window_seconds
+        zero_window_initial_pass = retry_window_seconds == 0
+        initial_pass = True
+        last_model = primary_model
+        last_failures: list[dict[str, Any]] = []
 
         while True:
             if self._cancel_check is not None:
                 self._cancel_check()
+            attempt_deadline = (
+                None if zero_window_initial_pass and initial_pass else deadline
+            )
+            if attempt_deadline is not None and attempt_deadline - self._clock() <= 0:
+                raise _build_aggregated_failure(last_model, last_failures)
 
             healthy, cooled_down = self._pool.partition_keys(primary_model)
             if healthy:
@@ -779,9 +845,17 @@ class GeminiFormatter:
                     cooled_down=cooled_down,
                     request_label=request_label,
                     semantic_attempt=semantic_attempt,
+                    deadline=attempt_deadline,
                 )
                 if text is not None:
                     return text
+                if (
+                    attempt_deadline is not None
+                    and attempt_deadline - self._clock() <= 0
+                    and not primary_failures
+                    and last_failures
+                ):
+                    raise _build_aggregated_failure(last_model, last_failures)
             else:
                 primary_failures = list(cooled_down)
 
@@ -790,8 +864,15 @@ class GeminiFormatter:
 
             last_model = primary_model
             last_failures = primary_failures
+            cycle_failures = list(primary_failures)
 
             if fallback_model and fallback_model != primary_model:
+                if (
+                    attempt_deadline is not None
+                    and attempt_deadline - self._clock() <= 0
+                ):
+                    raise _build_aggregated_failure(primary_model, primary_failures)
+
                 logger.warning(
                     "Primary model %s exhausted across all healthy keys (%d failures/cooldowns); switching to fallback model %s for request=%s.",
                     primary_model,
@@ -820,22 +901,36 @@ class GeminiFormatter:
                         cooled_down=fb_cooled,
                         request_label=request_label,
                         semantic_attempt=semantic_attempt,
+                        deadline=attempt_deadline,
                     )
                     if fb_text is not None:
                         return fb_text
                 else:
                     fb_failures = list(fb_cooled)
 
+                if (
+                    attempt_deadline is not None
+                    and attempt_deadline - self._clock() <= 0
+                    and len(fb_failures) == len(fb_cooled)
+                ):
+                    raise _build_aggregated_failure(primary_model, primary_failures)
+
                 if not self._should_use_fallback(fb_failures):
                     raise _build_aggregated_failure(fallback_model, fb_failures)
 
                 last_model = fallback_model
                 last_failures = fb_failures
+                cycle_failures.extend(fb_failures)
+
+            initial_pass = False
+            if not self._should_retry_after_cooldown(cycle_failures):
+                raise _build_aggregated_failure(last_model, last_failures)
 
             remaining_budget = deadline - self._clock()
             wait_seconds = self._pool.seconds_until_next_available(active_models)
-            if wait_seconds is None or remaining_budget <= 0 or wait_seconds > remaining_budget:
+            if wait_seconds is None or remaining_budget <= 0:
                 raise _build_aggregated_failure(last_model, last_failures)
+            wait_seconds = min(wait_seconds, remaining_budget)
 
             logger.warning(
                 "All keys exhausted across %s; waiting %.1fs for shortest cooldown before next cycle (remaining_budget=%.1fs, request=%s).",
@@ -856,6 +951,8 @@ class GeminiFormatter:
                 })
 
             self._wait_with_cancel_check(wait_seconds)
+            if deadline - self._clock() <= 0:
+                raise _build_aggregated_failure(last_model, last_failures)
 
     def _wait_with_cancel_check(self, total_seconds: float) -> None:
         end_at = self._clock() + max(0.0, total_seconds)

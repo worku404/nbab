@@ -105,6 +105,7 @@ class PdfJobRepository:
 
     def has_active_job(self, owner_username: str) -> bool:
         """Return True if the user has a non-stale active PDF job."""
+        self.reconcile_stale_jobs_for_owner(owner_username.strip())
         now = datetime.now(timezone.utc)
         upload_cutoff = (now - timedelta(minutes=self.STALE_UPLOAD_MINUTES)).strftime("%Y-%m-%d %H:%M:%S")
         active_cutoff = (now - timedelta(minutes=self.STALE_ACTIVE_MINUTES)).strftime("%Y-%m-%d %H:%M:%S")
@@ -194,11 +195,112 @@ class PdfJobRepository:
         assert job is not None
         return job
 
+    def _reconcile_stale_job(self, job_id: str, cutoff: str) -> bool:
+        """Fail a stale worker job and record its terminal event atomically."""
+        error_message = (
+            f"The worker has not updated this job for more than {self.STALE_ACTIVE_MINUTES} minutes. "
+            "The GitHub Actions run may have timed out. Retry this job to resume from saved progress when available."
+        )
+        try:
+            cur = self.db_service.execute(
+                """
+                UPDATE pdf_jobs
+                SET status = 'failed',
+                    stage_message = ?,
+                    error_message = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE job_id = ?
+                  AND status IN ('queued', 'extracting', 'formatting')
+                  AND updated_at < ?
+                """,
+                (
+                    f"Worker status became stale after {self.STALE_ACTIVE_MINUTES} minutes",
+                    error_message,
+                    job_id,
+                    cutoff,
+                ),
+            )
+            updated = getattr(cur, "rowcount", 0) == 1
+            cur.close()
+            if not updated:
+                self.db_service.rollback()
+                return False
+
+            event_cur = self.db_service.execute(
+                """
+                INSERT INTO pdf_job_events (
+                    job_id, event_type, stage, message, details_json
+                ) VALUES (?, 'job_failed', 'worker_stale', ?, ?)
+                """,
+                (
+                    job_id,
+                    error_message,
+                    json.dumps(
+                        {
+                            "failure_kind": "stale_worker",
+                            "stale_minutes": self.STALE_ACTIVE_MINUTES,
+                        },
+                        separators=(",", ":"),
+                    ),
+                ),
+            )
+            event_cur.close()
+            self.db_service.commit()
+            return True
+        except Exception as exc:
+            self.db_service.rollback()
+            raise PdfJobError(
+                f"Failed reconciling stale PDF job '{job_id}': {exc}"
+            ) from exc
+
+    def reconcile_stale_job(self, job_id: str) -> bool:
+        """Reconcile one timed-out worker; callers should first authorize access."""
+        clean_job_id = (job_id or "").strip()
+        if not clean_job_id:
+            return False
+        cutoff = (
+            datetime.now(timezone.utc) - timedelta(minutes=self.STALE_ACTIVE_MINUTES)
+        ).strftime("%Y-%m-%d %H:%M:%S")
+        cur = self.db_service.execute(
+            """
+            SELECT 1 FROM pdf_jobs
+            WHERE job_id = ?
+              AND status IN ('queued', 'extracting', 'formatting')
+              AND updated_at < ?
+            LIMIT 1
+            """,
+            (clean_job_id, cutoff),
+        )
+        is_stale = cur.fetchone() is not None
+        cur.close()
+        return self._reconcile_stale_job(clean_job_id, cutoff) if is_stale else False
+
+    def reconcile_stale_jobs_for_owner(self, owner_username: str) -> None:
+        if not owner_username:
+            return
+        cutoff = (
+            datetime.now(timezone.utc) - timedelta(minutes=self.STALE_ACTIVE_MINUTES)
+        ).strftime("%Y-%m-%d %H:%M:%S")
+        cur = self.db_service.execute(
+            """
+            SELECT job_id FROM pdf_jobs
+            WHERE owner_username = ?
+              AND status IN ('queued', 'extracting', 'formatting')
+              AND updated_at < ?
+            """,
+            (owner_username, cutoff),
+        )
+        stale_job_ids = [str(row["job_id"]) for row in cur.fetchall()]
+        cur.close()
+        for stale_job_id in stale_job_ids:
+            self._reconcile_stale_job(stale_job_id, cutoff)
+
     def get_job(self, job_id: str) -> Optional[dict[str, Any]]:
         if not job_id or not job_id.strip():
             return None
+        clean_job_id = job_id.strip()
         cur = self.db_service.execute(
-            "SELECT * FROM pdf_jobs WHERE job_id = ?", (job_id.strip(),)
+            "SELECT * FROM pdf_jobs WHERE job_id = ?", (clean_job_id,)
         )
         row = cur.fetchone()
         cur.close()
@@ -312,13 +414,15 @@ class PdfJobRepository:
     def list_user_jobs(self, owner_username: str, limit: int = 10) -> list[dict[str, Any]]:
         if not owner_username or not owner_username.strip():
             return []
+        clean_owner = owner_username.strip()
+        self.reconcile_stale_jobs_for_owner(clean_owner)
         cur = self.db_service.execute(
             """
             SELECT * FROM pdf_jobs
             WHERE owner_username = ? AND book_deleted = 0
             ORDER BY created_at DESC LIMIT ?
             """,
-            (owner_username.strip(), limit),
+            (clean_owner, limit),
         )
         rows = cur.fetchall()
         cur.close()

@@ -198,7 +198,8 @@ def test_gemini_formatter_rotates_keys_on_429_and_fails_loudly():
     with pytest.raises(GeminiError, match="over quota") as exc_info:
         failing.generate_text("Clean this")
     assert exc_info.value.http_status == 429
-    assert exc_info.value.retry_after_seconds == 60
+    assert exc_info.value.retry_after_seconds is not None
+    assert exc_info.value.retry_after_seconds > 60
 
 
 def test_gemini_cooldown_skips_429_keys_honors_retry_delay_and_expires():
@@ -282,10 +283,10 @@ def test_gemini_cooldown_skips_429_keys_honors_retry_delay_and_expires():
         clock_fn=lambda: now[0],
         shuffle_fn=lambda items: None,
     )
-    with pytest.raises(GeminiError, match="retry in ~65s") as exc_info:
+    with pytest.raises(GeminiError, match="over quota right now") as exc_info:
         many_fmt.generate_text("Cap check")
     assert attempt_keys == ["k1", "k2", "k3", "k4", "k5", "k6"]
-    assert exc_info.value.retry_after_seconds == 65
+    assert exc_info.value.retry_after_seconds >= 65
 
 
 def test_gemini_400_payload_401_auth_overload_and_404_isolation():
@@ -326,7 +327,7 @@ def test_gemini_400_payload_401_auth_overload_and_404_isolation():
     with pytest.raises(GeminiError, match="temporarily overloaded") as ov_exc:
         overload_fmt.generate_text("Hi")
     assert ov_exc.value.http_status == 503
-    assert ov_exc.value.retry_after_seconds == 60
+    assert 60 <= ov_exc.value.retry_after_seconds <= 66
 
     # 2b. HTTP 503 uses shortened TRANSIENT_COOLDOWN_SECONDS (20s)
     err_503_fmt = GeminiFormatter(

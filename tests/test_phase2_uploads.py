@@ -1,7 +1,9 @@
 import io
 import json
-import pytest
+from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
+
+import pytest
 
 from app import create_app
 from app.services.dispatcher import (
@@ -97,6 +99,19 @@ def phase2_app(tmp_path, monkeypatch):
 def _login(client, username: str) -> None:
     with client.session_transaction() as sess:
         sess["username"] = username
+
+
+def _age_job(app, job_id: str, minutes: int) -> None:
+    updated_at = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+    with app.app_context():
+        cur = app.db_service.execute(
+            "UPDATE pdf_jobs SET updated_at = ? WHERE job_id = ?",
+            (updated_at, job_id),
+        )
+        cur.close()
+        app.db_service.commit()
 
 
 def test_github_actions_config_fails_fast(monkeypatch):
@@ -590,3 +605,84 @@ def test_job_notifications_endpoint_requires_auth_and_returns_user_jobs(phase2_a
     payload = resp.get_json()
     assert payload["has_active"] is True
     assert len(payload["jobs"]) == 1
+
+
+def test_stale_worker_is_failed_on_status_page_api_and_notifications(phase2_app):
+    app, _, _ = phase2_app
+    alice = app.test_client()
+    _login(alice, "alice")
+    job_id = alice.post(
+        "/api/uploads/presign",
+        json={"filename": "timed-out.pdf", "file_size_bytes": 1024, "content_type": "application/pdf"},
+    ).get_json()["job_id"]
+
+    with app.app_context():
+        app.pdf_job_repository.update_job(job_id, status=JobStatus.FORMATTING)
+    _age_job(app, job_id, PdfJobRepository.STALE_ACTIVE_MINUTES + 1)
+
+    # Worker-internal reads must stay side-effect-free; only user-facing status
+    # requests reconcile stale jobs.
+    with app.app_context():
+        assert app.pdf_job_repository.get_job(job_id)["status"] == JobStatus.FORMATTING
+
+    status_response = alice.get(f"/api/jobs/{job_id}")
+    assert status_response.status_code == 200
+    status_payload = status_response.get_json()
+    assert status_payload["status"] == JobStatus.FAILED
+    assert "not updated" in status_payload["error_message"]
+    assert "Retry this job" in status_payload["error_message"]
+
+    page_response = alice.get(f"/jobs/{job_id}")
+    assert page_response.status_code == 200
+    assert b'data-job-status="failed"' in page_response.data
+    assert b"Worker status became stale" in page_response.data
+
+    notifications = alice.get("/api/jobs/notifications")
+    assert notifications.status_code == 200
+    notification_payload = notifications.get_json()
+    assert notification_payload["has_active"] is False
+    assert notification_payload["jobs"][0]["status"] == JobStatus.FAILED
+    assert "Retry this job" in notification_payload["jobs"][0]["error_message"]
+
+    with app.app_context():
+        failure_events = [
+            event for event in app.pdf_job_repository.list_events(job_id)
+            if event["event_type"] == "job_failed"
+        ]
+    assert len(failure_events) == 1
+    assert failure_events[0]["stage"] == "worker_stale"
+
+
+def test_fresh_worker_and_stale_upload_or_cancellation_are_not_reconciled(phase2_app):
+    app, _, _ = phase2_app
+    alice = app.test_client()
+    _login(alice, "alice")
+    fresh_job_id = alice.post(
+        "/api/uploads/presign",
+        json={"filename": "fresh.pdf", "file_size_bytes": 1024, "content_type": "application/pdf"},
+    ).get_json()["job_id"]
+
+    with app.app_context():
+        app.pdf_job_repository.update_job(fresh_job_id, status=JobStatus.FORMATTING)
+        uploading_job = app.pdf_job_repository.create_job(
+            "alice", "uploads/alice/old-upload.pdf", 1024, is_admin=True
+        )
+        cancelling_job = app.pdf_job_repository.create_job(
+            "alice", "uploads/alice/old-cancellation.pdf", 1024, is_admin=True
+        )
+        app.pdf_job_repository.update_job(
+            cancelling_job["job_id"], status=JobStatus.CANCELLING
+        )
+
+    _age_job(app, uploading_job["job_id"], PdfJobRepository.STALE_ACTIVE_MINUTES + 1)
+    _age_job(app, cancelling_job["job_id"], PdfJobRepository.STALE_ACTIVE_MINUTES + 1)
+
+    fresh_response = alice.get(f"/api/jobs/{fresh_job_id}")
+    assert fresh_response.status_code == 200
+    assert fresh_response.get_json()["status"] == JobStatus.FORMATTING
+
+    with app.app_context():
+        assert app.pdf_job_repository.get_job(uploading_job["job_id"])["status"] == JobStatus.UPLOADING
+        assert app.pdf_job_repository.get_job(cancelling_job["job_id"])["status"] == JobStatus.CANCELLING
+        assert app.pdf_job_repository.list_events(uploading_job["job_id"]) == []
+        assert app.pdf_job_repository.list_events(cancelling_job["job_id"]) == []
