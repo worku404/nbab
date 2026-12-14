@@ -12,6 +12,26 @@ def test_home_page_renders_with_visitor_cookie(client):
     assert '48ቱ የሥልጣን ሕጎች' in html
     assert 'Log in to save progress' in html
 
+def test_android_app_download_link_matches_authentication_state(client):
+    apk_url = 'https://github.com/worku404/nbab/releases/download/v0.1.0/Nebab-v0.1.0-arm64.apk'
+
+    guest_html = client.get('/').data.decode('utf-8')
+    assert guest_html.count(apk_url) == 2
+    assert 'Download Android app (APK)' in guest_html
+
+    registration = client.post(
+        '/api/auth/register',
+        json={'username': 'appdownloaduser', 'password': 'test-password'},
+    )
+    assert registration.status_code == 200
+
+    signed_in_html = client.get('/').data.decode('utf-8')
+    assert signed_in_html.count(apk_url) == 1
+    download_link = signed_in_html.index('class="account-menu-item android-app-link"')
+    logout_button = signed_in_html.index('id="platform-logout-btn"')
+    assert download_link < logout_button
+
+
 def test_reader_page_renders_default_law(client):
     response = client.get('/books/the-48-laws-of-power/read')
     assert response.status_code == 200

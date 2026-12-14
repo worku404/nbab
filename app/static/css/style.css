@@ -709,6 +709,30 @@ body.platform-page {
     background: var(--danger-wash);
 }
 
+.android-app-link {
+    color: var(--lapis);
+    background-color: var(--lapis-wash);
+    font-weight: 650;
+}
+
+.android-app-link:hover {
+    color: var(--on-lapis);
+    background-color: var(--lapis);
+}
+
+.nav-pill.android-app-link {
+    gap: 0.4rem;
+    padding-inline: 0.85rem;
+}
+
+.account-menu-item.android-app-link {
+    gap: 0.55rem;
+}
+
+.bottom-nav-item.android-app-link {
+    color: var(--lapis);
+}
+
 /* Main Content & Footer */
 .platform-main {
     flex: 1 0 auto;
