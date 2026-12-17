@@ -44,7 +44,7 @@ class ActiveJobExistsError(PdfJobError):
 class PdfJobRepository:
     """Repository and quota policy for async PDF processing jobs."""
 
-    MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB
+    MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024  # 25 MB
     MAX_PAGES = 300
     DAILY_USER_LIMIT = 2
     STALE_UPLOAD_MINUTES = 20
