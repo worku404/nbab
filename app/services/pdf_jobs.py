@@ -44,8 +44,8 @@ class ActiveJobExistsError(PdfJobError):
 class PdfJobRepository:
     """Repository and quota policy for async PDF processing jobs."""
 
-    MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024  # 25 MB
-    MAX_PAGES = 300
+    MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB
+    MAX_PAGES = 250
     DAILY_USER_LIMIT = 2
     STALE_UPLOAD_MINUTES = 20
     STALE_ACTIVE_MINUTES = 90
@@ -84,13 +84,14 @@ class PdfJobRepository:
             raise PdfJobValidationError("Authentication required to upload PDFs.")
         if not isinstance(file_size_bytes, int) or file_size_bytes <= 0:
             raise PdfJobValidationError("file_size_bytes must be a positive integer.")
+
+        if is_admin:
+            return
+
         if file_size_bytes > self.MAX_FILE_SIZE_BYTES:
             raise PdfJobValidationError(
                 f"PDF exceeds maximum allowed size of {self.MAX_FILE_SIZE_BYTES // (1024 * 1024)} MB."
             )
-
-        if is_admin:
-            return
 
         if self.has_active_job(owner_username):
             raise ActiveJobExistsError(

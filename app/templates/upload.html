@@ -334,7 +334,12 @@ endblock %} {% block content %}
             >
                 {{ 'Pages per PDF' if ui_lang == 'en' else 'ከፍተኛ የPDF ገጾች' }}
             </span>
-            <strong class="quota-value">{{ max_pages }}</strong>
+            <strong class="quota-value">
+                {% if is_admin %}
+                <span data-am="ያልተገደበ" data-en="Unlimited"
+                    >{{ 'Unlimited' if ui_lang == 'en' else 'ያልተገደበ' }}</span
+                >
+                {% else %}{{ max_pages }}{% endif %}</strong>
         </div>
     </div>
 

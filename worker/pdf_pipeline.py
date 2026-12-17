@@ -237,10 +237,6 @@ class PyMuPdfExtractor(PdfExtractor):
             page_count = len(doc)
             if page_count <= 0:
                 raise PdfExtractionError("PDF contains 0 pages.")
-            if page_count > self._max_pages:
-                raise PdfExtractionError(
-                    f"PDF has {page_count} pages, exceeding the {self._max_pages}-page limit."
-                )
             pdf_toc = tuple(
                 (int(item[0]), str(item[1]), int(item[2]))
                 for item in (doc.get_toc() or [])
@@ -361,10 +357,6 @@ class PyMuPdfExtractor(PdfExtractor):
             page_count = len(doc)
             if page_count <= 0:
                 raise PdfExtractionError("PDF contains 0 pages.")
-            if page_count > self._max_pages:
-                raise PdfExtractionError(
-                    f"PDF has {page_count} pages, exceeding the {self._max_pages}-page limit."
-                )
             raw_toc = doc.get_toc() or []
             pdf_toc = tuple(
                 (int(item[0]), str(item[1]), int(item[2]))
