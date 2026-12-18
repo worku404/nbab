@@ -686,3 +686,28 @@ def test_fresh_worker_and_stale_upload_or_cancellation_are_not_reconciled(phase2
         assert app.pdf_job_repository.get_job(cancelling_job["job_id"])["status"] == JobStatus.CANCELLING
         assert app.pdf_job_repository.list_events(uploading_job["job_id"]) == []
         assert app.pdf_job_repository.list_events(cancelling_job["job_id"]) == []
+
+
+def test_admin_has_unlimited_upload_size_and_ui_reflects_it(phase2_app):
+    app, _, _ = phase2_app
+    admin = app.test_client()
+    _login(admin, "admin_user")
+
+    upload_page = admin.get("/upload?lang=en")
+    assert upload_page.status_code == 200
+    html = upload_page.data.decode("utf-8")
+    assert 'data-max-bytes=""' in html
+    assert "Unlimited size and pages" in html
+    assert "25 MB" not in html
+
+    presign = admin.post(
+        "/api/uploads/presign",
+        json={
+            "filename": "large-book.pdf",
+            "content_type": "application/pdf",
+            "file_size_bytes": PdfJobRepository.MAX_FILE_SIZE_BYTES + 10_000_000,
+        },
+    )
+    assert presign.status_code == 200
+    payload = presign.get_json()
+    assert payload["max_size_bytes"] is None

@@ -38,6 +38,35 @@ def test_markdown_renderer_rejects_none_and_strips_script():
     assert "<script>" not in clean
 
 
+def test_markdown_renderer_fenced_code_inside_blockquote():
+    source = (
+        "> *Text in figure:*\n"
+        "> ```nginx\n"
+        "> # upstream for Daphne\n"
+        "> upstream daphne {\n"
+        ">     server daphne:9001;\n"
+        "> }\n"
+        "> ```\n"
+    )
+    html = str(render_markdown(source))
+    assert "<blockquote>" in html
+    assert '<pre><code class="language-nginx">' in html
+    assert "# upstream for Daphne" in html
+    assert "<h1>" not in html
+
+
+def test_markdown_renderer_top_level_fence_with_gt_not_treated_as_blockquote():
+    source = (
+        "```text\n"
+        "> ```nested\n"
+        "> hello\n"
+        "```\n"
+    )
+    html = str(render_markdown(source))
+    assert "<blockquote>" not in html
+    assert '<pre><code class="language-text">' in html
+
+
 def test_calculate_reading_seconds_and_formatting():
     text_200 = " ".join(["word"] * 200)
     wc, secs = calculate_reading_seconds(text_200)

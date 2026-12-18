@@ -90,7 +90,7 @@ def presign_pdf_upload():
         'job_id': job['job_id'],
         'upload_url': upload_url,
         'pdf_b2_key': pdf_b2_key,
-        'max_size_bytes': PdfJobRepository.MAX_FILE_SIZE_BYTES,
+        'max_size_bytes': None if is_admin else PdfJobRepository.MAX_FILE_SIZE_BYTES,
         'upload_destination': (
             'local filesystem'
             if current_app.config['PDF_RUNTIME'] == 'local'
@@ -128,7 +128,7 @@ def refresh_pdf_upload_url(job_id: str):
         'job_id': job['job_id'],
         'upload_url': upload_url,
         'pdf_b2_key': job['pdf_b2_key'],
-        'max_size_bytes': PdfJobRepository.MAX_FILE_SIZE_BYTES,
+        'max_size_bytes': None if is_admin else PdfJobRepository.MAX_FILE_SIZE_BYTES,
         'upload_destination': (
             'local filesystem'
             if current_app.config['PDF_RUNTIME'] == 'local'

@@ -702,6 +702,10 @@ def local_pdf_upload():
         return jsonify({'error': 'Content-Type must be application/pdf.'}), 400
     if request.content_length != job['file_size_bytes']:
         return jsonify({'error': 'Uploaded file size does not match the upload request.'}), 400
+    if not is_admin and request.content_length > PdfJobRepository.MAX_FILE_SIZE_BYTES:
+        return jsonify({
+            'error': f"PDF exceeds maximum allowed size of {PdfJobRepository.MAX_FILE_SIZE_BYTES // (1024 * 1024)} MB."
+        }), 413
 
     pdf_bytes = request.get_data(cache=False, as_text=False)
     if len(pdf_bytes) != job['file_size_bytes']:

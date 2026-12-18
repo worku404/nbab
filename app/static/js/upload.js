@@ -64,7 +64,8 @@
 
         const defaultName = fileNameEl ? fileNameEl.textContent : '';
         const defaultMeta = fileMetaEl ? fileMetaEl.textContent : '';
-        const maxBytes = parseInt(form.dataset.maxBytes || '26214400', 10);
+        const rawMaxBytes = (form.dataset.maxBytes || '').trim();
+        const maxBytes = rawMaxBytes ? parseInt(rawMaxBytes, 10) : null;
         const isBlocked = form.dataset.blocked === 'true';
         let selectedFile = null;
 
@@ -111,7 +112,7 @@
                 showError('The selected PDF file is empty.');
                 return;
             }
-            if (file.size > maxBytes) {
+            if (maxBytes !== null && file.size > maxBytes) {
                 showError('File exceeds the ' + Math.round(maxBytes / (1024 * 1024)) + ' MB limit.');
                 return;
             }

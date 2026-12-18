@@ -66,7 +66,7 @@ def create_app(test_config=None):
         DATABASE_URL='' if runtime.mode == 'local' else database_url,
         PDF_RUNTIME=runtime.mode,
         LOCAL_STORAGE_ROOT=str(runtime.storage_root) if runtime.storage_root else None,
-        MAX_CONTENT_LENGTH=PdfJobRepository.MAX_FILE_SIZE_BYTES if runtime.mode == 'local' else None,
+        MAX_CONTENT_LENGTH=None,
         PERMANENT_SESSION_LIFETIME=timedelta(days=30),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE='Lax',

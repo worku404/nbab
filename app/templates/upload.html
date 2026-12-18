@@ -176,7 +176,7 @@ endblock %} {% block content %}
     <div class="upload-card">
         <form
             id="pdf-upload-form"
-            data-max-bytes="{{ max_size_mb * 1024 * 1024 }}"
+            data-max-bytes="{{ '' if is_admin else (max_size_mb * 1024 * 1024) }}"
             data-blocked="{{ 'true' if (active_job or (not is_admin and remaining_today == 0)) else 'false' }}"
         >
             <div class="form-group upload-source-language-field">
@@ -240,12 +240,21 @@ endblock %} {% block content %}
                 <span
                     class="upload-dropzone-meta"
                     id="pdf-file-meta"
+                    {% if is_admin %}
+                    data-am="ያልተገደበ መጠን እና ገጾች"
+                    data-en="Unlimited size and pages"
+                    {% else %}
                     data-am="እስከ {{ max_size_mb }} MB እና {{ max_pages }} ገጾች"
                     data-en="Up to {{ max_size_mb }} MB and {{ max_pages }} pages"
+                    {% endif %}
                 >
+                    {% if is_admin %}
+                    {{ 'Unlimited size and pages' if ui_lang == 'en' else 'ያልተገደበ መጠን እና ገጾች' }}
+                    {% else %}
                     {{ ('Up to ' ~ max_size_mb ~ ' MB and ' ~ max_pages ~ '
                     pages') if ui_lang == 'en' else ('እስከ ' ~ max_size_mb ~ ' MB
                     እና ' ~ max_pages ~ ' ገጾች') }}
+                    {% endif %}
                 </span>
             </label>
 
@@ -324,7 +333,13 @@ endblock %} {% block content %}
             >
                 {{ 'File size limit' if ui_lang == 'en' else 'የፋይል መጠን ገደብ' }}
             </span>
-            <strong class="quota-value">{{ max_size_mb }} MB</strong>
+            <strong class="quota-value">
+                {% if is_admin %}
+                <span data-am="ያልተገደበ" data-en="Unlimited"
+                    >{{ 'Unlimited' if ui_lang == 'en' else 'ያልተገደበ' }}</span
+                >
+                {% else %}{{ max_size_mb }} MB{% endif %}
+            </strong>
         </div>
         <div class="quota-item">
             <span
