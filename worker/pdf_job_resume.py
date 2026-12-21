@@ -1161,7 +1161,11 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
 
             # The extraction checkpoint is durable before draft creation and asset
             # persistence. Reconcile missing objects on every attempt so a retry can
-            # recover from an interruption between those steps.
+            # recover from an interruption between those steps. Drop the worker's
+            # cached DB connection before potentially lengthy B2 writes; Neon may
+            # close an idle connection while thousands of images are uploaded.
+            processor._job_repo.db_service.close_db()
+            asset_started_at = time.monotonic()
             if extracted.cover_webp:
                 cover_variants = optimize_cover_variants(extracted.cover_webp)
                 for size, image_bytes in cover_variants.items():
@@ -1173,7 +1177,13 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         processor._storage.upload_bytes(
                             object_key, image_bytes, "image/webp"
                         )
-            for image in extracted.images:
+            image_count = len(extracted.images)
+            logger.info(
+                "PDF image asset persistence started: job_id=%s images=%d",
+                job_id,
+                image_count,
+            )
+            for image_index, image in enumerate(extracted.images, start=1):
                 object_key = f"books/{slug}/images/{image.filename}"
                 if (
                     not checkpoint_exists
@@ -1182,7 +1192,21 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     processor._storage.upload_bytes(
                         object_key, image.data, image.content_type
                     )
+                if image_index % 250 == 0 or image_index == image_count:
+                    logger.info(
+                        "PDF image asset persistence progress: job_id=%s images=%d/%d elapsed_seconds=%.1f",
+                        job_id,
+                        image_index,
+                        image_count,
+                        time.monotonic() - asset_started_at,
+                    )
 
+            logger.info(
+                "PDF asset persistence finished: job_id=%s images=%d elapsed_seconds=%.1f",
+                job_id,
+                image_count,
+                time.monotonic() - asset_started_at,
+            )
             languages = (
                 ["en", "am"]
                 if bilingual

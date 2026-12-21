@@ -82,6 +82,9 @@ class DatabaseService:
         return bool(self.database_url)
 
     def get_connection(self):
+        if 'db' in g and self.is_postgres() and getattr(g.db, "closed", 0):
+            self.close_db()
+
         if 'db' not in g:
             if self.is_postgres():
                 if not HAS_POSTGRES:
@@ -772,8 +775,19 @@ class DatabaseService:
             g.db.commit()
 
     def rollback(self):
-        if 'db' in g:
-            g.db.rollback()
+        conn = g.get('db')
+        if conn is None:
+            return
+        try:
+            conn.rollback()
+        except Exception:
+            # A failed rollback leaves this connection unusable; discard it so
+            # error handling can reconnect instead of reusing a closed session.
+            g.pop('db', None)
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     @staticmethod
     def close_db(e=None):

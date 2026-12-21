@@ -1547,6 +1547,23 @@ def test_pdf_job_processor_end_to_end_and_failure_paths(tmp_path, monkeypatch):
             formatter=formatter,
         )
 
+        original_close_db = app.db_service.close_db
+        original_upload_bytes = storage.upload_bytes
+        db_connection_closed = False
+
+        def close_db_before_assets():
+            nonlocal db_connection_closed
+            original_close_db()
+            db_connection_closed = True
+
+        def upload_bytes_after_db_close(object_key, data, content_type):
+            if object_key.startswith("books/power-notes/"):
+                assert db_connection_closed
+            original_upload_bytes(object_key, data, content_type)
+
+        monkeypatch.setattr(app.db_service, "close_db", close_db_before_assets)
+        monkeypatch.setattr(storage, "upload_bytes", upload_bytes_after_db_close)
+
         slug = processor.process_job(job["job_id"])
         assert slug == "power-notes"
 
