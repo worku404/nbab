@@ -110,6 +110,10 @@ class ObjectStorage(ABC):
     def object_exists(self, object_key: str) -> bool:
         """Returns True if the object key exists in storage."""
 
+    def list_object_keys(self, prefix: str) -> set[str] | None:
+        """List keys under a prefix when the backend supports efficient listing."""
+        return None
+
     @abstractmethod
     def configure_cors(self, allowed_origins: list[str]) -> None:
         """Applies CORS rules allowing direct browser PUT/GET uploads."""
@@ -287,6 +291,40 @@ class B2StorageService(ObjectStorage):
                     return False
             raise StorageOperationError(
                 f"Failed to check existence of '{key}': {exc}"
+            ) from exc
+
+    def list_object_keys(self, prefix: str) -> set[str]:
+        clean_prefix = self._validate_key(prefix)
+        client = self._get_client()
+        keys: set[str] = set()
+        continuation_token: Optional[str] = None
+        try:
+            while True:
+                params: dict[str, Any] = {
+                    "Bucket": self.config.bucket,
+                    "Prefix": clean_prefix,
+                    "MaxKeys": 1000,
+                }
+                if continuation_token:
+                    params["ContinuationToken"] = continuation_token
+                response = client.list_objects_v2(**params)
+                keys.update(
+                    item["Key"]
+                    for item in response.get("Contents", [])
+                    if isinstance(item.get("Key"), str)
+                )
+                if not response.get("IsTruncated"):
+                    return keys
+                continuation_token = response.get("NextContinuationToken")
+                if not continuation_token:
+                    raise StorageOperationError(
+                        f"B2 returned a truncated listing without a continuation token for '{clean_prefix}'."
+                    )
+        except StorageOperationError:
+            raise
+        except Exception as exc:
+            raise StorageOperationError(
+                f"Failed to list objects under '{clean_prefix}': {exc}"
             ) from exc
 
     def configure_cors(self, allowed_origins: list[str]) -> None:

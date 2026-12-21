@@ -39,6 +39,7 @@ class FakeS3Client:
     def __init__(self):
         self.objects: dict[str, tuple[bytes, str]] = {}
         self.cors_configs: list[dict] = []
+        self.list_objects_calls = 0
 
     def generate_presigned_url(self, operation, Params, ExpiresIn):
         return f"https://s3.example/{Params['Bucket']}/{Params['Key']}?op={operation}&exp={ExpiresIn}"
@@ -58,6 +59,18 @@ class FakeS3Client:
         if Key not in self.objects:
             raise FakeS3Error("404", 404)
         return {"ContentLength": len(self.objects[Key][0])}
+
+    def list_objects_v2(self, Bucket, Prefix, MaxKeys=1000, ContinuationToken=None):
+        self.list_objects_calls += 1
+        keys = sorted(key for key in self.objects if key.startswith(Prefix))
+        start = int(ContinuationToken or 0)
+        page = keys[start : start + MaxKeys]
+        truncated = start + MaxKeys < len(keys)
+        return {
+            "Contents": [{"Key": key} for key in page],
+            "IsTruncated": truncated,
+            "NextContinuationToken": str(start + MaxKeys) if truncated else None,
+        }
 
     def put_bucket_cors(self, Bucket, CORSConfiguration):
         self.cors_configs.append(CORSConfiguration)
@@ -100,6 +113,17 @@ def test_b2_storage_service_operations_and_validation():
     assert "put_object" in put_url
 
     storage.upload_bytes("books/demo/cover.webp", b"webp-bytes", "image/webp")
+    storage.upload_bytes("books/demo/images/fig.webp", b"fig-bytes", "image/webp")
+    storage.upload_bytes("books/demo-copy/cover.webp", b"other", "image/webp")
+    assert storage.list_object_keys("books/demo/") == {
+        "books/demo/cover.webp",
+        "books/demo/images/fig.webp",
+    }
+    for index in range(1001):
+        fake_client.objects[f"books/paged/{index:04d}.webp"] = (b"", "image/webp")
+    calls_before_paged_list = fake_client.list_objects_calls
+    assert len(storage.list_object_keys("books/paged/")) == 1001
+    assert fake_client.list_objects_calls - calls_before_paged_list == 2
     assert storage.object_exists("books/demo/cover.webp") is True
     assert storage.object_exists("books/demo/missing.webp") is False
     assert storage.download_bytes("books/demo/cover.webp") == b"webp-bytes"

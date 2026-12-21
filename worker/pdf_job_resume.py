@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import tempfile
 import time
-from typing import Any
+from typing import Any, cast
 
 from app.services.book_repository import BookStatus, SLUG_RE
 from app.services.image_optimizer import optimize_cover_variants
@@ -1166,14 +1166,29 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
             # close an idle connection while thousands of images are uploaded.
             processor._job_repo.db_service.close_db()
             asset_started_at = time.monotonic()
+            existing_asset_keys: set[str] | None = None
+            list_object_keys = getattr(processor._storage, "list_object_keys", None)
+            if checkpoint_exists and callable(list_object_keys):
+                existing_asset_keys = cast(
+                    set[str] | None, list_object_keys(f"books/{slug}/")
+                )
+                if existing_asset_keys is not None:
+                    logger.info(
+                        "PDF existing assets listed: job_id=%s objects=%d",
+                        job_id,
+                        len(existing_asset_keys),
+                    )
+
+            def asset_exists(object_key: str) -> bool:
+                if existing_asset_keys is not None:
+                    return object_key in existing_asset_keys
+                return processor._storage.object_exists(object_key)
+
             if extracted.cover_webp:
                 cover_variants = optimize_cover_variants(extracted.cover_webp)
                 for size, image_bytes in cover_variants.items():
                     object_key = f"books/{slug}/cover-{size}.webp"
-                    if (
-                        not checkpoint_exists
-                        or not processor._storage.object_exists(object_key)
-                    ):
+                    if not checkpoint_exists or not asset_exists(object_key):
                         processor._storage.upload_bytes(
                             object_key, image_bytes, "image/webp"
                         )
@@ -1185,10 +1200,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
             )
             for image_index, image in enumerate(extracted.images, start=1):
                 object_key = f"books/{slug}/images/{image.filename}"
-                if (
-                    not checkpoint_exists
-                    or not processor._storage.object_exists(object_key)
-                ):
+                if not checkpoint_exists or not asset_exists(object_key):
                     processor._storage.upload_bytes(
                         object_key, image.data, image.content_type
                     )

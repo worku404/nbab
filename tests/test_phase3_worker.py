@@ -56,6 +56,8 @@ def _tiny_webp_cover() -> bytes:
 class FakeS3Client:
     def __init__(self):
         self.objects: dict[str, tuple[bytes, str]] = {}
+        self.head_object_calls = 0
+        self.list_objects_calls = 0
 
     def put_object(self, Bucket, Key, Body, ContentType):
         self.objects[Key] = (Body, ContentType)
@@ -66,6 +68,7 @@ class FakeS3Client:
         return {"Body": io.BytesIO(self.objects[Key][0])}
 
     def head_object(self, Bucket, Key):
+        self.head_object_calls += 1
         if Key not in self.objects:
             error = RuntimeError(f"No such key: {Key}")
             error.response = {
@@ -74,6 +77,18 @@ class FakeS3Client:
             }
             raise error
         return {}
+
+    def list_objects_v2(self, Bucket, Prefix, MaxKeys=1000, ContinuationToken=None):
+        self.list_objects_calls += 1
+        keys = sorted(key for key in self.objects if key.startswith(Prefix))
+        start = int(ContinuationToken or 0)
+        page = keys[start : start + MaxKeys]
+        truncated = start + MaxKeys < len(keys)
+        return {
+            "Contents": [{"Key": key} for key in page],
+            "IsTruncated": truncated,
+            "NextContinuationToken": str(start + MaxKeys) if truncated else None,
+        }
 
     def delete_object(self, Bucket, Key):
         self.objects.pop(Key, None)
@@ -1731,9 +1746,13 @@ def test_retry_regenerates_invalid_slug_and_restores_assets(tmp_path, monkeypatc
             clear_error=True,
             allow_from_failed=True,
         )
+        fake_s3.head_object_calls = 0
+        fake_s3.list_objects_calls = 0
 
         slug = processor.process_job(job["job_id"])
 
+        assert fake_s3.head_object_calls == 1  # checkpoint lookup only
+        assert fake_s3.list_objects_calls == 1  # assets reconciled by prefix
         assert slug == "property-tax-administration-system-for-the-bole"
         assert re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug)
         retried_job = job_repo.get_job(job["job_id"])
