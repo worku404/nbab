@@ -22,7 +22,13 @@ class TextFormatter(Protocol):
         self, observer: Optional[Callable[[dict[str, object]], None]]
     ) -> None: ...
 
-    def set_prompt_context(self, language_mode: str, source_mode: str) -> None: ...
+    def set_prompt_context(
+        self,
+        language_mode: str,
+        source_mode: str,
+        *,
+        processing_mode: str = "standard",
+    ) -> None: ...
 
     def extract_metadata(self, front_matter_md: str, pdf_meta: dict) -> dict: ...
 
@@ -58,6 +64,7 @@ class TranslationFormatter(TextFormatter, Protocol):
         source_mode: str,
         *,
         translate_to_amharic: bool = False,
+        processing_mode: str = "standard",
     ) -> None: ...
 
     def translate_toc_titles(self, entries: Sequence["TocEntry"]) -> dict[int, str]: ...

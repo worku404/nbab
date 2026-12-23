@@ -1003,8 +1003,10 @@ def book_asset(slug, filename):
     return _apply_asset_cache_headers(response, book)
 
 
-@bp.route('/upload')
-def upload_page():
+def _render_upload_page(processing_mode: str):
+    from app.services.pdf_jobs import ProcessingMode
+
+    validated_mode = ProcessingMode.validate(processing_mode)
     db_available, username, is_admin = _viewer_context()
     ui_lang = _get_ui_lang()
     recent_jobs = []
@@ -1031,7 +1033,18 @@ def upload_page():
         max_size_mb=PdfJobRepository.MAX_FILE_SIZE_BYTES // (1024 * 1024),
         max_pages=PdfJobRepository.MAX_PAGES,
         active_job=active_job,
+        processing_mode=validated_mode,
     )
+
+
+@bp.route('/upload')
+def upload_page():
+    return _render_upload_page('standard')
+
+
+@bp.route('/summarize')
+def summarize_page():
+    return _render_upload_page('summarize')
 
 
 

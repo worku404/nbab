@@ -6,6 +6,24 @@ from typing import Any, Optional
 import uuid
 
 
+class ProcessingMode:
+    STANDARD = "standard"
+    SUMMARIZE = "summarize"
+
+    ALL = frozenset({STANDARD, SUMMARIZE})
+
+    @classmethod
+    def validate(cls, value: Any) -> str:
+        if not isinstance(value, str):
+            raise PdfJobValidationError("processing_mode must be 'standard' or 'summarize'.")
+        normalized = value.strip().lower()
+        if normalized not in cls.ALL:
+            raise PdfJobValidationError(
+                f"Unsupported processing_mode '{value}'. Must be 'standard' or 'summarize'."
+            )
+        return normalized
+
+
 class JobStatus:
     UPLOADING = "uploading"
     QUEUED = "queued"
@@ -72,6 +90,7 @@ class PdfJobRepository:
             "error_message": row["error_message"],
             "translate_to_amharic": bool(row["translate_to_amharic"]),
             "source_language": str(row["source_language"] or "auto"),
+            "processing_mode": str(row["processing_mode"] or ProcessingMode.STANDARD),
             "book_deleted": bool(row["book_deleted"]),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
@@ -149,12 +168,14 @@ class PdfJobRepository:
         is_admin: bool = False,
         translate_to_amharic: bool = False,
         source_language: str = "auto",
+        processing_mode: str = ProcessingMode.STANDARD,
     ) -> dict[str, Any]:
         if not isinstance(translate_to_amharic, bool):
             raise PdfJobValidationError("translate_to_amharic must be a boolean.")
         if not isinstance(source_language, str) or source_language.strip().lower() not in {"auto", "en", "am"}:
             raise PdfJobValidationError("source_language must be 'auto', 'en', or 'am'.")
         source_language = source_language.strip().lower()
+        processing_mode = ProcessingMode.validate(processing_mode)
         if source_language == "am" and translate_to_amharic:
             raise PdfJobValidationError(
                 "An Amharic source cannot also request English-to-Amharic translation."
@@ -170,8 +191,8 @@ class PdfJobRepository:
                 INSERT INTO pdf_jobs (
                     job_id, owner_username, pdf_b2_key, pdf_sha256,
                     file_size_bytes, status, stage_message, progress_percent,
-                    translate_to_amharic, source_language
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    translate_to_amharic, source_language, processing_mode
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     job_id,
@@ -184,6 +205,7 @@ class PdfJobRepository:
                     0,
                     1 if translate_to_amharic else 0,
                     source_language,
+                    processing_mode,
                 ),
             )
             cur.close()

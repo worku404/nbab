@@ -12,7 +12,7 @@ from typing import Any, cast
 
 from app.services.book_repository import BookStatus, SLUG_RE
 from app.services.image_optimizer import optimize_cover_variants
-from app.services.pdf_jobs import JobStatus, PdfJobError
+from app.services.pdf_jobs import JobStatus, PdfJobError, ProcessingMode
 from worker.chapter_accumulator import (
     VALIDATION_RETRY_TEMPERATURE,
     ChapterContinuationAccumulator,
@@ -263,6 +263,7 @@ def _process_chunk_with_recovery(
     previous_tail: str,
     depth: int = 0,
     translate_to_amharic: bool = False,
+    processing_mode: str = ProcessingMode.STANDARD,
     formatter: Any = None,
     expected_segment_indices: list[int | None] | None = None,
 ) -> tuple[list[ClosedChapter], str, list[int | None]]:
@@ -326,6 +327,7 @@ def _process_chunk_with_recovery(
             previous_tail=previous_tail,
             depth=depth + 1,
             translate_to_amharic=translate_to_amharic,
+            processing_mode=processing_mode,
             formatter=active_formatter,
         )
         closed_right, tail_after_right, indices_right = _process_chunk_with_recovery(
@@ -341,6 +343,7 @@ def _process_chunk_with_recovery(
             previous_tail=tail_after_left,
             depth=depth + 1,
             translate_to_amharic=translate_to_amharic,
+            processing_mode=processing_mode,
             formatter=active_formatter,
         )
         return closed_left + closed_right, tail_after_right, indices_left + indices_right
@@ -366,6 +369,7 @@ def _process_chunk_with_recovery(
             window_entries=window_entries,
             text_only_scanned_pdf=text_only_scanned_pdf,
             translate_to_amharic=translate_to_amharic,
+            processing_mode=processing_mode,
         )
         return newly_closed, ChapterBuilder.extract_trailing_context(chunk_md), structured_indices
 
@@ -433,6 +437,7 @@ def _process_chunk_with_recovery(
                 window_entries=window_entries,
                 text_only_scanned_pdf=text_only_scanned_pdf,
                 translate_to_amharic=translate_to_amharic,
+                processing_mode=processing_mode,
             )
             _emit_event(
                 processor,
@@ -520,6 +525,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
         raise PdfJobError(
             f"PDF job {job_id} has an unsupported source language '{requested_source_language}'."
         )
+    processing_mode = ProcessingMode.validate(job.get("processing_mode", ProcessingMode.STANDARD))
     requested_translation = bool(job.get("translate_to_amharic", False))
     native_amharic = requested_source_language == "am"
     if native_amharic and requested_translation:
@@ -700,10 +706,17 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 if hasattr(processor._formatter, "set_prompt_context"):
                     if translate_to_amharic:
                         processor._formatter.set_prompt_context(
-                            language_mode, source_mode, translate_to_amharic=True
+                            language_mode,
+                            source_mode,
+                            translate_to_amharic=True,
+                            processing_mode=processing_mode,
                         )
                     else:
-                        processor._formatter.set_prompt_context(language_mode, source_mode)
+                        processor._formatter.set_prompt_context(
+                            language_mode,
+                            source_mode,
+                            processing_mode=processing_mode,
+                        )
                 if (
                     bilingual
                     and processor._translation_formatter is not None
@@ -948,10 +961,17 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 if hasattr(processor._formatter, "set_prompt_context"):
                     if translate_to_amharic:
                         processor._formatter.set_prompt_context(
-                            language_mode, source_mode, translate_to_amharic=True
+                            language_mode,
+                            source_mode,
+                            translate_to_amharic=True,
+                            processing_mode=processing_mode,
                         )
                     else:
-                        processor._formatter.set_prompt_context(language_mode, source_mode)
+                        processor._formatter.set_prompt_context(
+                            language_mode,
+                            source_mode,
+                            processing_mode=processing_mode,
+                        )
                 if (
                     bilingual
                     and processor._translation_formatter is not None
@@ -1444,6 +1464,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         is_final_chunk=is_final_chunk,
                         previous_tail=previous_tail,
                         translate_to_amharic=translate_to_amharic,
+                        processing_mode=processing_mode,
                     )
                     next_chapter_id = processor._persist_closed_chapters(
                         slug=slug,

@@ -10,6 +10,7 @@ from app.services.pdf_jobs import (
     JobStatus,
     PdfJobRepository,
     PdfJobValidationError,
+    ProcessingMode,
     UploadQuotaExceededError,
 )
 from app.services.storage import StorageConfigurationError, StorageOperationError
@@ -54,6 +55,16 @@ def presign_pdf_upload():
             'error': 'Translation is selected automatically from the PDF language.'
         }), 400
 
+    raw_processing_mode = data.get('processing_mode')
+    try:
+        processing_mode = (
+            ProcessingMode.STANDARD
+            if raw_processing_mode is None
+            else ProcessingMode.validate(raw_processing_mode)
+        )
+    except PdfJobValidationError as exc:
+        return jsonify({'error': str(exc)}), 400
+
     pdf_b2_key = f"uploads/{username}/{uuid.uuid4().hex}.pdf"
 
     try:
@@ -64,6 +75,7 @@ def presign_pdf_upload():
             pdf_sha256=pdf_sha256,
             is_admin=is_admin,
             source_language=data.get('source_language', 'auto'),
+            processing_mode=processing_mode,
         )
     except PdfJobValidationError as exc:
         return jsonify({'error': str(exc)}), 400

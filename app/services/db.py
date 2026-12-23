@@ -271,6 +271,7 @@ class DatabaseService:
                     error_message TEXT,
                     translate_to_amharic INTEGER NOT NULL DEFAULT 0,
                     source_language VARCHAR(8) NOT NULL DEFAULT 'auto',
+                    processing_mode VARCHAR(16) NOT NULL DEFAULT 'standard',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (owner_username) REFERENCES users(username) ON DELETE CASCADE
@@ -445,6 +446,7 @@ class DatabaseService:
                     error_message TEXT,
                     translate_to_amharic INTEGER NOT NULL DEFAULT 0,
                     source_language TEXT NOT NULL DEFAULT 'auto',
+                    processing_mode TEXT NOT NULL DEFAULT 'standard',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (owner_username) REFERENCES users(username) ON DELETE CASCADE
@@ -747,6 +749,25 @@ class DatabaseService:
                 """)
             cursor.execute(
                 "INSERT INTO schema_migrations (name) VALUES ('v11_admin_site_settings')"
+            )
+
+        cursor.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = 'v12_pdf_jobs_processing_mode'"
+        )
+        if cursor.fetchone() is None:
+            if self.is_postgres():
+                cursor.execute(
+                    "ALTER TABLE pdf_jobs ADD COLUMN IF NOT EXISTS processing_mode VARCHAR(16) NOT NULL DEFAULT 'standard'"
+                )
+            else:
+                cursor.execute("PRAGMA table_info(pdf_jobs)")
+                cols = {row[1] for row in cursor.fetchall()}
+                if "processing_mode" not in cols:
+                    cursor.execute(
+                        "ALTER TABLE pdf_jobs ADD COLUMN processing_mode TEXT NOT NULL DEFAULT 'standard'"
+                    )
+            cursor.execute(
+                "INSERT INTO schema_migrations (name) VALUES ('v12_pdf_jobs_processing_mode')"
             )
 
         conn.commit()

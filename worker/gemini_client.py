@@ -594,6 +594,7 @@ class GeminiFormatter:
         self._language_mode = LANGUAGE_MIXED
         self._source_mode = "mixed"
         self._translate_to_amharic = False
+        self._processing_mode = "standard"
 
     @property
     def model(self) -> str:
@@ -615,13 +616,17 @@ class GeminiFormatter:
         source_mode: str,
         *,
         translate_to_amharic: bool = False,
+        processing_mode: str = "standard",
     ) -> None:
         """Set per-job prompt policy. Extraction itself is not affected."""
+        from worker.summarization_prompts import validate_processing_mode
+
         self._language_mode = (
             language_mode if language_mode in SUPPORTED_LANGUAGE_MODES else LANGUAGE_MIXED
         )
         self._source_mode = source_mode if source_mode in {"ocr", "native", "mixed"} else "mixed"
         self._translate_to_amharic = bool(translate_to_amharic)
+        self._processing_mode = validate_processing_mode(processing_mode)
 
     def _emit_retry_event(
         self,
@@ -1210,6 +1215,7 @@ class GeminiFormatter:
             previous_tail=previous_tail,
             page_hint_slack_pages=PAGE_HINT_SLACK_PAGES,
             translate_to_amharic=self._translate_to_amharic,
+            processing_mode=self._processing_mode,
         )
 
         pages = [int(page) for page in re.findall(r"<!--\s*page\s+(\d+)\s*-->", chunk_md)]

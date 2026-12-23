@@ -476,11 +476,20 @@ class GroqFormatter:
     ) -> None:
         self._retry_observer = observer
 
-    def set_prompt_context(self, language_mode: str, source_mode: str) -> None:
+    def set_prompt_context(
+        self,
+        language_mode: str,
+        source_mode: str,
+        *,
+        processing_mode: str = "standard",
+    ) -> None:
+        from worker.summarization_prompts import validate_processing_mode
+
         self._language_mode = (
             language_mode if language_mode in SUPPORTED_LANGUAGE_MODES else LANGUAGE_MIXED
         )
         self._source_mode = source_mode if source_mode in {"ocr", "native", "mixed"} else "mixed"
+        self._processing_mode = validate_processing_mode(processing_mode)
 
     def generate_text(
         self,
@@ -949,6 +958,7 @@ class GroqFormatter:
             text_only_scanned_pdf=text_only_scanned_pdf,
             previous_tail=previous_tail,
             page_hint_slack_pages=PAGE_HINT_SLACK_PAGES,
+            processing_mode=getattr(self, "_processing_mode", "standard"),
         )
         pages = [int(page) for page in re.findall(r"<!--\s*page\s+(\d+)\s*-->", chunk_md)]
         page_range = f"{min(pages)}-{max(pages)}" if pages else "not present"

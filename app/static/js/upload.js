@@ -64,6 +64,7 @@
 
         const defaultName = fileNameEl ? fileNameEl.textContent : '';
         const defaultMeta = fileMetaEl ? fileMetaEl.textContent : '';
+        const processingMode = (form.dataset.processingMode || '').trim();
         const rawMaxBytes = (form.dataset.maxBytes || '').trim();
         const maxBytes = rawMaxBytes ? parseInt(rawMaxBytes, 10) : null;
         const isBlocked = form.dataset.blocked === 'true';
@@ -203,6 +204,7 @@
                         file_size_bytes: selectedFile.size,
                         content_type: 'application/pdf',
                         source_language: sourceLanguageSelect ? sourceLanguageSelect.value : 'auto',
+                        processing_mode: processingMode,
                     }),
                 });
                 const presignData = await presignResp.json();

@@ -1,8 +1,30 @@
-{% extends "base_platform.html" %} {% block title %}Upload PDF — Nebab{%
+{% extends "base_platform.html" %} {% block title %}{{ 'Summarize Book — Nebab' if processing_mode == 'summarize' else 'Upload PDF — Nebab' }}{%
 endblock %} {% block content %}
 <section class="upload-page">
     <header class="upload-header upload-hero">
         <div class="upload-hero-copy">
+            {% if processing_mode == 'summarize' %}
+            <h1 class="upload-title" data-am="መጽሐፍ ያጠቃልሉ" data-en="Summarize a PDF">
+                {{ 'Summarize a PDF' if ui_lang == 'en' else 'መጽሐፍ ያጠቃልሉ' }}
+            </h1>
+            <p
+                class="upload-subtitle"
+                data-am="ንባብ እያንዳንዱን ምዕራፍ ወደ ዋና ዋና ነጥቦች በተናጥል ያጠቃልላል።"
+                data-en="Nebab condenses each chapter into focused takeaways while keeping every chapter separate."
+            >
+                {{ 'Nebab condenses each chapter into focused takeaways while keeping every chapter separate.' if ui_lang == 'en' else 'ንባብ እያንዳንዱን ምዕራፍ ወደ ዋና ዋና ነጥቦች በተናጥል ያጠቃልላል።' }}
+            </p>
+            <div class="upload-mode-switch" style="margin-top: 1rem;">
+                <a
+                    href="{{ url_for('main.upload_page') }}"
+                    class="btn-outline"
+                    data-am="ወደ መደበኛ መስቀያ ተመለስ"
+                    data-en="Switch to full upload"
+                >
+                    {{ 'Switch to full upload' if ui_lang == 'en' else 'ወደ መደበኛ መስቀያ ተመለስ' }}
+                </a>
+            </div>
+            {% else %}
             <h1 class="upload-title" data-am="PDF ይስቀሉ" data-en="Upload a PDF">
                 {{ 'Upload a PDF' if ui_lang == 'en' else 'PDF ይስቀሉ' }}
             </h1>
@@ -15,6 +37,17 @@ endblock %} {% block content %}
                 draft.' if ui_lang == 'en' else 'ንባብ ጽሑፉን ያጸዳና ምዕራፎቹን ለግምገማ
                 ያደራጃል።' }}
             </p>
+            <div class="upload-mode-switch" style="margin-top: 1rem;">
+                <a
+                    href="{{ url_for('main.summarize_page') }}"
+                    class="btn-outline"
+                    data-am="በምትኩ መጽሐፍ ያጠቃልሉ"
+                    data-en="Summarize book instead"
+                >
+                    {{ 'Summarize book instead' if ui_lang == 'en' else 'በምትኩ መጽሐፍ ያጠቃልሉ' }}
+                </a>
+            </div>
+            {% endif %}
         </div>
         <ul class="upload-promises" aria-label="Upload details">
             <li class="upload-promise">
@@ -176,6 +209,7 @@ endblock %} {% block content %}
     <div class="upload-card">
         <form
             id="pdf-upload-form"
+            data-processing-mode="{{ processing_mode }}"
             data-max-bytes="{{ '' if is_admin else (max_size_mb * 1024 * 1024) }}"
             data-blocked="{{ 'true' if (active_job or (not is_admin and remaining_today == 0)) else 'false' }}"
         >
@@ -397,5 +431,5 @@ endblock %} {% block content %}
     {% endif %} {% endif %}
 </section>
 {% endblock %} {% block scripts %}
-<script src="{{ url_for('static', filename='js/upload.js') }}?v=3.0.3"></script>
+<script src="{{ url_for('static', filename='js/upload.js') }}?v=3.0.4"></script>
 {% endblock %}

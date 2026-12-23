@@ -14,7 +14,12 @@ from worker.language_detection import (
     LANGUAGE_ENGLISH,
     LANGUAGE_MIXED,
 )
+from app.services.pdf_jobs import ProcessingMode
 from worker.chapter_contract import ChapterPart
+from worker.summarization_prompts import (
+    summarization_chunk_policy,
+    validate_processing_mode,
+)
 
 
 METADATA_SCHEMA: dict = {
@@ -447,8 +452,11 @@ def structured_chunk_messages(
     previous_tail: str = "",
     page_hint_slack_pages: int = 3,
     translate_to_amharic: bool = False,
+    processing_mode: str = ProcessingMode.STANDARD,
 ) -> tuple[str, str]:
     """Return `(system_instruction, user_prompt)` separating policy rules from chunk text."""
+    mode = validate_processing_mode(processing_mode)
+    is_summarize = mode == ProcessingMode.SUMMARIZE
     window_lines: list[str] = []
     for entry in window_entries:
         if entry.page_hint is not None:
@@ -478,11 +486,30 @@ def structured_chunk_messages(
         else ""
     )
 
-    task_intro = (
-        "You are cleaning one sequential English chunk from a book, mapping it onto the Table of Contents window, "
-        "and translating its cleaned body content into fluent Amharic.\n\n"
-        if translate_to_amharic
-        else "You are cleaning one sequential chunk from a book and mapping its body content onto the Table of Contents window.\n\n"
+    if is_summarize and translate_to_amharic:
+        task_intro = (
+            "You are summarizing and rewriting one sequential English chunk from a book onto the "
+            "Table of Contents window, focusing on the main ideas per chapter and translating the "
+            "summarized body content into fluent Amharic.\n\n"
+        )
+    elif is_summarize:
+        task_intro = (
+            "You are summarizing and rewriting one sequential chunk from a book onto the Table of "
+            "Contents window, focusing on the main ideas within each chapter without collapsing chapters.\n\n"
+        )
+    elif translate_to_amharic:
+        task_intro = (
+            "You are cleaning one sequential English chunk from a book, mapping it onto the Table of Contents window, "
+            "and translating its cleaned body content into fluent Amharic.\n\n"
+        )
+    else:
+        task_intro = (
+            "You are cleaning one sequential chunk from a book and mapping its body content onto the Table of Contents window.\n\n"
+        )
+    body_policy = (
+        summarization_chunk_policy()
+        if is_summarize
+        else _markdown_policy()
     )
     system_instruction = (
         task_intro
@@ -497,7 +524,7 @@ def structured_chunk_messages(
         + "\n"
         + _chunk_boundary_policy()
         + "\n"
-        + _markdown_policy()
+        + body_policy
         + "\nCHAPTER MAPPING & OUTPUT SCHEMA:\n"
         "1. Use the Allowed TOC Chapter Window below to assign segments. OCR may distort, wrap, or omit printed "
         "chapter headings—use wording, topic shift, and TOC order together.\n"
@@ -543,6 +570,7 @@ def structured_chunk_prompt(
     previous_tail: str = "",
     page_hint_slack_pages: int = 3,
     translate_to_amharic: bool = False,
+    processing_mode: str = ProcessingMode.STANDARD,
 ) -> str:
     sys_msg, user_msg = structured_chunk_messages(
         chunk_md=chunk_md,
@@ -557,6 +585,7 @@ def structured_chunk_prompt(
         previous_tail=previous_tail,
         page_hint_slack_pages=page_hint_slack_pages,
         translate_to_amharic=translate_to_amharic,
+        processing_mode=processing_mode,
     )
     return f"{sys_msg}\n\n{user_msg}"
 

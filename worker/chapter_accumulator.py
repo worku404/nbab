@@ -8,6 +8,7 @@ import logging
 import re
 from typing import Any, Optional, Sequence
 
+from app.services.pdf_jobs import ProcessingMode
 from worker.formatter_settings import DEFAULT_LOOKAHEAD, PAGE_HINT_SLACK_PAGES
 from worker.toc_detector import (
     TocEntry,
@@ -183,6 +184,7 @@ def validate_chunk_response(
     is_scanned: bool = False,
     text_only_scanned_pdf: bool = False,
     translate_to_amharic: bool = False,
+    processing_mode: str = ProcessingMode.STANDARD,
 ) -> list[ValidatedSegment]:
     """
     Validate response structure, enforce ascending TOC indices within the allowed window,
@@ -312,7 +314,11 @@ def validate_chunk_response(
 
     output_md_all = "\n\n".join(seg.markdown for seg in kept)
     output_chars = _count_non_whitespace(_strip_markers_and_images(output_md_all)) + dropped_null_chars
-    if input_chars >= 20 and not translate_to_amharic:
+    if (
+        input_chars >= 20
+        and not translate_to_amharic
+        and ProcessingMode.validate(processing_mode) != ProcessingMode.SUMMARIZE
+    ):
         lenient = is_scanned or contains_ethiopic(chunk_md)
         cov_min = COVERAGE_MIN_LENIENT if lenient else COVERAGE_MIN_DIGITAL
         cov_max = COVERAGE_MAX_LENIENT if lenient else COVERAGE_MAX_DIGITAL
@@ -518,6 +524,7 @@ class ChapterContinuationAccumulator:
         window_entries: Optional[Sequence[TocEntry]] = None,
         text_only_scanned_pdf: bool = False,
         translate_to_amharic: bool = False,
+        processing_mode: str = ProcessingMode.STANDARD,
     ) -> list[ClosedChapter]:
         """Validate one chunk response, update chapter state, and return newly closed chapters."""
         page_markers = [(m.start(), int(m.group(1))) for m in _PAGE_MARKER_RE.finditer(chunk_md)]
@@ -539,6 +546,7 @@ class ChapterContinuationAccumulator:
             is_scanned=is_scanned,
             text_only_scanned_pdf=text_only_scanned_pdf,
             translate_to_amharic=translate_to_amharic,
+            processing_mode=processing_mode,
         )
 
         seg_positions: list[Optional[int]] = []
