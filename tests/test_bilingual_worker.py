@@ -36,8 +36,8 @@ from worker.groq_client import (
     GroqRetryWindowExceededError,
     GroqStructuredOutputError,
     _retry_after_seconds,
-    estimate_prompt_tokens,
 )
+from worker.groq_token_budget import estimate_prompt_tokens
 from worker.pdf_pipeline import ExtractedBook, PdfExtractor, PdfJobProcessor
 from worker.pdf_job_resume import (
     _mark_translation_source_for_review,
@@ -833,7 +833,7 @@ def test_groq_request_token_budget_uses_purpose_specific_completion_caps(monkeyp
     assert estimate_prompt_tokens("ሰላም") > estimate_prompt_tokens("hello")
     formatter.generate_text("Book metadata", request_label="metadata")
     formatter.generate_text("Table of contents", request_label="toc_extraction")
-    assert calls[0]["max_completion_tokens"] == 512
+    assert calls[0]["max_completion_tokens"] == 1536
     assert calls[1]["max_completion_tokens"] == 1024
     assert all(
         estimate_prompt_tokens(call["prompt"]) + call["max_completion_tokens"] + 256 <= 3000
@@ -861,7 +861,7 @@ def test_groq_metadata_prompt_shrinks_after_token_budget_error(monkeypatch) -> N
     monkeypatch.setattr(formatter, "generate_text", reject_oversized_prompt)
     metadata = formatter.extract_metadata("X" * 8000, {})
     assert prompt_sizes == [8001, 4001, 2001, 1001, 513]
-    assert output_caps == [512, 512, 512, 512, 512]
+    assert output_caps == [1536, 1536, 1536, 1536, 1536]
     assert metadata["title_en"] == "Untitled Book"
 
 

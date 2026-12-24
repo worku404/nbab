@@ -202,6 +202,7 @@ def structured_chunk_messages(
     page_hint_slack_pages: int = 3,
     translate_to_amharic: bool = False,
     processing_mode: str = ProcessingMode.STANDARD,
+    marker_delimited: bool = False,
 ) -> tuple[str, str]:
     """Return `(system_instruction, user_prompt)` separating policy rules from chunk text."""
     mode = validate_processing_mode(processing_mode)
@@ -222,10 +223,10 @@ def structured_chunk_messages(
         if open_index is not None
         else "None (before Chapter 1 starts; pre-Chapter-1 front matter must use chapter_index = null)"
     )
+    retry_issue = " ".join(str(retry_reason or "").split())[:180]
     retry_block = (
-        f"\nPREVIOUS RESPONSE FAILED VALIDATION:\n{retry_reason}\n"
-        "Fix this exact problem while obeying all rules.\n"
-        if retry_reason
+        f"\nPREVIOUS RESPONSE ISSUE: {retry_issue}. Correct it without omitting source content.\n"
+        if retry_issue
         else ""
     )
     tail_block = (
@@ -260,6 +261,23 @@ def structured_chunk_messages(
         if is_summarize
         else _markdown_policy()
     )
+    continuation_rule = (
+        "2. Text continuing the currently open chapter uses a segment for open_index and omits the SOURCE_START marker.\n"
+        if marker_delimited
+        else '2. Text continuing the currently open chapter uses chapter_index = open_index, title = "", source_start = "".\n'
+    )
+    chapter_start_rule = (
+        "4. When a listed chapter begins, emit a segment for its listed chapter_index and a short verbatim source quote in the SOURCE_START marker. The stored title comes from the TOC; do not repeat it in the body.\n"
+        if marker_delimited
+        else "4. When a listed chapter begins, emit a new segment with its listed chapter_index, its listed title, and a short verbatim source_start quote from the chunk. Do NOT repeat the chapter title or a 'Chapter N' / 'ምዕራፍ N' label at the top of markdown (the app displays the stored title).\n"
+    )
+    output_format_rule = (
+        "8. Return ONLY plain Markdown segment envelopes, with no JSON, code fences, or commentary. For each segment use exactly:\n"
+        "<<<SEGMENT chapter_index=1>>>\n<<<SOURCE_START>>>short exact source quote<<<END_SOURCE_START>>>\n"
+        "Markdown body\n<<<END_SEGMENT>>>. Omit the SOURCE_START line for a continuation of the open chapter and for chapter_index=null. Use chapter_index=null for droppable matter. Emit one complete envelope per segment, including an empty null segment when the chunk is entirely droppable."
+        if marker_delimited
+        else '8. Return ONLY valid JSON matching: {"segments": [{"chapter_index": integer|null, "title": string, "source_start": string, "markdown": string}]}.'
+    )
     system_instruction = (
         task_intro
         + _prose_language_policy(language_mode, translate_to_amharic=translate_to_amharic)
@@ -274,23 +292,20 @@ def structured_chunk_messages(
         + _chunk_boundary_policy()
         + "\n"
         + body_policy
-        + "\nCHAPTER MAPPING & OUTPUT SCHEMA:\n"
+        + "\nCHAPTER MAPPING & OUTPUT FORMAT:\n"
         "1. Use the Allowed TOC Chapter Window below to assign segments. OCR may distort, wrap, or omit printed "
         "chapter headings—use wording, topic shift, and TOC order together.\n"
-        '2. Text continuing the currently open chapter uses chapter_index = open_index, title = "", source_start = "".\n'
-        "3. A repeated running header, author line, or cross-reference is NOT a new chapter. When uncertain mid-book, "
-        "continue the open chapter instead of inventing a split.\n"
-        "4. When a listed chapter begins, emit a new segment with its listed chapter_index, its listed title, and a "
-        "short verbatim source_start quote from the chunk. Do NOT repeat the chapter title or a 'Chapter N' / 'ምዕራፍ N' "
-        "label at the top of markdown (the app displays the stored title).\n"
-        "5. Keep chapter_index values strictly non-decreasing and within the Allowed TOC Chapter Window.\n"
-        "6. Front matter BEFORE Chapter 1 (cover, title page, copyright, dedication, preface, foreword, TOC) and back "
-        "matter AFTER the final chapter (index, ads, colophon) MUST use chapter_index = null. Mid-book text between "
-        "chapters belongs to the open chapter, never null.\n"
-        '7. If the entire chunk contains only droppable front/back matter, page chrome, or unreadable noise, return '
-        'one segment with chapter_index = null and markdown = "".\n'
-        '8. Return ONLY valid JSON matching: {"segments": [{"chapter_index": integer|null, "title": string, '
-        '"source_start": string, "markdown": string}]}.'
+        + continuation_rule
+        + "3. A repeated running header, author line, or cross-reference is NOT a new chapter. When uncertain mid-book, "
+        + "continue the open chapter instead of inventing a split.\n"
+        + chapter_start_rule
+        + "5. Keep chapter_index values strictly non-decreasing and within the Allowed TOC Chapter Window.\n"
+        + "6. Front matter BEFORE Chapter 1 (cover, title page, copyright, dedication, preface, foreword, TOC) and back "
+        + "matter AFTER the final chapter (index, ads, colophon) MUST use chapter_index = null. Mid-book text between "
+        + "chapters belongs to the open chapter, never null.\n"
+        + '7. If the entire chunk contains only droppable front/back matter, page chrome, or unreadable noise, return '
+        + ('one empty null segment envelope.\n' if marker_delimited else 'one segment with chapter_index = null and markdown = "".\n')
+        + output_format_rule
     )
 
     user_prompt = (
@@ -320,6 +335,7 @@ def structured_chunk_prompt(
     page_hint_slack_pages: int = 3,
     translate_to_amharic: bool = False,
     processing_mode: str = ProcessingMode.STANDARD,
+    marker_delimited: bool = False,
 ) -> str:
     sys_msg, user_msg = structured_chunk_messages(
         chunk_md=chunk_md,
@@ -335,6 +351,7 @@ def structured_chunk_prompt(
         page_hint_slack_pages=page_hint_slack_pages,
         translate_to_amharic=translate_to_amharic,
         processing_mode=processing_mode,
+        marker_delimited=marker_delimited,
     )
     return f"{sys_msg}\n\n{user_msg}"
 

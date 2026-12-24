@@ -25,8 +25,9 @@ from worker.formatter_errors import (
 )
 from worker.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
 from worker.groq_token_budget import (
-    estimate_prompt_tokens,
+    AdaptivePromptTokenEstimator,
     fit_completion_tokens_to_remaining_tpm,
+    is_groq_tpd_limit,
     parse_groq_tpm_window,
 )
 from worker.language_detection import (
@@ -37,7 +38,6 @@ from worker.language_detection import (
 )
 from worker.prompts import (
     METADATA_SCHEMA,
-    STRUCTURED_CHUNK_SCHEMA,
     TOC_EXTRACTION_SCHEMA,
     heading_selection_prompt,
     metadata_prompt,
@@ -60,7 +60,7 @@ DEFAULT_TPM_LIMIT = 8000
 DEFAULT_TPM_SAFETY_MARGIN = 512
 MIN_REQUEST_COMPLETION_TOKENS = 256
 MIN_STRUCTURED_COMPLETION_TOKENS = 1536
-METADATA_MAX_COMPLETION_TOKENS = 512
+METADATA_MAX_COMPLETION_TOKENS = 1536
 TOC_MAX_COMPLETION_TOKENS = 1024
 STRUCTURED_MAX_COMPLETION_TOKENS = 4096
 DEFAULT_BACKOFF_SECONDS = (2.0, 4.0, 8.0, 16.0)
@@ -83,6 +83,10 @@ _KEY_ENV_NAMES = (
     "GROQ_API10_KEY",
     # "GROQ_API11_KEY",
     # "GROQ_API12_KEY",
+)
+
+_STRICT_JSON_SCHEMA_MODELS = frozenset(
+    {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
 )
 
 _SCHEMA_TYPE_NAMES = {
@@ -109,6 +113,10 @@ class GroqRateLimitError(GroqError):
     def __init__(self, message: str, diagnostics: Optional[Mapping[str, object]] = None) -> None:
         super().__init__(message)
         self.diagnostics = dict(diagnostics or {})
+
+
+class GroqDailyQuotaExceededError(GroqRateLimitError):
+    """Groq reports that a model's daily token quota has been exhausted."""
 
 
 class GroqRequestTooLargeError(GroqError, FormatterRequestTooLargeError):
@@ -188,6 +196,8 @@ class GroqTruncatedResponseError(
 def _failure_kind(exc: Exception) -> str:
     if isinstance(exc, GroqRequestTooLargeError):
         return "request_too_large"
+    if isinstance(exc, GroqDailyQuotaExceededError):
+        return "daily_token_quota"
     if isinstance(exc, GroqRetryWindowExceededError):
         return "retry_window_exhausted"
     if isinstance(exc, GroqTruncatedResponseError):
@@ -309,6 +319,11 @@ def _retry_after_seconds(diagnostics: Mapping[str, object]) -> Optional[float]:
 
 def _classify_rate_limit(diagnostics: Mapping[str, object], cause: str) -> GroqError:
     provider_code = str(diagnostics.get("provider_code") or "").lower()
+    if is_groq_tpd_limit(diagnostics):
+        return GroqDailyQuotaExceededError(
+            f"Groq's daily model token quota is exhausted: {cause}",
+            {**diagnostics, "quota_period": "day"},
+        )
     if provider_code == "rate_limit_exceeded":
         tpm_window = parse_groq_tpm_window(diagnostics)
         if (
@@ -375,6 +390,93 @@ def _parse_json(raw: str, label: str, expect_array: bool = False) -> Any:
         label=label,
         expect_array=expect_array,
     )
+
+
+_SEGMENT_MARKER_RE = re.compile(
+    r"^[ \t]*<<<SEGMENT chapter_index=(null|-?\d+)[>]{3}[ \t]*$",
+    re.MULTILINE,
+)
+_SEGMENT_END_MARKER_RE = re.compile(
+    r"^[ \t]*<<<END_SEGMENT>>>[ \t]*$",
+    re.MULTILINE,
+)
+_SOURCE_START_MARKER_RE = re.compile(
+    r"^<<<SOURCE_START>>>([^\r\n]*?)<<<END_SOURCE_START>>>[ \t]*(?:\r?\n|$)"
+)
+
+
+def _parse_marked_segments(
+    raw: str,
+    window_entries: Sequence["TocEntry"],
+    open_index: Optional[int],
+) -> dict[str, Any]:
+    """Parse Groq's plain-text segment envelopes without JSON-encoding book text."""
+    markers = list(_SEGMENT_MARKER_RE.finditer(raw))
+    if not markers:
+        raise GroqMalformedResponseError(
+            "Groq structured chunk response is missing segment markers."
+        )
+    if raw[: markers[0].start()].strip():
+        raise GroqMalformedResponseError(
+            "Groq structured chunk response contains text before its first segment marker."
+        )
+
+    titles = {entry.index: entry.title for entry in window_entries}
+    segments: list[dict[str, Any]] = []
+    for marker_index, marker in enumerate(markers):
+        next_start = (
+            markers[marker_index + 1].start()
+            if marker_index + 1 < len(markers)
+            else len(raw)
+        )
+        end_markers = list(_SEGMENT_END_MARKER_RE.finditer(raw, marker.end(), next_start))
+        if not end_markers:
+            raise GroqMalformedResponseError(
+                "Groq structured chunk response has an unterminated segment."
+            )
+        end_marker = end_markers[0]
+        if raw[end_marker.end() : next_start].strip():
+            raise GroqMalformedResponseError(
+                "Groq structured chunk response contains text outside a segment."
+            )
+
+        body = raw[marker.end() : end_marker.start()].lstrip("\r\n")
+        raw_index = marker.group(1)
+        chapter_index = None if raw_index == "null" else int(raw_index)
+        source_start = ""
+        source_marker_present = "<<<SOURCE_START>>>" in body
+        if source_marker_present:
+            source_match = _SOURCE_START_MARKER_RE.match(body.lstrip())
+            if source_match is None:
+                raise GroqMalformedResponseError(
+                    "Groq structured chunk response has a malformed source-start marker."
+                )
+            source_start = source_match.group(1).strip()
+            body = body.lstrip()[source_match.end() :]
+        elif "<<<END_SOURCE_START>>>" in body:
+            raise GroqMalformedResponseError(
+                "Groq structured chunk response has a malformed source-start marker."
+            )
+
+        if chapter_index is None and source_marker_present:
+            raise GroqMalformedResponseError(
+                "A null chapter segment cannot contain a source-start quote."
+            )
+        if chapter_index is not None and chapter_index != open_index and not source_start:
+            raise GroqMalformedResponseError(
+                "A new chapter segment is missing its source-start quote."
+            )
+
+        segments.append(
+            {
+                "chapter_index": chapter_index,
+                "title": titles.get(chapter_index, "") if chapter_index is not None else "",
+                "source_start": source_start,
+                "markdown": body.strip(),
+            }
+        )
+
+    return {"segments": segments}
 
 
 @dataclass(frozen=True)
@@ -508,6 +610,7 @@ class GroqFormatter:
         self._backoff_seconds = backoff_seconds
         self._clock = clock_fn
         self._retry_observer: Optional[Callable[[dict[str, object]], None]] = None
+        self._prompt_token_estimator = AdaptivePromptTokenEstimator()
         self._language_mode = LANGUAGE_MIXED
         self._source_mode = "mixed"
 
@@ -554,13 +657,22 @@ class GroqFormatter:
             wire_schema, wrapped_array = _schema_for_groq(response_schema)
         wire_prompt = prompt
         if wrapped_array:
-            wire_prompt += (
-                "\n\nReturn the requested array as the value of a single top-level JSON "
-                "object property named items. Do not add any other properties."
-            )
+            if self._config.model in _STRICT_JSON_SCHEMA_MODELS:
+                wire_prompt = re.sub(
+                    r"Return ONLY a JSON array",
+                    "Return ONLY a JSON object with one property named items whose value is the requested JSON array",
+                    wire_prompt,
+                    count=1,
+                )
+                wire_prompt += "\nThe top-level object must contain only the items array."
+            else:
+                wire_prompt += (
+                    "\n\nReturn the requested array as the value of a single top-level JSON "
+                    "object property named items. Do not add any other properties."
+                )
 
         estimate_input = wire_prompt
-        estimated_prompt_tokens = estimate_prompt_tokens(estimate_input)
+        estimated_prompt_tokens = self._prompt_token_estimator.estimate(estimate_input)
         is_structured_chunk = request_label.startswith("structured_chunk=")
         if request_label == "metadata":
             stage_completion_cap = METADATA_MAX_COMPLETION_TOKENS
@@ -609,6 +721,9 @@ class GroqFormatter:
         last_error: Optional[Exception] = None
         last_key_slot = "unknown_key_slot"
         retry_window_exhausted = False
+        daily_quota_keys: set[str] = set()
+        daily_quota_retry_after: list[float] = []
+        daily_quota_exhausted = False
         for round_index in range(rounds):
             round_retry_after: Optional[float] = None
             if self._clock() >= retry_deadline:
@@ -621,6 +736,8 @@ class GroqFormatter:
                     retry_window_exhausted = True
                     break
                 api_key = self._pool.next_key()
+                if api_key in daily_quota_keys:
+                    continue
                 key_slot = self._pool.label_for(api_key)
                 last_key_slot = key_slot
                 api_attempt += 1
@@ -676,48 +793,53 @@ class GroqFormatter:
                     last_error = exc
                     cause = _provider_cause(exc.diagnostics) if exc.diagnostics else _safe_text(exc)
                     provider_retry_after = _retry_after_seconds(exc.diagnostics)
-                    if provider_retry_after is not None:
-                        round_retry_after = max(
-                            round_retry_after or 0.0, provider_retry_after
-                        )
+                    if isinstance(exc, GroqDailyQuotaExceededError):
+                        daily_quota_keys.add(api_key)
+                        if provider_retry_after is not None:
+                            daily_quota_retry_after.append(provider_retry_after)
+                    else:
+                        if provider_retry_after is not None:
+                            round_retry_after = max(
+                                round_retry_after or 0.0, provider_retry_after
+                            )
 
-                    tpm_window = parse_groq_tpm_window(exc.diagnostics)
-                    if tpm_window is not None and tpm_window.remaining_tokens is not None:
-                        adjusted_cap = fit_completion_tokens_to_remaining_tpm(
-                            current_completion_tokens=request_completion_tokens,
-                            estimated_prompt_tokens=estimated_prompt_tokens,
-                            remaining_tokens=tpm_window.remaining_tokens,
-                            safety_margin=self._config.tpm_safety_margin,
-                            minimum_completion_tokens=min_completion_tokens,
-                        )
-                        if (
-                            adjusted_cap is not None
-                            and adjusted_cap < request_completion_tokens
-                        ):
-                            logger.info(
-                                "Reducing Groq completion budget after live TPM feedback: "
-                                "request=%s key_slot=%s remaining_tokens=%d "
-                                "estimated_prompt_tokens=%d old_cap=%d new_cap=%d",
-                                request_label,
-                                key_slot,
-                                tpm_window.remaining_tokens,
-                                estimated_prompt_tokens,
-                                request_completion_tokens,
-                                adjusted_cap,
+                        tpm_window = parse_groq_tpm_window(exc.diagnostics)
+                        if tpm_window is not None and tpm_window.remaining_tokens is not None:
+                            adjusted_cap = fit_completion_tokens_to_remaining_tpm(
+                                current_completion_tokens=request_completion_tokens,
+                                estimated_prompt_tokens=estimated_prompt_tokens,
+                                remaining_tokens=tpm_window.remaining_tokens,
+                                safety_margin=self._config.tpm_safety_margin,
+                                minimum_completion_tokens=min_completion_tokens,
                             )
-                            request_completion_tokens = adjusted_cap
-                        elif adjusted_cap is None:
-                            logger.info(
-                                "Waiting for Groq TPM window reset instead of shrinking completion budget below floor: "
-                                "request=%s key_slot=%s remaining_tokens=%d "
-                                "estimated_prompt_tokens=%d floor=%d current_cap=%d",
-                                request_label,
-                                key_slot,
-                                tpm_window.remaining_tokens,
-                                estimated_prompt_tokens,
-                                min_completion_tokens,
-                                request_completion_tokens,
-                            )
+                            if (
+                                adjusted_cap is not None
+                                and adjusted_cap < request_completion_tokens
+                            ):
+                                logger.info(
+                                    "Reducing Groq completion budget after live TPM feedback: "
+                                    "request=%s key_slot=%s remaining_tokens=%d "
+                                    "estimated_prompt_tokens=%d old_cap=%d new_cap=%d",
+                                    request_label,
+                                    key_slot,
+                                    tpm_window.remaining_tokens,
+                                    estimated_prompt_tokens,
+                                    request_completion_tokens,
+                                    adjusted_cap,
+                                )
+                                request_completion_tokens = adjusted_cap
+                            elif adjusted_cap is None:
+                                logger.info(
+                                    "Waiting for Groq TPM window reset instead of shrinking completion budget below floor: "
+                                    "request=%s key_slot=%s remaining_tokens=%d "
+                                    "estimated_prompt_tokens=%d floor=%d current_cap=%d",
+                                    request_label,
+                                    key_slot,
+                                    tpm_window.remaining_tokens,
+                                    estimated_prompt_tokens,
+                                    min_completion_tokens,
+                                    request_completion_tokens,
+                                )
 
                     retry_details: dict[str, object] = {
                         **exc.diagnostics,
@@ -771,6 +893,9 @@ class GroqFormatter:
                         )
                     raise
 
+            if self._pool.size > 0 and len(daily_quota_keys) >= self._pool.size:
+                daily_quota_exhausted = True
+                break
             if retry_window_exhausted:
                 break
             if round_index < len(self._backoff_seconds):
@@ -785,6 +910,19 @@ class GroqFormatter:
                     break
                 self._sleep(min(delay, remaining_seconds))
 
+        if daily_quota_exhausted and isinstance(last_error, GroqDailyQuotaExceededError):
+            diagnostics = {
+                **last_error.diagnostics,
+                "quota_period": "day",
+                "exhausted_key_count": len(daily_quota_keys),
+            }
+            if daily_quota_retry_after:
+                diagnostics["retry_after"] = min(daily_quota_retry_after)
+            last_error = GroqDailyQuotaExceededError(
+                "Groq's daily model token quota is exhausted for every configured key; "
+                "retry after the provider's quota reset.",
+                diagnostics,
+            )
         if last_error is not None and self._clock() >= retry_deadline:
             retry_window_exhausted = True
         previous_error = last_error
@@ -829,6 +967,8 @@ class GroqFormatter:
                 logger.exception("AI final-failure observer failed.")
         if retry_window_error is not None:
             raise retry_window_error from previous_error
+        if isinstance(last_error, GroqDailyQuotaExceededError):
+            raise last_error
         raise GroqError(
             f"All Groq API keys failed or were rate-limited: {_safe_text(last_error)}"
         ) from last_error
@@ -855,9 +995,21 @@ class GroqFormatter:
             ),
         }
         if response_schema is not None:
-            # Use json_object mode instead of strict json_schema decoding so Groq does not
-            # hard-reject borderline outputs with HTTP 400 before Python validation runs.
-            body["response_format"] = {"type": "json_object"}
+            if self._config.model in _STRICT_JSON_SCHEMA_MODELS:
+                schema_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", request_label).strip("_")[:64]
+                body["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": schema_name or "groq_response",
+                        "strict": True,
+                        "schema": response_schema,
+                    },
+                }
+            else:
+                body["response_format"] = {"type": "json_object"}
+        if self._config.model in _STRICT_JSON_SCHEMA_MODELS:
+            body["reasoning_effort"] = "low"
+            body["include_reasoning"] = False
         client = self._client.with_options(
             api_key=api_key,
             timeout=timeout_seconds,
@@ -930,8 +1082,31 @@ class GroqFormatter:
         text = content.strip() if isinstance(content, str) else ""
         finish_reason = str(getattr(choice, "finish_reason", None) or "unknown")
 
+        usage = getattr(completion, "usage", None)
+        prompt_tokens = getattr(usage, "prompt_tokens", None)
+        if isinstance(prompt_tokens, int) and not isinstance(prompt_tokens, bool):
+            calibration = self._prompt_token_estimator.observe(prompt, prompt_tokens)
+            if calibration is not None:
+                estimated_before, estimated_after, scale = calibration
+                logger.info(
+                    "Groq prompt token calibration: request=%s actual_prompt_tokens=%d "
+                    "estimated_before=%d estimated_after=%d scale=%.3f",
+                    request_label,
+                    prompt_tokens,
+                    estimated_before,
+                    estimated_after,
+                    scale,
+                )
+            else:
+                logger.info(
+                    "Groq prompt token usage: request=%s actual_prompt_tokens=%d "
+                    "estimator_scale=%.3f",
+                    request_label,
+                    prompt_tokens,
+                    self._prompt_token_estimator.scale,
+                )
+
         if self._config.diagnostics_enabled:
-            usage = getattr(completion, "usage", None)
             completion_details = getattr(usage, "completion_tokens_details", None)
             logger.info(
                 "Groq response diagnostics: model=%s request=%s semantic_attempt=%d api_attempt=%d elapsed_ms=%d finish_reason=%s choices=%d input_tokens=%s output_tokens=%s reasoning_tokens=%s total_tokens=%s response_chars=%d rate_remaining_requests=%s rate_remaining_tokens=%s",
@@ -1110,6 +1285,7 @@ class GroqFormatter:
             previous_tail=previous_tail,
             page_hint_slack_pages=PAGE_HINT_SLACK_PAGES,
             processing_mode=getattr(self, "_processing_mode", "standard"),
+            marker_delimited=True,
         )
         pages = [int(page) for page in re.findall(r"<!--\s*page\s+(\d+)\s*-->", chunk_md)]
         page_range = f"{min(pages)}-{max(pages)}" if pages else "not present"
@@ -1127,13 +1303,11 @@ class GroqFormatter:
         raw = self.generate_text(
             prompt,
             temperature=temperature,
-            response_schema=STRUCTURED_CHUNK_SCHEMA,
+            response_schema=None,
             request_label=f"structured_chunk={chunk_index + 1}/{total_chunks}",
             semantic_attempt=request_attempt,
         )
-        parsed = _parse_json(raw, "structured chunk")
-        if not isinstance(parsed, dict) or not isinstance(parsed.get("segments"), list):
-            raise GroqMalformedResponseError("Groq structured response missing 'segments' list.")
+        parsed = _parse_marked_segments(raw, window_entries, open_index)
         logger.info(
             "PDF Groq output chunk=%d/%d segments=%d",
             chunk_index + 1,

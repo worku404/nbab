@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -33,8 +34,69 @@ def estimate_prompt_tokens(text: str) -> int:
     return int(estimate * 1.25 + 32)
 
 
+class AdaptivePromptTokenEstimator:
+    """Calibrate the local prompt estimate using Groq's observed prompt-token usage."""
+
+    def __init__(
+        self,
+        *,
+        min_scale: float = 0.70,
+        max_scale: float = 2.0,
+        safety_factor: float = 1.10,
+        smoothing: float = 0.5,
+    ) -> None:
+        self._scale = 1.0
+        self._min_scale = min_scale
+        self._max_scale = max_scale
+        self._safety_factor = safety_factor
+        self._smoothing = smoothing
+        self._observations = 0
+
+    @property
+    def scale(self) -> float:
+        return self._scale
+
+    def estimate(self, text: str) -> int:
+        return max(1, math.ceil(estimate_prompt_tokens(text) * self._scale))
+
+    def observe(self, text: str, actual_prompt_tokens: int) -> tuple[int, int, float] | None:
+        """Return estimates before/after learning from a sufficiently large real prompt."""
+        if isinstance(actual_prompt_tokens, bool) or actual_prompt_tokens <= 0:
+            return None
+        baseline = estimate_prompt_tokens(text)
+        if baseline < 128:
+            return None
+
+        estimated_before = self.estimate(text)
+        target_scale = (actual_prompt_tokens / baseline) * self._safety_factor
+        target_scale = min(self._max_scale, max(self._min_scale, target_scale))
+        if self._observations == 0:
+            self._scale = target_scale
+        else:
+            self._scale = (
+                self._scale * (1.0 - self._smoothing)
+                + target_scale * self._smoothing
+            )
+        self._observations += 1
+        return estimated_before, self.estimate(text), self._scale
+
+
+def is_groq_tpd_limit(diagnostics: Mapping[str, object]) -> bool:
+    """Return True when Groq explicitly reports a tokens-per-day quota limit."""
+    message = str(diagnostics.get("provider_message") or "")
+    return bool(
+        re.search(
+            r"\bTPD\b|tokens?\s+per\s+day|daily\s+token(?:s)?\s+(?:quota|limit)",
+            message,
+            re.IGNORECASE,
+        )
+    )
+
+
 def parse_groq_tpm_window(diagnostics: Mapping[str, object]) -> GroqTpmWindow | None:
-    """Extract the live token window from Groq's error message and rate headers."""
+    """Extract the live per-minute token window, excluding daily quotas."""
+    if is_groq_tpd_limit(diagnostics):
+        return None
     message = str(diagnostics.get("provider_message") or "")
     has_tpm_context = bool(
         re.search(r"\bTPM\b|tokens?\s+per\s+minute", message, re.IGNORECASE)
