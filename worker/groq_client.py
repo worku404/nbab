@@ -59,6 +59,7 @@ DEFAULT_MAX_COMPLETION_TOKENS = 8192
 DEFAULT_TPM_LIMIT = 8000
 DEFAULT_TPM_SAFETY_MARGIN = 512
 MIN_REQUEST_COMPLETION_TOKENS = 256
+MIN_STRUCTURED_COMPLETION_TOKENS = 1536
 METADATA_MAX_COMPLETION_TOKENS = 512
 TOC_MAX_COMPLETION_TOKENS = 1024
 STRUCTURED_MAX_COMPLETION_TOKENS = 4096
@@ -559,17 +560,21 @@ class GroqFormatter:
             )
 
         estimate_input = wire_prompt
-        if wire_schema is not None:
-            estimate_input += json.dumps(wire_schema, ensure_ascii=False)
         estimated_prompt_tokens = estimate_prompt_tokens(estimate_input)
+        is_structured_chunk = request_label.startswith("structured_chunk=")
         if request_label == "metadata":
             stage_completion_cap = METADATA_MAX_COMPLETION_TOKENS
         elif request_label.startswith("toc"):
             stage_completion_cap = TOC_MAX_COMPLETION_TOKENS
-        elif request_label.startswith("structured_chunk="):
+        elif is_structured_chunk:
             stage_completion_cap = STRUCTURED_MAX_COMPLETION_TOKENS
         else:
             stage_completion_cap = min(2048, self._config.max_completion_tokens)
+        min_completion_tokens = (
+            MIN_STRUCTURED_COMPLETION_TOKENS
+            if is_structured_chunk
+            else MIN_REQUEST_COMPLETION_TOKENS
+        )
         requested_completion_cap = min(
             self._config.max_completion_tokens,
             max_completion_tokens if max_completion_tokens is not None else stage_completion_cap,
@@ -579,14 +584,15 @@ class GroqFormatter:
             - self._config.tpm_safety_margin
             - estimated_prompt_tokens
         )
-        if available_completion_tokens < MIN_REQUEST_COMPLETION_TOKENS:
+        if available_completion_tokens < min_completion_tokens:
             diagnostics = {
                 "estimated_prompt_tokens": estimated_prompt_tokens,
                 "rate_limit_tokens": self._config.tpm_limit,
             }
             raise GroqRequestTooLargeError(
                 f"Estimated Groq prompt is too large for the configured "
-                f"{self._config.tpm_limit}-token TPM budget ({estimated_prompt_tokens} estimated input tokens).",
+                f"{self._config.tpm_limit}-token TPM budget ({estimated_prompt_tokens} estimated input tokens; "
+                f"need at least {min_completion_tokens} completion tokens).",
                 diagnostics,
             )
         request_completion_tokens = min(
@@ -682,7 +688,7 @@ class GroqFormatter:
                             estimated_prompt_tokens=estimated_prompt_tokens,
                             remaining_tokens=tpm_window.remaining_tokens,
                             safety_margin=self._config.tpm_safety_margin,
-                            minimum_completion_tokens=MIN_REQUEST_COMPLETION_TOKENS,
+                            minimum_completion_tokens=min_completion_tokens,
                         )
                         if (
                             adjusted_cap is not None
@@ -700,6 +706,18 @@ class GroqFormatter:
                                 adjusted_cap,
                             )
                             request_completion_tokens = adjusted_cap
+                        elif adjusted_cap is None:
+                            logger.info(
+                                "Waiting for Groq TPM window reset instead of shrinking completion budget below floor: "
+                                "request=%s key_slot=%s remaining_tokens=%d "
+                                "estimated_prompt_tokens=%d floor=%d current_cap=%d",
+                                request_label,
+                                key_slot,
+                                tpm_window.remaining_tokens,
+                                estimated_prompt_tokens,
+                                min_completion_tokens,
+                                request_completion_tokens,
+                            )
 
                     retry_details: dict[str, object] = {
                         **exc.diagnostics,
@@ -837,14 +855,9 @@ class GroqFormatter:
             ),
         }
         if response_schema is not None:
-            body["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "nebab_response",
-                    "strict": True,
-                    "schema": response_schema,
-                },
-            }
+            # Use json_object mode instead of strict json_schema decoding so Groq does not
+            # hard-reject borderline outputs with HTTP 400 before Python validation runs.
+            body["response_format"] = {"type": "json_object"}
         client = self._client.with_options(
             api_key=api_key,
             timeout=timeout_seconds,

@@ -204,23 +204,32 @@ class _LanguageSelector extends StatelessWidget {
     final colors = theme.colorScheme;
     return InkWell(
       borderRadius: BorderRadius.circular(999),
+      splashFactory: InkRipple.splashFactory,
       onTap: () => onChanged(value),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-        padding: const EdgeInsets.symmetric(horizontal: 9),
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        constraints: const BoxConstraints(minWidth: 34, minHeight: 32),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: selected ? colors.onSurface : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected
+                ? colors.onSurface
+                : Colors.transparent,
+          ),
         ),
-        child: Text(
-          label,
-          style: theme.textTheme.labelMedium?.copyWith(
+        child: AnimatedDefaultTextStyle(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
+          style: (theme.textTheme.labelMedium ?? const TextStyle()).copyWith(
             color: selected ? colors.surface : colors.onSurfaceVariant,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
             fontSize: 12,
           ),
+          child: Text(label),
         ),
       ),
     );
@@ -296,35 +305,45 @@ class _BottomNavItem extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final color = active ? colors.primary : colors.onSurfaceVariant;
     return InkWell(
+      splashFactory: InkRipple.splashFactory,
+      highlightColor: colors.primary.withValues(alpha: 0.06),
       onTap: () => onSelected(index),
       child: Stack(
         alignment: Alignment.topCenter,
         children: [
-          if (active)
-            Container(
-              width: 30,
-              height: 3,
-              decoration: BoxDecoration(
-                color: colors.primary,
-                borderRadius: const BorderRadius.vertical(
-                  bottom: Radius.circular(3),
-                ),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            width: active ? 28 : 0,
+            height: 3,
+            decoration: BoxDecoration(
+              color: active ? colors.primary : Colors.transparent,
+              borderRadius: const BorderRadius.vertical(
+                bottom: Radius.circular(3),
               ),
             ),
+          ),
           Padding(
-            padding: const EdgeInsets.only(top: 7, bottom: 3),
+            padding: const EdgeInsets.only(top: 8, bottom: 4),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(active ? item.$2 : item.$1, size: 21, color: color),
+                AnimatedScale(
+                  scale: active ? 1.05 : 1.0,
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOutCubic,
+                  child: Icon(active ? item.$2 : item.$1, size: 21, color: color),
+                ),
                 const SizedBox(height: 2),
-                Text(
-                  localized(language, item.$3, item.$4),
+                AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOutCubic,
                   style: TextStyle(
                     color: color,
                     fontSize: 11,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                   ),
+                  child: Text(localized(language, item.$3, item.$4)),
                 ),
               ],
             ),

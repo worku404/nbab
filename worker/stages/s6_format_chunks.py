@@ -26,6 +26,7 @@ from worker.stages.events import emit_event
 
 logger = logging.getLogger(__name__)
 MAX_BISECT_DEPTH = 2
+MIN_VALIDATION_BISECT_CHARS = 1500
 
 
 def validation_kind(exc: Exception) -> str:
@@ -302,13 +303,26 @@ def process_chunk_with_recovery(
         except (FormatterMalformedResponseError, ChunkValidationError) as retry_exc:
             if expected_segment_indices is not None:
                 raise
-            bisected = _run_bisected(validation_kind(retry_exc))
+            bisected = None
+            chunk_len = len(chunk_md.strip())
+            if chunk_len >= MIN_VALIDATION_BISECT_CHARS:
+                bisected = _run_bisected(validation_kind(retry_exc))
+            else:
+                logger.warning(
+                    "Skipping validation bisection for small chunk %d/%d (%d chars < %d) "
+                    "to avoid multiplying prompt overhead.",
+                    chunk_index + 1,
+                    total_chunks,
+                    chunk_len,
+                    MIN_VALIDATION_BISECT_CHARS,
+                )
             if bisected is not None:
                 return bisected
             logger.warning(
-                "PDF chunk %d/%d failed after retry and bisection (%s); retaining raw text for review.",
+                "PDF chunk %d/%d failed after retry%s (%s); retaining raw text for review.",
                 chunk_index + 1,
                 total_chunks,
+                " and bisection" if chunk_len >= MIN_VALIDATION_BISECT_CHARS else "",
                 retry_exc,
             )
             emit_event(

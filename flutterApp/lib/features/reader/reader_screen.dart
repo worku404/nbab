@@ -2347,7 +2347,7 @@ class _ReaderFloatingButton extends StatelessWidget {
         style: IconButton.styleFrom(
           foregroundColor: colors.onSurface,
           fixedSize: const Size(52, 52),
-          side: BorderSide(color: colors.outline),
+          shape: const CircleBorder(),
         ),
         icon: child,
       ),

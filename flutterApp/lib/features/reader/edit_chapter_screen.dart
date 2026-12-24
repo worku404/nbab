@@ -1460,6 +1460,29 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
                   'author_en' => 'የእንግሊዝኛ ደራሲ',
                   _ => 'የእንግሊዝኛ መግለጫ',
                 }),
+                alignLabelWithHint: field.$3,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(
+                    color: Theme.of(context).colorScheme.primary,
+                    width: 1.5,
+                  ),
+                ),
+                disabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 10),

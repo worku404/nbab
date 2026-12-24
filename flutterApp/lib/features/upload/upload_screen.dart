@@ -1036,9 +1036,13 @@ class _UploadScreenState extends State<UploadScreen>
   }
 
   String _activityTime(Map<String, dynamic> event) {
-    final raw = event['created_at'] as String? ?? '';
+    final raw = (event['created_at'] as String? ?? '').trim();
     if (raw.isEmpty) return '';
-    final normalized = raw.contains('T') ? raw : raw.replaceFirst(' ', 'T');
+    var normalized = raw.contains('T') ? raw : raw.replaceFirst(' ', 'T');
+    final hasTimezone = RegExp(
+      r'(?:[Zz]|[+-]\d{2}:?\d{2})$',
+    ).hasMatch(normalized);
+    if (!hasTimezone) normalized = '${normalized}Z';
     final timestamp = DateTime.tryParse(normalized);
     if (timestamp == null) return '';
     final local = timestamp.toLocal();

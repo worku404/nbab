@@ -1,5 +1,197 @@
 import 'package:material_ui/material_ui.dart';
 
+class _ButtonStyleSet {
+  const _ButtonStyleSet({
+    required this.filled,
+    required this.outlined,
+    required this.text,
+    required this.icon,
+    required this.elevated,
+  });
+
+  final FilledButtonThemeData filled;
+  final OutlinedButtonThemeData outlined;
+  final TextButtonThemeData text;
+  final IconButtonThemeData icon;
+  final ElevatedButtonThemeData elevated;
+
+  static _ButtonStyleSet build({
+    required Color primary,
+    required Color primaryStrong,
+    required Color onPrimary,
+    required Color surface,
+    required Color sunken,
+    required Color ink,
+    required Color inkMuted,
+    required Color border,
+    required Color borderStrong,
+    required bool dark,
+  }) {
+    const duration = Duration(milliseconds: 160);
+    final radius = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
+    final disabledBg = sunken;
+    final disabledFg = inkMuted.withValues(alpha: 0.65);
+
+    final filledStyle = ButtonStyle(
+      animationDuration: duration,
+      splashFactory: InkRipple.splashFactory,
+      minimumSize: const WidgetStatePropertyAll(Size(48, 46)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      ),
+      shape: WidgetStatePropertyAll(radius),
+      elevation: const WidgetStatePropertyAll(0),
+      shadowColor: const WidgetStatePropertyAll(Colors.transparent),
+      textStyle: const WidgetStatePropertyAll(
+        TextStyle(fontWeight: FontWeight.w600, fontSize: 14, letterSpacing: 0.1),
+      ),
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return disabledBg;
+        if (states.contains(WidgetState.pressed)) return primaryStrong;
+        if (states.contains(WidgetState.hovered)) {
+          return Color.lerp(primary, primaryStrong, 0.45)!;
+        }
+        return primary;
+      }),
+      foregroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return disabledFg;
+        return onPrimary;
+      }),
+      overlayColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.pressed)) {
+          return onPrimary.withValues(alpha: 0.14);
+        }
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
+          return onPrimary.withValues(alpha: 0.08);
+        }
+        return Colors.transparent;
+      }),
+      side: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return BorderSide(color: border);
+        }
+        if (states.contains(WidgetState.focused)) {
+          return BorderSide(color: ink.withValues(alpha: 0.5), width: 1.5);
+        }
+        return BorderSide.none;
+      }),
+    );
+
+    final outlinedStyle = ButtonStyle(
+      animationDuration: duration,
+      splashFactory: InkRipple.splashFactory,
+      minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      ),
+      shape: WidgetStatePropertyAll(radius),
+      elevation: const WidgetStatePropertyAll(0),
+      textStyle: const WidgetStatePropertyAll(
+        TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+      ),
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return surface.withValues(alpha: 0.55);
+        }
+        if (states.contains(WidgetState.pressed)) return sunken;
+        if (states.contains(WidgetState.hovered)) {
+          return Color.lerp(surface, sunken, 0.55)!;
+        }
+        return surface;
+      }),
+      foregroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return disabledFg;
+        if (states.contains(WidgetState.pressed)) return primaryStrong;
+        return ink;
+      }),
+      overlayColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.pressed)) {
+          return ink.withValues(alpha: dark ? 0.1 : 0.06);
+        }
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
+          return ink.withValues(alpha: dark ? 0.06 : 0.04);
+        }
+        return Colors.transparent;
+      }),
+      side: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return BorderSide(color: border.withValues(alpha: 0.7));
+        }
+        if (states.contains(WidgetState.pressed) ||
+            states.contains(WidgetState.focused)) {
+          return BorderSide(color: primary, width: 1.25);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return BorderSide(color: ink.withValues(alpha: 0.35));
+        }
+        return BorderSide(color: borderStrong);
+      }),
+    );
+
+    final textStyle = ButtonStyle(
+      animationDuration: duration,
+      splashFactory: InkRipple.splashFactory,
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      textStyle: const WidgetStatePropertyAll(
+        TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+      ),
+      foregroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return disabledFg;
+        if (states.contains(WidgetState.pressed)) return primaryStrong;
+        return primaryStrong;
+      }),
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.pressed)) {
+          return primary.withValues(alpha: dark ? 0.16 : 0.1);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return primary.withValues(alpha: dark ? 0.1 : 0.06);
+        }
+        return Colors.transparent;
+      }),
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+    );
+
+    final iconStyle = ButtonStyle(
+      animationDuration: duration,
+      splashFactory: InkRipple.splashFactory,
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.pressed)) {
+          return ink.withValues(alpha: dark ? 0.12 : 0.08);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return ink.withValues(alpha: dark ? 0.07 : 0.045);
+        }
+        return Colors.transparent;
+      }),
+      foregroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return disabledFg;
+        if (states.contains(WidgetState.pressed)) return primary;
+        return ink;
+      }),
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+    );
+
+    return _ButtonStyleSet(
+      filled: FilledButtonThemeData(style: filledStyle),
+      outlined: OutlinedButtonThemeData(style: outlinedStyle),
+      text: TextButtonThemeData(style: textStyle),
+      icon: IconButtonThemeData(style: iconStyle),
+      elevated: ElevatedButtonThemeData(style: filledStyle),
+    );
+  }
+}
+
+
 class AppTheme {
   static const paper = Color(0xFFF7F3EB);
   static const paperRaised = Color(0xFFFFFCF7);
@@ -40,6 +232,18 @@ class AppTheme {
     final border = dark ? darkRule : rule;
     final action = dark ? darkAccent : accent;
     final actionStrong = dark ? darkAccentStrong : accentStrong;
+    final buttons = _ButtonStyleSet.build(
+      primary: action,
+      primaryStrong: actionStrong,
+      onPrimary: dark ? darkPaper : paperRaised,
+      surface: surface,
+      sunken: sunken,
+      ink: foreground,
+      inkMuted: mutedForeground,
+      border: border,
+      borderStrong: dark ? darkRuleStrong : ruleStrong,
+      dark: dark,
+    );
     final scheme = ColorScheme(
       brightness: dark ? Brightness.dark : Brightness.light,
       primary: action,
@@ -129,30 +333,11 @@ class AppTheme {
           borderSide: BorderSide(color: action, width: 1.5),
         ),
       ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: action,
-          foregroundColor: dark ? darkPaper : paperRaised,
-          minimumSize: const Size(48, 46),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: foreground,
-          side: BorderSide(color: dark ? darkRuleStrong : ruleStrong),
-          minimumSize: const Size(44, 42),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      ),
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(foregroundColor: actionStrong),
-      ),
+      filledButtonTheme: buttons.filled,
+      outlinedButtonTheme: buttons.outlined,
+      textButtonTheme: buttons.text,
+      iconButtonTheme: buttons.icon,
+      elevatedButtonTheme: buttons.elevated,
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: action,
         linearTrackColor: sunken,
@@ -246,6 +431,18 @@ class ReaderPalette {
   ThemeData get themeData {
     final scheme = colorScheme;
     final base = brightness == Brightness.dark ? AppTheme.dark : AppTheme.light;
+    final buttons = _ButtonStyleSet.build(
+      primary: accent,
+      primaryStrong: accentStrong,
+      onPrimary: onAccent,
+      surface: raised,
+      sunken: sunk,
+      ink: ink,
+      inkMuted: inkFaint,
+      border: rule,
+      borderStrong: ruleStrong,
+      dark: brightness == Brightness.dark,
+    );
     return base.copyWith(
       brightness: brightness,
       colorScheme: scheme,
@@ -281,30 +478,11 @@ class ReaderPalette {
           borderRadius: BorderRadius.circular(16),
         ),
       ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: accent,
-          foregroundColor: onAccent,
-          minimumSize: const Size(48, 46),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: ink,
-          side: BorderSide(color: ruleStrong),
-          minimumSize: const Size(44, 42),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      ),
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(foregroundColor: accentStrong),
-      ),
+      filledButtonTheme: buttons.filled,
+      outlinedButtonTheme: buttons.outlined,
+      textButtonTheme: buttons.text,
+      iconButtonTheme: buttons.icon,
+      elevatedButtonTheme: buttons.elevated,
     );
   }
 }

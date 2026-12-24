@@ -28,7 +28,7 @@ String bookReadingTime(Map<String, dynamic> book, String language) {
   return '$hours h ${remaining.toString().padLeft(2, '0')} min';
 }
 
-class BookCard extends StatelessWidget {
+class BookCard extends StatefulWidget {
   const BookCard({
     required this.api,
     required this.database,
@@ -47,9 +47,23 @@ class BookCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<BookCard> createState() => _BookCardState();
+}
+
+class _BookCardState extends State<BookCard> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final book = widget.book;
+    final language = widget.language;
     final slug = book['slug'] as String? ?? '';
     final title = localizedBookText(book, 'title', language);
     final author = localizedBookText(book, 'author', language);
@@ -60,57 +74,70 @@ class BookCard extends StatelessWidget {
     final coverUrl = book['cover_thumb_url'] as String? ??
         book['cover_url'] as String?;
 
-    return Material(
-      color: colors.surface,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
+    return AnimatedScale(
+      scale: _pressed ? 0.985 : 1.0,
+      duration: const Duration(milliseconds: 130),
+      curve: Curves.easeOutCubic,
+      child: Material(
+        color: colors.surface,
         borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border.all(color: colors.outline),
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: colors.shadow.withValues(alpha: 0.035),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          splashFactory: InkRipple.splashFactory,
+          highlightColor: colors.onSurface.withValues(alpha: 0.03),
+          onHighlightChanged: _setPressed,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            curve: Curves.easeOutCubic,
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: _pressed
+                    ? colors.primary.withValues(alpha: 0.45)
+                    : colors.outline,
               ),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              AspectRatio(
-                aspectRatio: 4 / 3.4,
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      center: const Alignment(0, -0.25),
-                      radius: 1.15,
-                      colors: [
-                        colors.surface,
-                        colors.surfaceContainerHighest,
-                      ],
-                    ),
-                    border: Border(bottom: BorderSide(color: colors.outline)),
-                  ),
-                  padding: const EdgeInsets.all(11),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      BookCover(
-                        key: ValueKey('${slug}_${downloaded}_$coverUrl'),
-                        api: api,
-                        database: database,
-                        accountId: accountId,
-                        bookSlug: slug,
-                        remoteUrl: coverUrl,
-                        width: double.infinity,
-                        height: double.infinity,
-                        fit: BoxFit.contain,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: colors.shadow.withValues(alpha: _pressed ? 0.02 : 0.04),
+                  blurRadius: _pressed ? 2 : 6,
+                  offset: Offset(0, _pressed ? 1 : 2),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AspectRatio(
+                  aspectRatio: 4 / 3.4,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: const Alignment(0, -0.25),
+                        radius: 1.15,
+                        colors: [
+                          colors.surface,
+                          colors.surfaceContainerHighest,
+                        ],
                       ),
+                      border: Border(bottom: BorderSide(color: colors.outline)),
+                    ),
+                    padding: const EdgeInsets.all(11),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        BookCover(
+                          key: ValueKey('${slug}_${downloaded}_$coverUrl'),
+                          api: widget.api,
+                          database: widget.database,
+                          accountId: widget.accountId,
+                          bookSlug: slug,
+                          remoteUrl: coverUrl,
+                          width: double.infinity,
+                          height: double.infinity,
+                          fit: BoxFit.contain,
+                        ),
                       if (progress > 0)
                         Positioned(
                           top: 0,
@@ -200,6 +227,7 @@ class BookCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
