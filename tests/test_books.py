@@ -115,7 +115,7 @@ def test_books_catalog_pagination_and_details(client):
 
 
 def test_static_book_covers_are_resized_and_cacheable(client):
-    from app.routes import _book_cover_url
+    from app.web.helpers import _book_cover_url
 
     slug = 'rich-dad-poor-dad'
     with client.application.test_request_context():

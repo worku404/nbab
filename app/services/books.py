@@ -4,7 +4,7 @@ import re
 from typing import Any, Optional
 
 from app.services.markdown_renderer import render_markdown
-from app.services.book_repository import BookAccessPolicy, BookStatus
+from app.services.book_access import BookAccessPolicy, BookStatus
 
 
 DEFAULT_BOOK_SLUG = "the-48-laws-of-power"

@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 from flask import Blueprint, current_app, jsonify, make_response, request, url_for
 
 from app.request_context import viewer_context
-from app.services.book_repository import BookAccessPolicy
+from app.services.book_access import BookAccessPolicy
 
 bp = Blueprint('mobile', __name__)
 
@@ -62,7 +62,7 @@ def catalog_api():
         viewer_username=username,
         is_admin=is_admin,
     )
-    from app.routes import _build_book_card
+    from app.web.helpers import _build_book_card
 
     ui_lang = request.args.get('lang') or request.cookies.get('lang') or 'am'
     ui_lang = 'en' if ui_lang == 'en' else 'am'
