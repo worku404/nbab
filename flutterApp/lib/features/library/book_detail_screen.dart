@@ -247,6 +247,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
           database: widget.database,
           accountId: widget.accountId,
           bookSlug: widget.book['slug'] as String,
+          bookMetadata: widget.book,
           bookTitle: _bookTitle,
           canEdit: widget.book['can_edit'] == true,
           isDownloaded: _downloaded,

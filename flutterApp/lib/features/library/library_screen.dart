@@ -378,6 +378,9 @@ class _LibraryScreenState extends State<LibraryScreen>
           database: widget.database,
           accountId: widget.accountId,
           bookSlug: slug,
+          bookMetadata: manifest?['book'] is Map<String, dynamic>
+              ? manifest!['book'] as Map<String, dynamic>
+              : book,
           bookTitle: localizedBookText(book, 'title', widget.language),
           canEdit: book['can_edit'] == true,
           isDownloaded: book['is_downloaded'] == true,
@@ -465,6 +468,10 @@ class _LibraryScreenState extends State<LibraryScreen>
       }
 
       if (!mounted) return;
+      final manifestBook = manifest?['book'];
+      final bookMetadata = manifestBook is Map<String, dynamic>
+          ? manifestBook
+          : await widget.database.getBook(widget.accountId, reference.bookSlug);
       await Navigator.of(context).push<String>(
         MaterialPageRoute<String>(
           builder: (_) => EditChapterScreen(
@@ -473,6 +480,7 @@ class _LibraryScreenState extends State<LibraryScreen>
             chapterEditService: widget.chapterEditService,
             accountId: widget.accountId,
             bookSlug: reference.bookSlug,
+            bookMetadata: bookMetadata,
             chapterId: reference.chapterId,
             language: reference.language,
             title: content['title'] as String? ?? reference.title,

@@ -91,6 +91,8 @@ jobs:
           GROQ_MODEL: openai/gpt-oss-120b
           GROQ_TIMEOUT_SECONDS: "120"
           GROQ_MAX_RETRY_WINDOW_SECONDS: "600"
+          GROQ_TPM_LIMIT: "8000"
+          GROQ_TPM_SAFETY_MARGIN: "768"
         run: |
           pidstat -u -r -C 'python|tesseract' 15 &
           monitor_pid=$!

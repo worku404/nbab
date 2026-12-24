@@ -23,6 +23,7 @@ class PdfUploadService {
   Future<void> pickAndQueue({
     required String accountId,
     required String sourceLanguage,
+    String processingMode = 'standard',
     required Future<bool> Function(String filename, int fileSizeBytes) confirm,
   }) async {
     final selection = await FilePicker.platform.pickFiles(
@@ -72,6 +73,7 @@ class PdfUploadService {
         localPath: localPath,
         fileSizeBytes: fileSize,
         sourceLanguage: sourceLanguage,
+        processingMode: processingMode,
       );
     } on Exception {
       await _deleteFileIfExists(localPath);
@@ -336,6 +338,7 @@ class PdfUploadService {
         'file_size_bytes': upload['file_size_bytes'],
         'content_type': 'application/pdf',
         'source_language': upload['source_language'] ?? 'auto',
+        'processing_mode': upload['processing_mode'] ?? 'standard',
       });
     } else {
       try {

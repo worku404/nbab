@@ -14,7 +14,7 @@ class LocalDatabase {
     final databasePath = p.join(appDirectory.path, 'nebab_offline.db');
     final database = await openDatabase(
       databasePath,
-      version: 5,
+      version: 6,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -33,6 +33,11 @@ class LocalDatabase {
         }
         if (oldVersion < 5) {
           await _createAppSettings(db);
+        }
+        if (oldVersion < 6) {
+          await db.execute(
+            "ALTER TABLE pending_pdf_uploads ADD COLUMN processing_mode TEXT NOT NULL DEFAULT 'standard'",
+          );
         }
       },
       onCreate: (db, version) async {
@@ -148,6 +153,7 @@ class LocalDatabase {
         local_path TEXT NOT NULL,
         file_size_bytes INTEGER NOT NULL,
         source_language TEXT NOT NULL DEFAULT 'auto',
+        processing_mode TEXT NOT NULL DEFAULT 'standard',
         state TEXT NOT NULL DEFAULT 'queued',
         remote_job_id TEXT NOT NULL DEFAULT '',
         progress_percent INTEGER NOT NULL DEFAULT 0,
@@ -199,6 +205,7 @@ class LocalDatabase {
     required String localPath,
     required int fileSizeBytes,
     required String sourceLanguage,
+    String processingMode = 'standard',
   }) async {
     final now = DateTime.now().toUtc().toIso8601String();
     await _database.insert('pending_pdf_uploads', {
@@ -208,6 +215,7 @@ class LocalDatabase {
       'local_path': localPath,
       'file_size_bytes': fileSizeBytes,
       'source_language': sourceLanguage,
+      'processing_mode': processingMode,
       'state': 'queued',
       'remote_job_id': '',
       'progress_percent': 0,
@@ -497,6 +505,75 @@ class LocalDatabase {
           'AND chapter_id NOT IN ($placeholders)',
       whereArgs: [accountId, slug, language, ...chapterIds],
     );
+  }
+
+  Future<void> deleteCachedChapter(
+    String accountId,
+    String slug,
+    int chapterId,
+  ) async {
+    await _database.transaction((txn) async {
+      await txn.delete(
+        'chapters',
+        where: 'account_id = ? AND book_slug = ? AND chapter_id = ?',
+        whereArgs: [accountId, slug, chapterId],
+      );
+      await txn.delete(
+        'chapter_versions',
+        where: 'account_id = ? AND book_slug = ? AND chapter_id = ?',
+        whereArgs: [accountId, slug, chapterId],
+      );
+      await txn.delete(
+        'pending_mutations',
+        where: 'account_id = ? AND book_slug = ? AND chapter_id = ?',
+        whereArgs: [accountId, slug, chapterId],
+      );
+    });
+  }
+
+  Future<List<String>> deleteCachedBook(String accountId, String slug) async {
+    return _database.transaction((txn) async {
+      final assets = await txn.query(
+        'downloaded_assets',
+        columns: ['local_path'],
+        where: 'account_id = ? AND book_slug = ?',
+        whereArgs: [accountId, slug],
+      );
+      await txn.delete(
+        'chapters',
+        where: 'account_id = ? AND book_slug = ?',
+        whereArgs: [accountId, slug],
+      );
+      await txn.delete(
+        'chapter_versions',
+        where: 'account_id = ? AND book_slug = ?',
+        whereArgs: [accountId, slug],
+      );
+      await txn.delete(
+        'pending_mutations',
+        where: 'account_id = ? AND book_slug = ?',
+        whereArgs: [accountId, slug],
+      );
+      await txn.delete(
+        'reading_progress',
+        where: 'account_id = ? AND book_slug = ?',
+        whereArgs: [accountId, slug],
+      );
+      await txn.delete(
+        'downloaded_assets',
+        where: 'account_id = ? AND book_slug = ?',
+        whereArgs: [accountId, slug],
+      );
+      await txn.delete(
+        'books',
+        where: 'account_id = ? AND slug = ?',
+        whereArgs: [accountId, slug],
+      );
+      return assets
+          .map((asset) => asset['local_path'] as String?)
+          .whereType<String>()
+          .toList(growable: false);
+    });
   }
 
   Future<void> markBookDownloaded(

@@ -283,6 +283,73 @@ class MobileApiClient {
     }
   }
 
+  Future<Map<String, dynamic>> patchJson(
+    String path,
+    Map<String, Object?> body,
+  ) async {
+    final uri = resolveUri(path);
+    final requestHeaders = await _headers(const {
+      'Content-Type': 'application/json',
+    }, target: uri);
+    try {
+      final response = await _client
+          .patch(uri, headers: requestHeaders, body: jsonEncode(body))
+          .timeout(requestTimeout);
+      return _decodeObject(response);
+    } on ApiException {
+      rethrow;
+    } on Exception catch (error) {
+      throw ApiException(
+        'Could not reach the server: $error',
+        isNetworkError: true,
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> deleteJson(String path) async {
+    final uri = resolveUri(path);
+    final requestHeaders = await _headers(null, target: uri);
+    try {
+      final response = await _client
+          .delete(uri, headers: requestHeaders)
+          .timeout(requestTimeout);
+      return _decodeObject(response);
+    } on ApiException {
+      rethrow;
+    } on Exception catch (error) {
+      throw ApiException(
+        'Could not reach the server: $error',
+        isNetworkError: true,
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> postMultipartFile(
+    String path, {
+    required String fieldName,
+    required File file,
+  }) async {
+    final uri = resolveUri(path);
+    final request = http.MultipartRequest('POST', uri)
+      ..headers.addAll(await _headers(null, target: uri));
+    request.files.add(
+      await http.MultipartFile.fromPath(fieldName, file.path),
+    );
+    try {
+      final streamed = await _client.send(request).timeout(uploadTimeout);
+      final response = await http.Response.fromStream(streamed)
+          .timeout(requestTimeout);
+      return _decodeObject(response);
+    } on ApiException {
+      rethrow;
+    } on Exception catch (error) {
+      throw ApiException(
+        'Could not upload the cover image: $error',
+        isNetworkError: true,
+      );
+    }
+  }
+
   Future<Map<String, dynamic>> login({
     required String username,
     required String password,

@@ -30,5 +30,9 @@ class FormatterRecoverableRequestError(FormatterMalformedResponseError):
         self.structured_output = structured_output
 
 
+class FormatterRequestTooLargeError(FormatterRecoverableRequestError):
+    """The prompt exceeds the provider's request or token budget and must be reduced."""
+
+
 class FormatterAlignmentError(FormatterMalformedResponseError):
     """The provider returned a translation that does not match its source part."""

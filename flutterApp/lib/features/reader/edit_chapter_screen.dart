@@ -1,5 +1,8 @@
 // ignore_for_file: deprecated_member_use
 
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart' as legacy;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +12,8 @@ import '../../core/api/api_error_message.dart';
 import '../../core/api/mobile_api_client.dart';
 import '../../core/storage/local_database.dart';
 import '../../core/books/chapter_edit_service.dart';
+import '../../core/books/book_draft_editor_service.dart';
+import 'markdown_callouts.dart';
 
 class EditChapterScreen extends StatefulWidget {
   const EditChapterScreen({
@@ -17,6 +22,7 @@ class EditChapterScreen extends StatefulWidget {
     required this.chapterEditService,
     required this.accountId,
     required this.bookSlug,
+    this.bookMetadata,
     required this.chapterId,
     required this.language,
     required this.title,
@@ -33,6 +39,7 @@ class EditChapterScreen extends StatefulWidget {
   final ChapterEditService chapterEditService;
   final String accountId;
   final String bookSlug;
+  final Map<String, dynamic>? bookMetadata;
   final int chapterId;
   final String language;
   final String title;
@@ -51,6 +58,8 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
   late final TextEditingController _titleController;
   late final TextEditingController _bodyController;
   late final FocusNode _bodyFocusNode;
+  late final BookDraftEditorService _bookEditorService;
+  late final Map<String, TextEditingController> _metadataControllers;
 
   late int _chapterId;
   late String _language;
@@ -66,6 +75,13 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
   bool _showPreview = false;
   String? _error;
   String? _saveFeedback;
+  Map<String, dynamic> _bookMetadata = {};
+  Set<int> _deletedChapterIds = {};
+  bool _bookMetadataDirty = false;
+  bool _metadataSaving = false;
+  bool _coverUploading = false;
+  bool _submittingReview = false;
+  bool _deletingBook = false;
 
   @override
   void initState() {
@@ -79,8 +95,30 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
     _titleController = TextEditingController(text: _savedTitle);
     _bodyController = TextEditingController(text: _savedBody);
     _bodyFocusNode = FocusNode();
+    _bookEditorService = BookDraftEditorService(
+      api: widget.api,
+      database: widget.database,
+    );
+    _bookMetadata = Map<String, dynamic>.from(widget.bookMetadata ?? const {});
+    _metadataControllers = {
+      for (final field in const [
+        'title_en',
+        'title_am',
+        'author_en',
+        'author_am',
+        'description_en',
+        'description_am',
+      ])
+        field: TextEditingController(
+          text: _bookMetadata[field] as String? ?? '',
+        ),
+    };
+    for (final controller in _metadataControllers.values) {
+      controller.addListener(_onBookMetadataChanged);
+    }
     _titleController.addListener(_onTextChanged);
     _bodyController.addListener(_onTextChanged);
+    if (_bookMetadata.isEmpty) _loadCachedBookMetadata();
   }
 
   @override
@@ -88,11 +126,54 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
     _titleController.dispose();
     _bodyController.dispose();
     _bodyFocusNode.dispose();
+    for (final controller in _metadataControllers.values) {
+      controller
+        ..removeListener(_onBookMetadataChanged)
+        ..dispose();
+    }
     super.dispose();
+  }
+
+  Future<void> _loadCachedBookMetadata() async {
+    final book = await widget.database.getBook(
+      widget.accountId,
+      widget.bookSlug,
+    );
+    if (!mounted || book == null) return;
+    _bookMetadata = Map<String, dynamic>.from(book);
+    for (final entry in _metadataControllers.entries) {
+      entry.value.text = book[entry.key] as String? ?? '';
+    }
+    setState(() => _bookMetadataDirty = false);
+  }
+
+  Map<String, String> _metadataValues() => {
+    for (final entry in _metadataControllers.entries)
+      entry.key: entry.value.text.trim(),
+  };
+
+  void _onBookMetadataChanged() {
+    if (!mounted) return;
+    final values = _metadataValues();
+    final dirty = values.entries.any(
+      (entry) =>
+          entry.value != (_bookMetadata[entry.key] as String? ?? '').trim(),
+    );
+    if (dirty != _bookMetadataDirty) {
+      setState(() => _bookMetadataDirty = dirty);
+    }
   }
 
   String _t(String english, String amharic) =>
       localized(widget.language, english, amharic);
+
+  List<Map<String, dynamic>> get _visibleChapters => widget.chapters
+      .where(
+        (chapter) =>
+            chapter['language'] == _language &&
+            !_deletedChapterIds.contains(chapter['id']),
+      )
+      .toList(growable: false);
 
   void _onTextChanged() {
     if (!mounted) return;
@@ -190,8 +271,268 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
     }
   }
 
+  Future<bool> _saveBookMetadata() async {
+    final values = _metadataValues();
+    if (values['title_en']!.isEmpty || values['title_am']!.isEmpty) {
+      setState(() {
+        _error = _t(
+          'Both English and Amharic book titles are required.',
+          'የእንግሊዝኛና የአማርኛ የመጽሐፍ ርዕሶች ያስፈልጋሉ።',
+        );
+      });
+      return false;
+    }
+    setState(() {
+      _metadataSaving = true;
+      _error = null;
+    });
+    try {
+      final book = await _bookEditorService.saveMetadata(
+        accountId: widget.accountId,
+        slug: widget.bookSlug,
+        fields: values,
+      );
+      if (!mounted) return true;
+      setState(() {
+        _bookMetadata = Map<String, dynamic>.from(book);
+        _bookMetadataDirty = false;
+        _saveFeedback = _t('Book details saved.', 'የመጽሐፉ ዝርዝሮች ተቀምጠዋል።');
+      });
+      return true;
+    } on Exception catch (error) {
+      if (mounted)
+        setState(() => _error = friendlyApiError(error, widget.language));
+      return false;
+    } finally {
+      if (mounted) setState(() => _metadataSaving = false);
+    }
+  }
+
+  Future<void> _saveAll() async {
+    if (_saving || _switchingChapter || _metadataSaving) return;
+    if (_bookMetadataDirty && !await _saveBookMetadata()) return;
+    String? chapterStatus;
+    if (_dirty) {
+      chapterStatus = await _save(closeWhenSaved: false);
+      if (chapterStatus == null || !mounted) return;
+    }
+    if (mounted) Navigator.of(context).pop(chapterStatus ?? 'metadata_saved');
+  }
+
+  Future<void> _selectCover() async {
+    if (_coverUploading) return;
+    final selection = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
+      withData: false,
+    );
+    if (!mounted) return;
+    final path = selection?.files.single.path;
+    if (path == null || path.isEmpty) return;
+    setState(() {
+      _coverUploading = true;
+      _error = null;
+    });
+    try {
+      final response = await _bookEditorService.uploadCover(
+        accountId: widget.accountId,
+        slug: widget.bookSlug,
+        file: File(path),
+      );
+      final book = response['book'];
+      if (book is! Map<String, dynamic>) {
+        throw const ApiException('The server returned invalid book details.');
+      }
+      setState(() {
+        _bookMetadata = {
+          ..._bookMetadata,
+          ...book,
+          'cover_url': response['cover_url'],
+        };
+        _saveFeedback = _t('Book cover updated.', 'የመጽሐፉ ሽፋን ተቀይሯል።');
+      });
+    } on Exception catch (error) {
+      if (mounted)
+        setState(() => _error = friendlyApiError(error, widget.language));
+    } finally {
+      if (mounted) setState(() => _coverUploading = false);
+    }
+  }
+
+  Future<void> _submitForReview() async {
+    if (_submittingReview || _bookMetadata['status'] == 'pending_approval') {
+      return;
+    }
+    if (_bookMetadataDirty && !await _saveBookMetadata()) return;
+    if (_dirty) {
+      final saved = await _save(closeWhenSaved: false);
+      if (saved == null || !mounted) return;
+    }
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(_t('Submit for public review?', 'ለሕዝብ ግምገማ ይላክ?')),
+        content: Text(
+          _t(
+            'The book and its chapters will be sent to an administrator for review.',
+            'መጽሐፉና ምዕራፎቹ እንዲገመገሙ ለአስተዳዳሪ ይላካሉ።',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(_t('Cancel', 'ይቅር')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(_t('Submit', 'ላክ')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true) return;
+    setState(() {
+      _submittingReview = true;
+      _error = null;
+    });
+    try {
+      final book = await _bookEditorService.submitForReview(
+        accountId: widget.accountId,
+        slug: widget.bookSlug,
+      );
+      if (!mounted) return;
+      setState(() {
+        _bookMetadata = Map<String, dynamic>.from(book);
+        _saveFeedback = _t('Submitted for public review.', 'ለሕዝብ ግምገማ ተልኳል።');
+      });
+    } on Exception catch (error) {
+      if (mounted)
+        setState(() => _error = friendlyApiError(error, widget.language));
+    } finally {
+      if (mounted) setState(() => _submittingReview = false);
+    }
+  }
+
+  Future<void> _deleteChapter() async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(_t('Delete this chapter?', 'ይህ ምዕራፍ ይሰረዝ?')),
+        content: Text(
+          _t(
+            'This permanently deletes the chapter in every language. Any unsaved edits to it will be discarded.',
+            'ይህ ምዕራፍ በሁሉም ቋንቋዎች በቋሚነት ይሰረዛል። ያልተቀመጡ ለውጦችም ይጠፋሉ።',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(_t('Keep chapter', 'ምዕራፉን አቆይ')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            child: Text(_t('Delete chapter', 'ምዕራፉን ሰርዝ')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true) return;
+    setState(() {
+      _switchingChapter = true;
+      _error = null;
+    });
+    try {
+      await _bookEditorService.deleteChapter(
+        accountId: widget.accountId,
+        slug: widget.bookSlug,
+        chapterId: _chapterId,
+      );
+      _deletedChapterIds = {..._deletedChapterIds, _chapterId};
+      if (!mounted) return;
+      final remaining = widget.chapters
+          .where((chapter) => !_deletedChapterIds.contains(chapter['id']))
+          .toList(growable: false);
+      setState(() {
+        _dirty = false;
+        _savedTitle = '';
+        _savedBody = '';
+        _switchingChapter = false;
+      });
+      if (remaining.isEmpty) {
+        Navigator.of(context).pop('chapter_deleted');
+        return;
+      }
+      final target = remaining.firstWhere(
+        (chapter) => chapter['language'] == _language,
+        orElse: () => remaining.first,
+      );
+      await _changeChapter(target);
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(() {
+          _switchingChapter = false;
+          _error = friendlyApiError(error, widget.language);
+        });
+      }
+    }
+  }
+
+  Future<void> _deleteBook() async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(_t('Delete this draft book?', 'ይህ ረቂቅ መጽሐፍ ይሰረዝ?')),
+        content: Text(
+          _t(
+            'This permanently deletes the book, all chapters, and its stored files. This cannot be undone.',
+            'ይህ መጽሐፉን፣ ሁሉንም ምዕራፎችና የተቀመጡ ፋይሎችን በቋሚነት ይሰርዛል። መመለስ አይቻልም።',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(_t('Cancel', 'ይቅር')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            child: Text(_t('Delete book', 'መጽሐፉን ሰርዝ')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true) return;
+    setState(() {
+      _deletingBook = true;
+      _error = null;
+    });
+    try {
+      await _bookEditorService.deleteBook(
+        accountId: widget.accountId,
+        slug: widget.bookSlug,
+      );
+      if (mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(() {
+          _deletingBook = false;
+          _error = friendlyApiError(error, widget.language);
+        });
+      }
+    }
+  }
+
   Future<void> _changeChapter(Map<String, dynamic> chapter) async {
-    if (_saving || _switchingChapter || chapter['id'] == _chapterId) return;
+    if (_saving || _switchingChapter) return;
+    final targetLanguage = chapter['language'] as String? ?? _language;
+    if (chapter['id'] == _chapterId && targetLanguage == _language) return;
 
     if (_dirty) {
       final savedStatus = await _save(closeWhenSaved: false);
@@ -218,7 +559,7 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
         return;
       }
 
-      final language = chapter['language'] as String? ?? _language;
+      final language = targetLanguage;
       final title =
           content['title'] as String? ?? chapter['title'] as String? ?? '';
       final body = content['body_markdown'] as String? ?? '';
@@ -258,6 +599,14 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
       .replaceAll(RegExp(r'\[([^\]]+)\]\([^)]+\)'), r'$1')
       .replaceAll(
         RegExp(
+          r'^[ \t]{0,3}(?:>[ \t]*)?\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:[+-])?[ \t]*',
+          multiLine: true,
+          caseSensitive: false,
+        ),
+        '',
+      )
+      .replaceAll(
+        RegExp(
           r'^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+)',
           multiLine: true,
         ),
@@ -281,6 +630,46 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
     final end = selection.isValid
         ? selection.end.clamp(start, text.length).toInt()
         : text.length;
+    final callout = RegExp(
+      r'^callout:(NOTE|TIP|IMPORTANT|WARNING|CAUTION)$',
+      caseSensitive: false,
+    ).firstMatch(format);
+    if (callout != null) {
+      final lineStart =
+          (start == 0 ? -1 : text.lastIndexOf('\n', start - 1)) + 1;
+      final foundLineEnd = text.indexOf('\n', end);
+      final lineEnd = foundLineEnd == -1 ? text.length : foundLineEnd;
+      final bodyLines = text
+          .substring(lineStart, lineEnd)
+          .split('\n')
+          .map((line) => line.replaceFirst(RegExp(r'^ {0,3}>[ \t]?'), ''))
+          .toList();
+      final existingHeader = RegExp(
+        r'^\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:[+-])?(?:[ \t]+(.*))?[ \t]*$',
+        caseSensitive: false,
+      ).firstMatch(bodyLines.first);
+      if (existingHeader != null) {
+        final inlineBody = existingHeader.group(1)?.trimRight() ?? '';
+        if (inlineBody.isEmpty) {
+          bodyLines.removeAt(0);
+        } else {
+          bodyLines[0] = inlineBody;
+        }
+      }
+      final type = callout.group(1)!.toUpperCase();
+      final hasBody = bodyLines.any((line) => line.trim().isNotEmpty);
+      final replacement = hasBody
+          ? '> [!$type]\n${bodyLines.map((line) => line.isEmpty ? '>' : '> $line').join('\n')}'
+          : '> [!$type]\n> ';
+      final cursor = lineStart + replacement.length;
+      final updatedText = text.replaceRange(lineStart, lineEnd, replacement);
+      _bodyController.value = TextEditingValue(
+        text: updatedText,
+        selection: TextSelection.collapsed(offset: cursor),
+      );
+      _bodyFocusNode.requestFocus();
+      return;
+    }
 
     String replacement;
     int cursor;
@@ -378,8 +767,12 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
 
   Widget _buildFormattingToolbar(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final statusStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
+      color: colors.onSurfaceVariant,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
         border: Border.all(color: colors.outlineVariant),
@@ -388,31 +781,72 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: SegmentedButton<bool>(
-              segments: [
-                ButtonSegment<bool>(
-                  value: false,
-                  label: Text(_t('Edit', 'አርትዕ')),
-                  icon: const Icon(Icons.edit_outlined),
+          Row(
+            children: [
+              Expanded(
+                child: SegmentedButton<bool>(
+                  segments: [
+                    ButtonSegment<bool>(
+                      value: false,
+                      label: Text(_t('Edit', 'አርትዕ')),
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                    ButtonSegment<bool>(
+                      value: true,
+                      label: Text(_t('Preview', 'ቅድመ እይታ')),
+                      icon: const Icon(Icons.visibility_outlined),
+                    ),
+                  ],
+                  selected: {_showPreview},
+                  showSelectedIcon: false,
+                  style: ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    padding: const WidgetStatePropertyAll(
+                      EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    ),
+                  ),
+                  onSelectionChanged: _saving || _switchingChapter
+                      ? null
+                      : (selection) =>
+                            setState(() => _showPreview = selection.single),
                 ),
-                ButtonSegment<bool>(
-                  value: true,
-                  label: Text(_t('Preview', 'ቅድመ እይታ')),
-                  icon: const Icon(Icons.visibility_outlined),
-                ),
-              ],
-              selected: {_showPreview},
-              showSelectedIcon: false,
-              onSelectionChanged: _saving || _switchingChapter
-                  ? null
-                  : (selection) =>
-                        setState(() => _showPreview = selection.single),
-            ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '$_wordCount ${_t('words', 'ቃላት')}',
+                    style: statusStyle,
+                    maxLines: 1,
+                  ),
+                  if (_dirty)
+                    Text(
+                      _t('Unsaved', 'አልተቀመጠም'),
+                      style: statusStyle?.copyWith(
+                        color: colors.tertiary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      maxLines: 1,
+                    )
+                  else if (_saveFeedback != null)
+                    SizedBox(
+                      width: 92,
+                      child: Text(
+                        _saveFeedback!,
+                        textAlign: TextAlign.end,
+                        style: statusStyle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ),
           if (!_showPreview) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -447,6 +881,30 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
                     tooltip: 'Blockquote',
                     icon: const Icon(Icons.format_quote),
                   ),
+                  SizedBox.square(
+                    dimension: 40,
+                    child: PopupMenuButton<String>(
+                      tooltip: _t('Insert callout', 'የጎን ማስታወሻ አስገባ'),
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(Icons.note_add_outlined),
+                      onSelected: (type) => _applyFormatting('callout:$type'),
+                      itemBuilder: (context) => [
+                        for (final type in [
+                          'NOTE',
+                          'TIP',
+                          'IMPORTANT',
+                          'WARNING',
+                          'CAUTION',
+                        ])
+                          PopupMenuItem<String>(
+                            value: type,
+                            child: Text(
+                              type[0] + type.substring(1).toLowerCase(),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                   _formatButton(
                     format: 'p',
                     tooltip: 'Normal paragraph',
@@ -456,46 +914,6 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
               ),
             ),
           ],
-          const Divider(height: 8),
-          Row(
-            children: [
-              Text(
-                '$_wordCount ${_t('words', 'ቃላት')}',
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              const Spacer(),
-              if (_dirty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.tertiaryContainer,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    _t('Unsaved', 'አልተቀመጠም'),
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: colors.onTertiaryContainer,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                )
-              else if (_saveFeedback != null)
-                Flexible(
-                  child: Text(
-                    _saveFeedback!,
-                    textAlign: TextAlign.end,
-                    style: Theme.of(context).textTheme.labelSmall
-                        ?.copyWith(color: colors.onSurfaceVariant),
-                  ),
-                ),
-            ],
-          ),
         ],
       ),
     );
@@ -534,12 +952,16 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
             Expanded(
               child: ListView.builder(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                itemCount: widget.chapters.length,
+                itemCount: _visibleChapters.length,
                 itemBuilder: (context, index) {
-                  final chapter = widget.chapters[index];
+                  final chapter = _visibleChapters[index];
                   final id = chapter['id'];
                   final isCurrent = id == _chapterId;
                   final title = (chapter['title'] as String? ?? '').trim();
+                  final reviewNote = (chapter['review_note'] as String? ?? '')
+                      .trim();
+                  final needsReview =
+                      chapter['needs_review'] == true || reviewNote.isNotEmpty;
                   return ListTile(
                     selected: isCurrent,
                     selectedTileColor: colors.primary.withValues(alpha: 0.1),
@@ -565,13 +987,30 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
                             : FontWeight.w500,
                       ),
                     ),
-                    trailing: isCurrent
-                        ? Icon(
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (needsReview)
+                          Tooltip(
+                            message: _t(
+                              'Chapter boundary needs review',
+                              'የምዕራፍ ድንበሩ መገምገም ያስፈልገዋል',
+                            ),
+                            child: Icon(
+                              Icons.error_outline,
+                              color: colors.tertiary,
+                              size: 19,
+                            ),
+                          ),
+                        if (needsReview && isCurrent) const SizedBox(width: 7),
+                        if (isCurrent)
+                          Icon(
                             Icons.check_circle,
                             color: colors.secondary,
                             size: 19,
-                          )
-                        : null,
+                          ),
+                      ],
+                    ),
                     onTap: _saving || _switchingChapter
                         ? null
                         : () {
@@ -707,6 +1146,7 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
   Widget _buildMarkdownPreview(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final markdown = _bodyController.text;
+    final blocks = splitMarkdownCallouts(markdown);
     return Container(
       constraints: const BoxConstraints(minHeight: 320),
       padding: const EdgeInsets.all(16),
@@ -726,8 +1166,361 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
             )
           : legacy.Material(
               type: legacy.MaterialType.transparency,
-              child: MarkdownBody(data: markdown, selectable: true),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final block in blocks)
+                    if (block.calloutType == null)
+                      MarkdownBody(data: block.markdown, selectable: true)
+                    else
+                      MarkdownCalloutCard(
+                        type: block.calloutType!,
+                        child: MarkdownBody(
+                          data: block.markdown,
+                          selectable: true,
+                        ),
+                      ),
+                ],
+              ),
             ),
+    );
+  }
+
+  Widget _buildChapterContext(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    Map<String, dynamic>? chapter;
+    var chapterIndex = -1;
+    final visibleChapters = _visibleChapters;
+    for (var index = 0; index < visibleChapters.length; index++) {
+      if (visibleChapters[index]['id'] == _chapterId) {
+        chapter = visibleChapters[index];
+        chapterIndex = index;
+        break;
+      }
+    }
+    final reviewNote = (chapter?['review_note'] as String? ?? '').trim();
+    final needsReview =
+        chapter?['needs_review'] == true || reviewNote.isNotEmpty;
+    final languageLabel = _language == 'am' ? 'Amharic / አማርኛ' : 'English';
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  languageLabel,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onPrimaryContainer,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (chapterIndex >= 0)
+                Text(
+                  _t(
+                    'Chapter ${chapterIndex + 1} of ${visibleChapters.length}',
+                    'ምዕራፍ ${chapterIndex + 1} ከ ${visibleChapters.length}',
+                  ),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            _titleController.text.trim().isEmpty
+                ? _t('Untitled chapter', 'ርዕስ የሌለው ምዕራፍ')
+                : _titleController.text.trim(),
+            style: theme.textTheme.titleLarge,
+          ),
+          if (needsReview) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.tertiaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    color: colors.onTertiaryContainer,
+                    size: 19,
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _t(
+                            'Chapter boundary needs review',
+                            'የምዕራፍ ድንበሩ መገምገም ያስፈልገዋል',
+                          ),
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: colors.onTertiaryContainer,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (reviewNote.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            reviewNote,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onTertiaryContainer,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _saving || _switchingChapter || _deletingBook
+                  ? null
+                  : _deleteChapter,
+              style: TextButton.styleFrom(foregroundColor: colors.error),
+              icon: const Icon(Icons.delete_outline, size: 19),
+              label: Text(_t('Delete chapter', 'ምዕራፉን ሰርዝ')),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLanguageSwitch(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final available = widget.chapters
+        .where(
+          (chapter) =>
+              chapter['id'] == _chapterId &&
+              !_deletedChapterIds.contains(chapter['id']),
+        )
+        .map((chapter) => chapter['language'] as String?)
+        .whereType<String>()
+        .toSet();
+    final options = <(String, String)>[
+      ('am', 'Amharic / አማርኛ'),
+      ('en', 'English'),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _t('Chapter language', 'የምዕራፍ ቋንቋ'),
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          const SizedBox(height: 7),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final option in options)
+                if (available.contains(option.$1))
+                  ChoiceChip(
+                    label: Text(option.$2),
+                    selected: _language == option.$1,
+                    onSelected: _saving || _switchingChapter
+                        ? null
+                        : (selected) {
+                            if (!selected) return;
+                            final chapter = widget.chapters.firstWhere(
+                              (item) =>
+                                  item['id'] == _chapterId &&
+                                  item['language'] == option.$1 &&
+                                  !_deletedChapterIds.contains(item['id']),
+                            );
+                            _changeChapter(chapter);
+                          },
+                  )
+                else
+                  Chip(
+                    avatar: const Icon(Icons.lock_outline, size: 15),
+                    label: Text(
+                      localized(
+                        widget.language,
+                        '${option.$2} · Unavailable',
+                        '${option.$2} · አይገኝም',
+                      ),
+                    ),
+                  ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBookDetails(BuildContext context) {
+    final status = _bookMetadata['status'] as String? ?? 'draft';
+    final coverUrl = _bookMetadata['cover_url'] as String?;
+    final parsedCoverUrl = coverUrl == null ? null : Uri.tryParse(coverUrl);
+    final resolvedCoverUrl = parsedCoverUrl == null
+        ? null
+        : parsedCoverUrl.hasScheme
+        ? parsedCoverUrl.toString()
+        : widget.api.isConfigured
+        ? widget.api.resolveUri(coverUrl!).toString()
+        : null;
+    final busy =
+        _metadataSaving ||
+        _coverUploading ||
+        _submittingReview ||
+        _deletingBook;
+    final fields = <(String, String, bool)>[
+      ('title_en', 'English title', false),
+      ('title_am', 'Amharic title', false),
+      ('author_en', 'English author', false),
+      ('author_am', 'Amharic author', false),
+      ('description_en', 'English description', true),
+      ('description_am', 'Amharic description', true),
+    ];
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        leading: const Icon(Icons.menu_book_outlined),
+        title: Text(_t('Book details', 'የመጽሐፍ ዝርዝሮች')),
+        subtitle: Text('${_t('Status', 'ሁኔታ')}: $status'),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        children: [
+          if (resolvedCoverUrl != null && resolvedCoverUrl.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.network(
+                  resolvedCoverUrl,
+                  height: 150,
+                  width: 108,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    height: 150,
+                    width: 108,
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
+                    child: const Icon(Icons.broken_image_outlined),
+                  ),
+                ),
+              ),
+            ),
+          for (final field in fields) ...[
+            TextField(
+              controller: _metadataControllers[field.$1],
+              enabled: !busy,
+              minLines: field.$3 ? 2 : 1,
+              maxLines: field.$3 ? 5 : 1,
+              decoration: InputDecoration(
+                labelText: _t(field.$2, switch (field.$1) {
+                  'title_am' => 'የአማርኛ ርዕስ',
+                  'author_am' => 'የአማርኛ ደራሲ',
+                  'description_am' => 'የአማርኛ መግለጫ',
+                  'title_en' => 'የእንግሊዝኛ ርዕስ',
+                  'author_en' => 'የእንግሊዝኛ ደራሲ',
+                  _ => 'የእንግሊዝኛ መግለጫ',
+                }),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: busy ? null : _selectCover,
+                icon: _coverUploading
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.image_outlined),
+                label: Text(_t('Upload cover', 'ሽፋን ጫን')),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: busy || !_bookMetadataDirty
+                    ? null
+                    : _saveBookMetadata,
+                icon: const Icon(Icons.save_outlined),
+                label: Text(_t('Save book details', 'ዝርዝሮችን አስቀምጥ')),
+              ),
+              if (status != 'public')
+                FilledButton.icon(
+                  onPressed: busy || status == 'pending_approval'
+                      ? null
+                      : _submitForReview,
+                  icon: _submittingReview
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.rate_review_outlined),
+                  label: Text(
+                    status == 'pending_approval'
+                        ? _t('Review pending', 'ግምገማ በመጠባበቅ ላይ')
+                        : _t('Submit for review', 'ለግምገማ ላክ'),
+                  ),
+                ),
+              OutlinedButton.icon(
+                onPressed: busy || _saving || _switchingChapter
+                    ? null
+                    : _deleteBook,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.error,
+                ),
+                icon: _deletingBook
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.delete_outline),
+                label: Text(_t('Delete book', 'መጽሐፉን ሰርዝ')),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -735,12 +1528,17 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return PopScope<String>(
-      canPop: (!_dirty && !_switchingChapter) || _drawerOpen,
+      canPop:
+          (!_dirty && !_bookMetadataDirty && !_switchingChapter) || _drawerOpen,
       onPopInvokedWithResult: (didPop, result) {
-        if (didPop || _drawerOpen || _saving || _switchingChapter || !_dirty) {
+        if (didPop ||
+            _drawerOpen ||
+            _saving ||
+            _switchingChapter ||
+            (!_dirty && !_bookMetadataDirty)) {
           return;
         }
-        _save();
+        _saveAll();
       },
       child: Scaffold(
         onDrawerChanged: (isOpened) {
@@ -781,6 +1579,12 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    _buildBookDetails(context),
+                    const SizedBox(height: 12),
+                    _buildLanguageSwitch(context),
+                    const SizedBox(height: 12),
+                    _buildChapterContext(context),
+                    const SizedBox(height: 14),
                     TextField(
                       controller: _titleController,
                       enabled: !_saving && !_switchingChapter,
@@ -848,21 +1652,24 @@ class _EditChapterScreenState extends State<EditChapterScreen> {
             ),
           ],
         ),
-        bottomNavigationBar: _dirty || _saving
+        bottomNavigationBar:
+            _dirty || _bookMetadataDirty || _saving || _metadataSaving
             ? SafeArea(
                 top: false,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
                   child: FilledButton.icon(
-                    onPressed: _saving || _switchingChapter ? null : _save,
-                    icon: _saving
+                    onPressed: _saving || _switchingChapter || _metadataSaving
+                        ? null
+                        : _saveAll,
+                    icon: _saving || _metadataSaving
                         ? const SizedBox.square(
                             dimension: 18,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.save_outlined),
                     label: Text(
-                      _saving
+                      _saving || _metadataSaving
                           ? _t('Saving...', 'በማስቀመጥ ላይ...')
                           : _t('Save Changes', 'ለውጦችን አስቀምጥ'),
                     ),

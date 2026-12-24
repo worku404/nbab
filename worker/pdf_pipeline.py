@@ -21,7 +21,7 @@ from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedCha
 from worker.chapter_builder import ChapterBuilder
 from worker.chapter_contract import ChapterPart, calculate_source_hash
 from worker.formatter_protocol import TextFormatter, TranslationFormatter
-from worker.pdf_job_artifacts import PersistedPdfArtifacts
+from worker.pdf_job_artifacts import PersistedPdfArtifacts, PersistedPdfExtraction
 from worker.language_detection import (
     LANGUAGE_AMHARIC,
     LANGUAGE_ENGLISH,
@@ -701,6 +701,10 @@ class PdfJobProcessor:
         return f"{prefix}/extraction.zip", f"{prefix}/checkpoint.json"
 
     @staticmethod
+    def _raw_extraction_key(job_id: str) -> str:
+        return f"pdf-jobs/{job_id}/raw-extraction.zip"
+
+    @staticmethod
     def _toc_to_dict(toc: TocDetectionResult) -> dict[str, Any]:
         return {
             "entries": [entry.__dict__ for entry in toc.entries],
@@ -722,8 +726,8 @@ class PdfJobProcessor:
             toc_pdf_pages = tuple(int(p) for p in (value.get("toc_pdf_pages") or ()))
         except (KeyError, TypeError, ValueError) as exc:
             raise PdfExtractionError("Stored extraction artifact has invalid TOC entries.") from exc
-        if not entries or not all_entries or not isinstance(source, str):
-            raise PdfExtractionError("Stored extraction artifact has empty or invalid TOC data.")
+        if not isinstance(source, str):
+            raise PdfExtractionError("Stored extraction artifact has invalid TOC data.")
         if page_offset is not None and (isinstance(page_offset, bool) or not isinstance(page_offset, int)):
             raise PdfExtractionError("Stored extraction artifact has an invalid TOC page offset.")
         return TocDetectionResult(entries, all_entries, source, page_offset, toc_pdf_pages)
@@ -816,6 +820,23 @@ class PdfJobProcessor:
                         f"PDF job {job_id} has an invalid pending translation part."
                     ) from exc
         return checkpoint
+
+    @staticmethod
+    def _extracted_from_extraction_artifact(artifacts: PersistedPdfExtraction) -> ExtractedBook:
+        return ExtractedBook(
+            page_count=artifacts.page_count,
+            is_scanned=artifacts.is_scanned,
+            raw_markdown=artifacts.raw_markdown,
+            pdf_meta=artifacts.pdf_meta,
+            cover_webp=artifacts.cover_webp,
+            images=tuple(
+                ExtractedImage(filename, data, content_type)
+                for filename, data, content_type in artifacts.images
+            ),
+            filename_map=artifacts.filename_map,
+            pdf_toc=artifacts.pdf_toc,
+            text_only_scanned_pdf=artifacts.text_only_scanned_pdf,
+        )
 
     @staticmethod
     def _extracted_from_artifacts(artifacts: PersistedPdfArtifacts) -> ExtractedBook:

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from html import unescape
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -18,6 +21,7 @@ if TYPE_CHECKING:
 from worker.formatter_errors import (
     FormatterMalformedResponseError,
     FormatterRecoverableRequestError,
+    FormatterRequestTooLargeError,
     FormatterTruncatedResponseError,
 )
 from worker.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
@@ -42,9 +46,14 @@ DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 DEFAULT_GROQ_API_BASE_URL = "https://api.groq.com"
 DEFAULT_TIMEOUT_SECONDS = DEFAULT_API_TIMEOUT_SECONDS
 DEFAULT_MAX_COMPLETION_TOKENS = 8192
+DEFAULT_TPM_LIMIT = 8000
+DEFAULT_TPM_SAFETY_MARGIN = 512
+MIN_REQUEST_COMPLETION_TOKENS = 256
+METADATA_MAX_COMPLETION_TOKENS = 512
+TOC_MAX_COMPLETION_TOKENS = 1024
+STRUCTURED_MAX_COMPLETION_TOKENS = 4096
 DEFAULT_BACKOFF_SECONDS = (2.0, 4.0, 8.0, 16.0)
 DEFAULT_MAX_RETRY_WINDOW_SECONDS = 10 * 60
-MAX_RETRY_AFTER_SECONDS = 60.0
 PAGE_HINT_SLACK_PAGES = 3
 
 logger = logging.getLogger(__name__)
@@ -89,6 +98,21 @@ class GroqRateLimitError(GroqError):
     def __init__(self, message: str, diagnostics: Optional[Mapping[str, object]] = None) -> None:
         super().__init__(message)
         self.diagnostics = dict(diagnostics or {})
+
+
+class GroqRequestTooLargeError(GroqError, FormatterRequestTooLargeError):
+    """The prompt plus requested output exceeds the provider's token budget."""
+
+    def __init__(self, message: str, diagnostics: Optional[Mapping[str, object]] = None) -> None:
+        self.diagnostics = dict(diagnostics or {})
+        status = self.diagnostics.get("http_status")
+        http_status = status if isinstance(status, int) and not isinstance(status, bool) else 413
+        FormatterRequestTooLargeError.__init__(
+            self,
+            message,
+            http_status=http_status,
+            provider_code=str(self.diagnostics.get("provider_code") or "rate_limit_exceeded"),
+        )
 
 
 class GroqRetryWindowExceededError(GroqRateLimitError):
@@ -161,6 +185,8 @@ def _safe_text(value: object, limit: int = 320) -> str:
 
 
 def _failure_kind(exc: Exception) -> str:
+    if isinstance(exc, GroqRequestTooLargeError):
+        return "request_too_large"
     if isinstance(exc, GroqRetryWindowExceededError):
         return "retry_window_exhausted"
     if isinstance(exc, GroqTruncatedResponseError):
@@ -262,10 +288,72 @@ def _retry_after_seconds(diagnostics: Mapping[str, object]) -> Optional[float]:
     raw = diagnostics.get("retry_after")
     if raw is None or isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
         return None
+    retry_after = str(raw).strip()
+    if re.fullmatch(r"\d+(?:\.\d+)?s", retry_after, re.IGNORECASE):
+        retry_after = retry_after[:-1]
     try:
-        return min(MAX_RETRY_AFTER_SECONDS, max(0.0, float(raw)))
-    except (TypeError, ValueError):
+        delay = float(retry_after)
+    except ValueError:
+        try:
+            retry_at = parsedate_to_datetime(retry_after)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=timezone.utc)
+        delay = (retry_at - datetime.now(timezone.utc)).total_seconds()
+    if not math.isfinite(delay):
         return None
+    return max(0.0, delay)
+
+
+def estimate_prompt_tokens(text: str) -> int:
+    """Conservatively estimate tokens without shipping book text to a tokenizer API.
+
+    ASCII prose averages about one token per three characters; Ethiopic and other
+    non-ASCII text are budgeted more heavily, then padded for tokenizer variance.
+    """
+    estimate = 0.0
+    for character in text:
+        codepoint = ord(character)
+        if character.isspace():
+            estimate += 0.25
+        elif 0x1200 <= codepoint <= 0x137F:
+            estimate += 1.5
+        elif codepoint < 0x80:
+            estimate += 1 / 3
+        else:
+            estimate += 1.0
+    return int(estimate * 1.25 + 32)
+
+
+def _requested_token_counts(diagnostics: Mapping[str, object]) -> tuple[int | None, int | None]:
+    message = str(diagnostics.get("provider_message") or "")
+    requested_match = re.search(r"requested\s*[:=]?\s*([\d,]+)", message, re.IGNORECASE)
+    limit_match = re.search(r"limit\s*[:=]?\s*([\d,]+)", message, re.IGNORECASE)
+    try:
+        requested = int(requested_match.group(1).replace(",", "")) if requested_match else None
+        limit = int(limit_match.group(1).replace(",", "")) if limit_match else None
+    except ValueError:
+        return None, None
+    return requested, limit
+
+
+def _classify_rate_limit(diagnostics: Mapping[str, object], cause: str) -> GroqError:
+    provider_code = str(diagnostics.get("provider_code") or "").lower()
+    if provider_code == "rate_limit_exceeded":
+        requested_tokens, limit_tokens = _requested_token_counts(diagnostics)
+        if (
+            requested_tokens is not None
+            and limit_tokens is not None
+            and requested_tokens > limit_tokens
+        ):
+            return GroqRequestTooLargeError(
+                f"Groq request exceeds the provider token budget: {cause}", diagnostics
+            )
+        return GroqRateLimitError(
+            f"Groq API token rate limit is temporarily exhausted: {cause}", diagnostics
+        )
+    return GroqRateLimitError(f"Groq API rate limited the request: {cause}", diagnostics)
 
 
 def _convert_schema(schema: Any) -> Any:
@@ -338,6 +426,8 @@ class GroqConfig:
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS
     max_retry_window_seconds: int = DEFAULT_MAX_RETRY_WINDOW_SECONDS
     max_completion_tokens: int = DEFAULT_MAX_COMPLETION_TOKENS
+    tpm_limit: int = DEFAULT_TPM_LIMIT
+    tpm_safety_margin: int = DEFAULT_TPM_SAFETY_MARGIN
     diagnostics_enabled: bool = False
 
     @classmethod
@@ -360,6 +450,8 @@ class GroqConfig:
         timeout_raw = (source.get("GROQ_TIMEOUT_SECONDS") or "").strip()
         retry_window_raw = (source.get("GROQ_MAX_RETRY_WINDOW_SECONDS") or "").strip()
         token_raw = (source.get("GROQ_MAX_COMPLETION_TOKENS") or "").strip()
+        tpm_raw = (source.get("GROQ_TPM_LIMIT") or "").strip()
+        safety_raw = (source.get("GROQ_TPM_SAFETY_MARGIN") or "").strip()
         timeout = int(timeout_raw) if timeout_raw.isdigit() else DEFAULT_TIMEOUT_SECONDS
         if retry_window_raw:
             if not retry_window_raw.isdigit() or int(retry_window_raw) <= 0:
@@ -370,6 +462,14 @@ class GroqConfig:
         else:
             max_retry_window = DEFAULT_MAX_RETRY_WINDOW_SECONDS
         max_tokens = int(token_raw) if token_raw.isdigit() else DEFAULT_MAX_COMPLETION_TOKENS
+        tpm_limit = int(tpm_raw) if tpm_raw.isdigit() else DEFAULT_TPM_LIMIT
+        tpm_safety_margin = (
+            int(safety_raw) if safety_raw.isdigit() else DEFAULT_TPM_SAFETY_MARGIN
+        )
+        if tpm_limit <= MIN_REQUEST_COMPLETION_TOKENS:
+            raise GroqConfigError("GROQ_TPM_LIMIT must exceed 256 tokens.")
+        if tpm_safety_margin < 0 or tpm_safety_margin >= tpm_limit:
+            raise GroqConfigError("GROQ_TPM_SAFETY_MARGIN must be below GROQ_TPM_LIMIT.")
         api_base_url = (source.get("GROQ_API_BASE_URL") or DEFAULT_GROQ_API_BASE_URL).strip()
         api_base_url = api_base_url.rstrip("/")
         # Older configurations used the REST endpoint path. The official SDK
@@ -391,6 +491,8 @@ class GroqConfig:
             timeout_seconds=max(15, timeout),
             max_retry_window_seconds=max_retry_window,
             max_completion_tokens=max(1024, max_tokens),
+            tpm_limit=tpm_limit,
+            tpm_safety_margin=tpm_safety_margin,
             diagnostics_enabled=diagnostics,
         )
 
@@ -498,6 +600,7 @@ class GroqFormatter:
         response_schema: Optional[dict] = None,
         request_label: str = "unlabeled",
         semantic_attempt: int = 1,
+        max_completion_tokens: Optional[int] = None,
     ) -> str:
         """Call Groq with bounded key rotation and transparent safe diagnostics."""
         if not prompt or not prompt.strip():
@@ -513,6 +616,42 @@ class GroqFormatter:
                 "\n\nReturn the requested array as the value of a single top-level JSON "
                 "object property named items. Do not add any other properties."
             )
+
+        estimate_input = wire_prompt
+        if wire_schema is not None:
+            estimate_input += json.dumps(wire_schema, ensure_ascii=False)
+        estimated_prompt_tokens = estimate_prompt_tokens(estimate_input)
+        if request_label == "metadata":
+            stage_completion_cap = METADATA_MAX_COMPLETION_TOKENS
+        elif request_label.startswith("toc"):
+            stage_completion_cap = TOC_MAX_COMPLETION_TOKENS
+        elif request_label.startswith("structured_chunk="):
+            stage_completion_cap = STRUCTURED_MAX_COMPLETION_TOKENS
+        else:
+            stage_completion_cap = min(2048, self._config.max_completion_tokens)
+        requested_completion_cap = min(
+            self._config.max_completion_tokens,
+            max_completion_tokens if max_completion_tokens is not None else stage_completion_cap,
+        )
+        available_completion_tokens = (
+            self._config.tpm_limit
+            - self._config.tpm_safety_margin
+            - estimated_prompt_tokens
+        )
+        if available_completion_tokens < MIN_REQUEST_COMPLETION_TOKENS:
+            diagnostics = {
+                "estimated_prompt_tokens": estimated_prompt_tokens,
+                "rate_limit_tokens": self._config.tpm_limit,
+            }
+            raise GroqRequestTooLargeError(
+                f"Estimated Groq prompt is too large for the configured "
+                f"{self._config.tpm_limit}-token TPM budget ({estimated_prompt_tokens} estimated input tokens).",
+                diagnostics,
+            )
+        request_completion_tokens = min(
+            requested_completion_cap,
+            available_completion_tokens,
+        )
 
         rounds = len(self._backoff_seconds) + 1
         initial_key_count = self._pool.size
@@ -550,6 +689,7 @@ class GroqFormatter:
                         api_attempt=api_attempt,
                         started_at=started_at,
                         timeout_seconds=request_timeout,
+                        max_completion_tokens=request_completion_tokens,
                     )
                 except GroqKeyRejectedError as exc:
                     last_error = exc
@@ -651,7 +791,7 @@ class GroqFormatter:
                 if remaining_seconds <= 0:
                     retry_window_exhausted = True
                     break
-                self._sleep(min(MAX_RETRY_AFTER_SECONDS, delay, remaining_seconds))
+                self._sleep(min(delay, remaining_seconds))
 
         if last_error is not None and self._clock() >= retry_deadline:
             retry_window_exhausted = True
@@ -712,12 +852,15 @@ class GroqFormatter:
         api_attempt: int,
         started_at: Optional[float],
         timeout_seconds: float,
+        max_completion_tokens: Optional[int] = None,
     ) -> str:
         body: dict[str, Any] = {
             "model": self._config.model,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": temperature,
-            "max_completion_tokens": self._config.max_completion_tokens,
+            "max_completion_tokens": (
+                max_completion_tokens or self._config.max_completion_tokens
+            ),
         }
         if response_schema is not None:
             body["response_format"] = {
@@ -739,9 +882,7 @@ class GroqFormatter:
         except self._groq_sdk.RateLimitError as exc:
             diagnostics = _sdk_error_diagnostics(exc)
             cause = _provider_cause(diagnostics)
-            raise GroqRateLimitError(
-                f"Groq API rate limited the request: {cause}", diagnostics
-            ) from exc
+            raise _classify_rate_limit(diagnostics, cause) from exc
         except self._groq_sdk.AuthenticationError as exc:
             diagnostics = _sdk_error_diagnostics(exc)
             cause = _provider_cause(diagnostics)
@@ -767,10 +908,13 @@ class GroqFormatter:
             diagnostics = _sdk_error_diagnostics(exc)
             status = int(exc.status_code)
             cause = _provider_cause(diagnostics)
+            if str(diagnostics.get("provider_code") or "").lower() == "rate_limit_exceeded":
+                raise _classify_rate_limit(diagnostics, cause) from exc
             if status in {408, 409} or status >= 500:
                 raise GroqRateLimitError(
                     f"Groq API temporary HTTP {status}: {cause}", diagnostics
                 ) from exc
+
             response_text = " ".join(
                 str(diagnostics.get(field) or "").lower()
                 for field in ("provider_message", "provider_code")
@@ -830,19 +974,35 @@ class GroqFormatter:
         return text
 
     def extract_metadata(self, front_matter_md: str, pdf_meta: dict) -> dict:
-        prompt = metadata_prompt(
-            front_matter_md,
-            pdf_meta,
-            language_mode=self._language_mode,
-            source_mode=self._source_mode,
-        )
+        metadata_excerpt = (front_matter_md or "")[:12000]
+        prompt = ""
+        raw: Optional[str] = None
         try:
-            raw = self.generate_text(
-                prompt,
-                temperature=0.1,
-                response_schema=METADATA_SCHEMA,
-                request_label="metadata",
-            )
+            for size_attempt in range(5):
+                prompt = metadata_prompt(
+                    metadata_excerpt,
+                    pdf_meta,
+                    language_mode=self._language_mode,
+                    source_mode=self._source_mode,
+                )
+                try:
+                    raw = self.generate_text(
+                        prompt,
+                        temperature=0.1,
+                        response_schema=METADATA_SCHEMA,
+                        request_label="metadata",
+                        max_completion_tokens=METADATA_MAX_COMPLETION_TOKENS,
+                    )
+                    break
+                except GroqRequestTooLargeError as size_exc:
+                    if size_attempt >= 4 or len(metadata_excerpt) <= 512:
+                        logger.warning(
+                            "Groq metadata prompt remains over the token budget after shrinking; "
+                            "using PDF metadata defaults: %s",
+                            size_exc,
+                        )
+                        return self._fallback_metadata(pdf_meta)
+                    metadata_excerpt = metadata_excerpt[:max(512, len(metadata_excerpt) // 2)]
         except FormatterRecoverableRequestError as first_exc:
             retry_prompt = (
                 f"PREVIOUS ATTEMPT ISSUE: {first_exc}\n"
@@ -857,6 +1017,7 @@ class GroqFormatter:
                     response_schema=METADATA_SCHEMA,
                     request_label="metadata",
                     semantic_attempt=2,
+                    max_completion_tokens=METADATA_MAX_COMPLETION_TOKENS,
                 )
             except FormatterRecoverableRequestError as retry_exc:
                 logger.warning(
@@ -864,6 +1025,9 @@ class GroqFormatter:
                     retry_exc,
                 )
                 return self._fallback_metadata(pdf_meta)
+
+        if raw is None:
+            return self._fallback_metadata(pdf_meta)
         parsed = _parse_json(raw, "metadata")
         if not isinstance(parsed, dict):
             raise GroqMalformedResponseError("Groq metadata response must be a JSON object.")

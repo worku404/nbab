@@ -19,6 +19,7 @@ import '../../core/books/chapter_edit_service.dart';
 import '../../core/storage/local_database.dart';
 
 import 'edit_chapter_screen.dart';
+import 'markdown_callouts.dart';
 
 class ReaderScreen extends StatefulWidget {
   const ReaderScreen({
@@ -37,6 +38,7 @@ class ReaderScreen extends StatefulWidget {
     required this.onThemeChanged,
     required this.onAllBooks,
     this.username,
+    this.bookMetadata,
     this.isDownloaded = false,
     this.supportedLanguages = const [],
     super.key,
@@ -57,6 +59,7 @@ class ReaderScreen extends StatefulWidget {
   final VoidCallback onThemeChanged;
   final VoidCallback onAllBooks;
   final String? username;
+  final Map<String, dynamic>? bookMetadata;
   final bool isDownloaded;
   final List<String> supportedLanguages;
 
@@ -461,13 +464,14 @@ class _ReaderScreenState extends State<ReaderScreen>
           chapterEditService: widget.chapterEditService,
           accountId: widget.accountId,
           bookSlug: widget.bookSlug,
+          bookMetadata: widget.bookMetadata,
           chapterId: _chapterEntry['id'] as int,
           language: _chapterEntry['language'] as String,
           title: content['title'] as String? ?? _chapterTitle,
           bodyMarkdown: content['body_markdown'] as String? ?? '',
           baseEtag: content['etag'] as String? ?? '',
           readingSeconds: content['reading_seconds'] as int? ?? 0,
-          chapters: _visibleChapters,
+          chapters: widget.chapters,
           onSelectChapter: (chapter) async {
             await _selectChapter(chapter);
             return _content;
@@ -476,9 +480,14 @@ class _ReaderScreenState extends State<ReaderScreen>
       ),
     );
     if (saved != null && mounted) {
+      if (saved == 'chapter_deleted') {
+        Navigator.of(context).pop();
+        return;
+      }
       await _loadChapter();
       if (mounted) {
         final message = switch (saved) {
+          'metadata_saved' => 'Book details saved to your account.',
           'failed' => 'Saved locally, but the server rejected the edit. Your local copy is retained.',
           'pending' => 'Saved locally. Server sync will retry when online.',
           _ => 'Chapter saved to your account and cached on this device.',
@@ -575,7 +584,11 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   String _markdownForReader(String markdown) {
-    final lines = markdown.split('\n');
+    var source = markdown;
+    // The GitHub Flavored extension set handles task lists, tables,
+    // strikethrough, and fenced code. Keep table cell breaks readable in the
+    // native renderer; callouts are split and rendered as themed cards below.
+    final lines = source.split('\n');
     final fencePattern = RegExp(r'^ {0,3}(`{3,}|~{3,})');
     final brPattern = RegExp(r'<br\s*/?>', caseSensitive: false);
     var fenceCharacter = '';
@@ -602,6 +615,104 @@ class _ReaderScreenState extends State<ReaderScreen>
       }
     }
     return lines.join('\n');
+  }
+
+  Widget _markdownBody(String markdown, MarkdownStyleSheet styleSheet) {
+    Widget renderMarkdown(String source) => MarkdownBody(
+      data: _markdownForReader(source),
+      selectable: true,
+      imageBuilder: (uri, title, alt) => _buildInlineImage(uri, alt),
+      styleSheet: styleSheet,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final block in splitMarkdownCallouts(markdown))
+          if (block.calloutType == null)
+            renderMarkdown(block.markdown)
+          else
+            MarkdownCalloutCard(
+              type: block.calloutType!,
+              child: renderMarkdown(block.markdown),
+            ),
+      ],
+    );
+  }
+
+  Widget _markdownSections(
+    BuildContext readerContext,
+    String markdown,
+    MarkdownStyleSheet styleSheet,
+    ReaderPalette palette,
+  ) {
+    final detailsPattern = RegExp(
+      r'<details\b([^>]*)>\s*<summary[^>]*>(.*?)</summary>(.*?)</details>',
+      caseSensitive: false,
+      dotAll: true,
+    );
+    final blocks = <(String?, String, bool)>[];
+    var cursor = 0;
+    for (final match in detailsPattern.allMatches(markdown)) {
+      final before = markdown.substring(cursor, match.start);
+      if (before.trim().isNotEmpty) blocks.add((null, before, false));
+      final attributes = match.group(1) ?? '';
+      final summary = (match.group(2) ?? '')
+          .replaceAll(RegExp(r'<[^>]*>'), '')
+          .trim();
+      final content = match.group(3) ?? '';
+      final expanded = RegExp(
+        r'\bopen\b',
+        caseSensitive: false,
+      ).hasMatch(attributes);
+      blocks.add((summary, content, expanded));
+      cursor = match.end;
+    }
+    final trailing = markdown.substring(cursor);
+    if (trailing.trim().isNotEmpty || blocks.isEmpty) {
+      blocks.add((null, trailing, false));
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final block in blocks)
+          if (block.$1 == null)
+            _markdownBody(block.$2, styleSheet)
+          else
+            Container(
+              margin: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                color: palette.raised,
+                border: Border.all(color: palette.rule),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Theme(
+                data: Theme.of(readerContext).copyWith(
+                  dividerColor: Colors.transparent,
+                  splashColor: palette.accent.withValues(alpha: 0.08),
+                ),
+                child: ExpansionTile(
+                  initiallyExpanded: block.$3,
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+                  childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                  iconColor: palette.accent,
+                  collapsedIconColor: palette.inkFaint,
+                  title: Text(
+                    block.$1!,
+                    style: Theme.of(readerContext).textTheme.titleSmall
+                        ?.copyWith(
+                          color: palette.heading,
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  children: [_markdownBody(block.$2, styleSheet)],
+                ),
+              ),
+            ),
+      ],
+    );
   }
 
   Future<void> _retryInlineImage(
@@ -1742,18 +1853,14 @@ class _ReaderScreenState extends State<ReaderScreen>
                                                 type: legacy
                                                     .MaterialType
                                                     .transparency,
-                                                child: MarkdownBody(
-                                                  data: _markdownForReader(
-                                                    body,
-                                                  ),
-                                                  selectable: true,
-                                                  imageBuilder:
-                                                      (uri, title, alt) =>
-                                                          _buildInlineImage(
-                                                            uri,
-                                                            alt,
-                                                          ),
-                                                  styleSheet: MarkdownStyleSheet.fromTheme(legacy.Theme.of(readerContext)).copyWith(
+                                                child: _markdownSections(
+                                                  readerContext,
+                                                  body,
+                                                  MarkdownStyleSheet.fromTheme(
+                                                    legacy.Theme.of(
+                                                      readerContext,
+                                                    ),
+                                                  ).copyWith(
                                                     p: TextStyle(
                                                       color: colors.onSurface,
                                                       fontFamily: _sansFont
@@ -1951,6 +2058,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                                                               .raised,
                                                         ),
                                                   ),
+                                                  readerPalette,
                                                 ),
                                               ),
                                               if (_error != null &&

@@ -27,6 +27,7 @@ from worker.back_matter import trim_back_matter_markdown
 from worker.formatter_errors import (
     FormatterMalformedResponseError,
     FormatterRecoverableRequestError,
+    FormatterRequestTooLargeError,
     FormatterTruncatedResponseError,
 )
 from worker.formatter_settings import DEFAULT_LOOKAHEAD
@@ -36,7 +37,14 @@ from worker.language_detection import (
     LANGUAGE_MIXED,
     detect_primary_language,
 )
-from worker.pdf_job_artifacts import PersistedPdfArtifacts, build_archive, read_archive
+from worker.pdf_job_artifacts import (
+    PersistedPdfArtifacts,
+    PersistedPdfExtraction,
+    build_archive,
+    build_extraction_archive,
+    read_archive,
+    read_extraction_archive,
+)
 from worker.pdf_pipeline import ENGLISH_ONLY_TRANSLATION_ERROR, LANGUAGE_SELECTION_ERROR
 from worker.toc_detector import (
     TOC_SCAN_MAX_PAGES,
@@ -69,6 +77,49 @@ def _emit_event(
             event_type,
             stage,
         )
+
+
+def _save_raw_extraction(
+    processor: Any,
+    job_id: str,
+    source_sha256: str,
+    extracted: Any,
+    toc_result: TocDetectionResult,
+    *,
+    metadata: dict[str, Any] | None = None,
+    translated_toc_titles: dict[int, str] | None = None,
+) -> None:
+    artifact = PersistedPdfExtraction(
+        job_id=job_id,
+        source_sha256=source_sha256,
+        raw_markdown=extracted.raw_markdown,
+        toc_result=processor._toc_to_dict(toc_result),
+        page_count=extracted.page_count,
+        is_scanned=extracted.is_scanned,
+        pdf_meta=extracted.pdf_meta,
+        cover_webp=extracted.cover_webp,
+        images=tuple(
+            (image.filename, image.data, image.content_type)
+            for image in extracted.images
+        ),
+        filename_map=extracted.filename_map,
+        pdf_toc=extracted.pdf_toc,
+        text_only_scanned_pdf=extracted.text_only_scanned_pdf,
+        metadata=metadata,
+        translated_toc_titles=translated_toc_titles,
+    )
+    processor._storage.upload_bytes(
+        processor._raw_extraction_key(job_id),
+        build_extraction_archive(artifact),
+        "application/zip",
+    )
+
+
+def _delete_raw_extraction(processor: Any, job_id: str) -> None:
+    try:
+        processor._storage.delete_object(processor._raw_extraction_key(job_id))
+    except Exception:
+        logger.debug("Raw PDF extraction artifact was already absent for job %s", job_id)
 
 
 def _trim_and_report_back_matter(
@@ -373,6 +424,37 @@ def _process_chunk_with_recovery(
         )
         return newly_closed, ChapterBuilder.extract_trailing_context(chunk_md), structured_indices
 
+    except FormatterRequestTooLargeError as size_exc:
+        bisected = _run_bisected("provider_token_budget")
+        if bisected is not None:
+            return bisected
+        logger.warning(
+            "PDF chunk %d/%d still exceeds the provider request budget after bisection; "
+            "retaining source text for review.",
+            chunk_index + 1,
+            total_chunks,
+        )
+        _emit_event(
+            processor,
+            job_id,
+            "chunk_fallback_retained",
+            "structure",
+            "The provider token budget was too small for this section; source text was kept for review",
+            {
+                "chunk_index": chunk_index + 1,
+                "chunk_count": total_chunks,
+                "fallback": "raw_source_retained",
+                "failure_kind": "provider_token_budget",
+            },
+        )
+        closed = accumulator.apply_raw_chunk_fallback(
+            chunk_md=chunk_md,
+            is_scanned=is_scanned,
+            is_final_chunk=is_final_chunk,
+            reason=str(size_exc),
+        )
+        return closed, ChapterBuilder.extract_trailing_context(chunk_md), []
+
     except FormatterTruncatedResponseError as trunc_exc:
         bisected = _run_bisected("max_tokens")
         if bisected is not None:
@@ -654,7 +736,39 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
         with tempfile.TemporaryDirectory(prefix="nebab_pdf_") as tmp_str:
             work_dir = Path(tmp_str)
             checkpoint_exists = processor._storage.object_exists(checkpoint_key)
+            raw_extraction_key = processor._raw_extraction_key(job_id)
+            cached_extraction: PersistedPdfExtraction | None = None
+            if not checkpoint_exists and processor._storage.object_exists(raw_extraction_key):
+                try:
+                    cached_extraction = read_extraction_archive(
+                        processor._storage.download_bytes(raw_extraction_key),
+                        expected_job_id=job_id,
+                        expected_source_sha256=job.get("pdf_sha256"),
+                    )
+                    if not job.get("pdf_sha256"):
+                        source_bytes = processor._storage.download_bytes(job["pdf_b2_key"])
+                        actual_sha256 = hashlib.sha256(source_bytes).hexdigest()
+                        if actual_sha256 != cached_extraction.source_sha256:
+                            raise ValueError(
+                                "Stored raw PDF extraction does not match the source object."
+                            )
+                except Exception as exc:
+                    logger.warning(
+                        "Ignoring invalid raw PDF extraction cache for job %s: %s",
+                        job_id,
+                        exc,
+                    )
+                    cached_extraction = None
+                    try:
+                        processor._storage.delete_object(raw_extraction_key)
+                    except Exception:
+                        logger.exception(
+                            "Could not remove invalid raw PDF extraction cache for job %s",
+                            job_id,
+                        )
             pending_source_chunk: dict[str, Any] | None = None
+            toc_result: TocDetectionResult = cast(TocDetectionResult, None)
+            extracted: Any = None
 
             if checkpoint_exists:
                 checkpoint = processor._load_checkpoint(
@@ -682,6 +796,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     _emit_event(processor, job_id, "job_completed", "finalize", "Your book draft is ready to review")
                     processor._storage.delete_object(artifact_key)
                     processor._storage.delete_object(checkpoint_key)
+                    _delete_raw_extraction(processor, job_id)
                     return slug
 
                 artifacts = read_archive(
@@ -753,29 +868,50 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     artifacts.page_count,
                 )
             else:
-                local_pdf = work_dir / "source.pdf"
-                pdf_bytes = processor._storage.download_bytes(job["pdf_b2_key"])
-                if not pdf_bytes.startswith(b"%PDF-"):
-                    raise PdfExtractionError("Downloaded object is not a valid PDF (%PDF- missing).")
-                source_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
-                if job.get("pdf_sha256") and source_sha256 != job["pdf_sha256"]:
-                    raise PdfJobError(f"PDF job {job_id} source SHA-256 does not match its upload record.")
-                local_pdf.write_bytes(pdf_bytes)
+                local_pdf: Path | None = None
+                if cached_extraction is None:
+                    local_pdf = work_dir / "source.pdf"
+                    pdf_bytes = processor._storage.download_bytes(job["pdf_b2_key"])
+                    if not pdf_bytes.startswith(b"%PDF-"):
+                        raise PdfExtractionError("Downloaded object is not a valid PDF (%PDF- missing).")
+                    source_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+                    if job.get("pdf_sha256") and source_sha256 != job["pdf_sha256"]:
+                        raise PdfJobError(
+                            f"PDF job {job_id} source SHA-256 does not match its upload record."
+                        )
+                    local_pdf.write_bytes(pdf_bytes)
+                else:
+                    source_sha256 = cached_extraction.source_sha256
+                    toc_result = processor._toc_from_dict(cached_extraction.toc_result)
+                    extracted = processor._extracted_from_extraction_artifact(cached_extraction)
+                    _emit_event(
+                        processor,
+                        job_id,
+                        "extraction_resumed",
+                        "prepare",
+                        "Loaded the saved PDF text and contents list; skipping TOC scan and OCR",
+                        {"pages": extracted.page_count},
+                    )
 
                 processor._job_repo.update_job(
                     job_id,
                     status=JobStatus.EXTRACTING,
-                    progress_percent=10,
-                    stage_message=f"Checking for a table of contents in the opening {TOC_SCAN_MAX_PAGES} pages...",
+                    progress_percent=43 if cached_extraction is not None else 10,
+                    stage_message=(
+                        "Resuming from saved PDF text and contents list..."
+                        if cached_extraction is not None
+                        else f"Checking for a table of contents in the opening {TOC_SCAN_MAX_PAGES} pages..."
+                    ),
                 )
-                _emit_event(
-                    processor,
-                    job_id,
-                    "stage_started",
-                    "toc",
-                    "Checking bookmarks and preview pages for a table of contents",
-                    {"pages_to_check": TOC_SCAN_MAX_PAGES},
-                )
+                if cached_extraction is None:
+                    _emit_event(
+                        processor,
+                        job_id,
+                        "stage_started",
+                        "toc",
+                        "Checking bookmarks and preview pages for a table of contents",
+                        {"pages_to_check": TOC_SCAN_MAX_PAGES},
+                    )
                 processor._ensure_not_cancelled(job_id)
                 toc_started_at = time.monotonic()
 
@@ -809,18 +945,25 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         {"language_mode": language_mode, "sample": sample},
                     )
 
-                toc_result = processor._extractor.detect_toc(
-                    local_pdf,
-                    work_dir,
-                    processor._formatter,
-                    language_callback=report_detected_language,
-                    preview_progress_callback=report_toc_preview_progress,
-                    require_english_only=require_english_source,
-                    allow_amharic_native=native_amharic or auto_language_route,
-                )
+                if cached_extraction is None:
+                    if local_pdf is None:
+                        raise PdfJobError("PDF source path was not prepared for TOC detection.")
+                    toc_result = processor._extractor.detect_toc(
+                        local_pdf,
+                        work_dir,
+                        processor._formatter,
+                        language_callback=report_detected_language,
+                        preview_progress_callback=report_toc_preview_progress,
+                        require_english_only=require_english_source,
+                        allow_amharic_native=native_amharic or auto_language_route,
+                    )
+                if toc_result is None:
+                    raise PdfJobError("TOC detection did not produce a result.")
                 processor._ensure_not_cancelled(job_id)
 
-                if toc_result.entries:
+                if cached_extraction is not None:
+                    stage_msg = "Saved TOC and PDF extraction loaded; preparing chapters..."
+                elif toc_result.entries:
                     _emit_event(
                         processor,
                         job_id,
@@ -851,18 +994,23 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 processor._job_repo.update_job(
                     job_id,
                     status=JobStatus.EXTRACTING,
-                    progress_percent=15,
+                    progress_percent=43 if cached_extraction is not None else 15,
                     stage_message=stage_msg,
                 )
-                _emit_event(
-                    processor,
-                    job_id,
-                    "stage_started",
-                    "extract",
-                    "Reading the full PDF and running OCR on scanned pages",
-                    {"chapter_count": len(toc_result.entries)},
-                )
+                if cached_extraction is None:
+                    _emit_event(
+                        processor,
+                        job_id,
+                        "stage_started",
+                        "extract",
+                        "Reading the full PDF and running OCR on scanned pages",
+                        {"chapter_count": len(toc_result.entries)},
+                    )
                 last_reported_page = 0
+                if cached_extraction is not None:
+                    if extracted is None:
+                        raise PdfJobError("Saved PDF extraction did not load correctly.")
+                    last_reported_page = extracted.page_count
 
                 def report_extraction_progress(completed_pages: int, total_pages: int) -> None:
                     nonlocal last_reported_page
@@ -889,27 +1037,40 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     )
                     last_reported_page = completed_pages
 
-                extracted = processor._extractor.extract(
-                    local_pdf,
-                    work_dir,
-                    progress_callback=report_extraction_progress,
-                )
+                if cached_extraction is None:
+                    if local_pdf is None:
+                        raise PdfJobError("PDF source path was not prepared for extraction.")
+                    extracted = processor._extractor.extract(
+                        local_pdf,
+                        work_dir,
+                        progress_callback=report_extraction_progress,
+                    )
+                if extracted is None:
+                    raise PdfJobError("PDF extraction did not produce a result.")
                 if last_reported_page != extracted.page_count:
                     raise PdfJobError("Extractor completed without reporting progress for every PDF page.")
 
-                _emit_event(
-                    processor,
-                    job_id,
-                    "stage_completed",
-                    "extract",
-                    "Full-document extraction finished",
-                    {
-                        "pages_completed": extracted.page_count,
-                        "total_pages": extracted.page_count,
-                        "is_scanned": extracted.is_scanned,
-                        "image_count": len(extracted.images),
-                    },
-                )
+                if cached_extraction is None:
+                    _emit_event(
+                        processor,
+                        job_id,
+                        "stage_completed",
+                        "extract",
+                        "Full-document extraction finished",
+                        {
+                            "pages_completed": extracted.page_count,
+                            "total_pages": extracted.page_count,
+                            "is_scanned": extracted.is_scanned,
+                            "image_count": len(extracted.images),
+                        },
+                    )
+                    _save_raw_extraction(
+                        processor,
+                        job_id,
+                        source_sha256,
+                        extracted,
+                        toc_result,
+                    )
 
                 _emit_event(
                     processor,
@@ -1024,6 +1185,19 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                         toc_pdf_pages=toc_result.toc_pdf_pages,
                     )
 
+                # Persist the finalized TOC before metadata/translation calls so a
+                # provider failure can resume without rescanning the PDF or TOC.
+                _save_raw_extraction(
+                    processor,
+                    job_id,
+                    source_sha256,
+                    extracted,
+                    toc_result,
+                    metadata=cached_extraction.metadata if cached_extraction else None,
+                    translated_toc_titles=(
+                        cached_extraction.translated_toc_titles if cached_extraction else None
+                    ),
+                )
                 cleaned_raw = _trim_and_report_back_matter(
                     processor,
                     job_id,
@@ -1063,14 +1237,46 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     stage_message=f"Detected {len(toc_result.entries)} chapters; analyzing book metadata...",
                 )
                 _emit_event(processor, job_id, "metadata_started", "prepare", "Preparing the book title and display details")
-                meta = processor._formatter.extract_metadata(cleaned_raw, extracted.pdf_meta)
+                meta = cached_extraction.metadata if cached_extraction else None
+                if meta is None:
+                    meta = processor._formatter.extract_metadata(cleaned_raw, extracted.pdf_meta)
+                    _save_raw_extraction(
+                        processor,
+                        job_id,
+                        source_sha256,
+                        extracted,
+                        toc_result,
+                        metadata=meta,
+                    )
+                else:
+                    _emit_event(
+                        processor,
+                        job_id,
+                        "metadata_resumed",
+                        "prepare",
+                        "Loaded saved book details; skipping metadata extraction",
+                    )
                 _emit_event(processor, job_id, "metadata_completed", "prepare", "Book details prepared")
 
                 translated_toc_titles: dict[int, str] | None = None
                 if bilingual:
                     translated_toc_titles = {}
                 elif translate_to_amharic and hasattr(processor._formatter, "translate_toc_titles"):
-                    translated_toc_titles = processor._formatter.translate_toc_titles(toc_result.entries)
+                    translated_toc_titles = (
+                        cached_extraction.translated_toc_titles
+                        if cached_extraction
+                        and cached_extraction.translated_toc_titles is not None
+                        else processor._formatter.translate_toc_titles(toc_result.entries)
+                    )
+                _save_raw_extraction(
+                    processor,
+                    job_id,
+                    source_sha256,
+                    extracted,
+                    toc_result,
+                    metadata=meta,
+                    translated_toc_titles=translated_toc_titles,
+                )
 
                 artifacts = PersistedPdfArtifacts(
                     source_sha256=source_sha256,
@@ -1574,6 +1780,7 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
             _emit_event(processor, job_id, "job_completed", "finalize", "Your book draft is ready to review")
             processor._storage.delete_object(artifact_key)
             processor._storage.delete_object(checkpoint_key)
+            _delete_raw_extraction(processor, job_id)
             processor._storage.delete_object(job["pdf_b2_key"])
             return slug
 

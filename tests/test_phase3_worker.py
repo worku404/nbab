@@ -984,8 +984,11 @@ def test_ambiguous_language_fails_before_create_book_and_uploads(tmp_path, monke
         assert not formatter.metadata_called
         assert not formatter.chunk_called
         assert app.book_repository.list_books() == []
-        # No cover or images uploaded
-        assert list(fake_s3.objects.keys()) == ["uploads/alice/no_toc.pdf"]
+        # The durable raw extraction is retained for retry; no book assets are uploaded.
+        assert set(fake_s3.objects.keys()) == {
+            "uploads/alice/no_toc.pdf",
+            processor._raw_extraction_key(job["job_id"]),
+        }
 
 
 def test_page_offset_calibration_and_skip_filter():

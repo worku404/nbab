@@ -20,6 +20,7 @@ from worker.chapter_validation import validate_translation_response
 from worker.formatter_errors import (
     FormatterAlignmentError,
     FormatterRecoverableRequestError,
+    FormatterRequestTooLargeError,
 )
 from worker.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
 from worker.gemini_client import GeminiConfig
@@ -31,8 +32,11 @@ from worker.groq_client import (
     GroqKeyRejectedError,
     GroqRateLimitError,
     GroqRecoverableBadRequestError,
+    GroqRequestTooLargeError,
     GroqRetryWindowExceededError,
     GroqStructuredOutputError,
+    _retry_after_seconds,
+    estimate_prompt_tokens,
 )
 from worker.pdf_pipeline import ExtractedBook, PdfExtractor, PdfJobProcessor
 from worker.pdf_job_resume import (
@@ -117,9 +121,18 @@ class EnglishFormatter:
         self.language_mode = ""
         self.metadata_inputs: list[str] = []
         self.chunk_inputs: list[str] = []
+        self.processing_mode = "standard"
 
-    def set_prompt_context(self, language_mode: str, source_mode: str) -> None:
+    def set_prompt_context(
+        self,
+        language_mode: str,
+        source_mode: str,
+        *,
+        translate_to_amharic: bool = False,
+        processing_mode: str = "standard",
+    ) -> None:
         self.language_mode = language_mode
+        self.processing_mode = processing_mode
 
     def extract_metadata(self, front_matter_md: str, pdf_meta: dict[str, Any]) -> dict[str, Any]:
         self.metadata_inputs.append(front_matter_md)
@@ -220,6 +233,7 @@ class NativeAmharicFormatter:
         source_mode: str,
         *,
         translate_to_amharic: bool = False,
+        processing_mode: str = "standard",
     ) -> None:
         self.language_mode = language_mode
         self.contexts.append((language_mode, source_mode, translate_to_amharic))
@@ -449,6 +463,152 @@ def test_auto_detected_amharic_resume_keeps_native_mode(app) -> None:
         assert app.book_repository.get_chapter(slug, 1, language="en") is None
 
 
+def test_metadata_retry_reuses_saved_toc_and_pdf_extraction(app) -> None:
+    class CountingNativeExtractor(NativeAmharicExtractor):
+        def __init__(self) -> None:
+            super().__init__()
+            self.toc_calls = 0
+            self.extraction_calls = 0
+
+        def detect_toc(self, *args: Any, **kwargs: Any) -> TocDetectionResult:
+            self.toc_calls += 1
+            return super().detect_toc(*args, **kwargs)
+
+        def extract(self, *args: Any, **kwargs: Any) -> ExtractedBook:
+            self.extraction_calls += 1
+            return super().extract(*args, **kwargs)
+
+    class FailFirstMetadataFormatter(NativeAmharicFormatter):
+        def __init__(self) -> None:
+            super().__init__()
+            self.metadata_calls = 0
+
+        def extract_metadata(self, front_matter_md: str, pdf_meta: dict[str, Any]) -> dict[str, Any]:
+            self.metadata_calls += 1
+            if self.metadata_calls == 1:
+                raise RuntimeError("temporary Groq metadata failure")
+            return super().extract_metadata(front_matter_md, pdf_meta)
+
+    extractor = CountingNativeExtractor()
+    formatter = FailFirstMetadataFormatter()
+    storage = MemoryStorage()
+
+    with app.app_context():
+        job_repo = app.pdf_job_repository
+        job = job_repo.create_job(
+            "native_resume_author",
+            "uploads/native/metadata-retry.pdf",
+            1024,
+            source_language="am",
+        )
+        job_repo.update_job(job["job_id"], status=JobStatus.QUEUED)
+        storage.upload_bytes(job["pdf_b2_key"], b"%PDF-1.7\\nmetadata retry", "application/pdf")
+        processor = PdfJobProcessor(
+            job_repo=job_repo,
+            book_repo=app.book_repository,
+            storage=cast(Any, storage),
+            extractor=cast(Any, extractor),
+            formatter=cast(Any, formatter),
+        )
+
+        with pytest.raises(RuntimeError, match="temporary Groq metadata failure"):
+            processor.process_job(job["job_id"])
+
+        raw_key = processor._raw_extraction_key(job["job_id"])
+        assert storage.object_exists(raw_key)
+        job_repo.update_job(
+            job["job_id"],
+            status=JobStatus.QUEUED,
+            clear_error=True,
+            allow_from_failed=True,
+        )
+        processor.process_job(job["job_id"])
+
+        assert extractor.toc_calls == 1
+        assert extractor.extraction_calls == 1
+        assert formatter.metadata_calls == 2
+        assert job_repo.get_job(job["job_id"])["status"] == JobStatus.COMPLETED
+        assert not storage.object_exists(raw_key)
+
+
+def test_metadata_checkpoint_survives_later_toc_translation_failure(app) -> None:
+    class CountingStaticExtractor(StaticExtractor):
+        def __init__(self, markdown: str) -> None:
+            super().__init__(markdown)
+            self.toc_calls = 0
+            self.extraction_calls = 0
+
+        def detect_toc(self, *args: Any, **kwargs: Any) -> TocDetectionResult:
+            self.toc_calls += 1
+            return super().detect_toc(*args, **kwargs)
+
+        def extract(self, *args: Any, **kwargs: Any) -> ExtractedBook:
+            self.extraction_calls += 1
+            return super().extract(*args, **kwargs)
+
+    class FailFirstTocTranslationFormatter(EnglishFormatter):
+        def __init__(self) -> None:
+            super().__init__()
+            self.metadata_calls = 0
+            self.toc_translation_calls = 0
+
+        def extract_metadata(self, front_matter_md: str, pdf_meta: dict[str, Any]) -> dict[str, Any]:
+            self.metadata_calls += 1
+            return super().extract_metadata(front_matter_md, pdf_meta)
+
+        def translate_toc_titles(self, entries: list[TocEntry]) -> dict[int, str]:
+            self.toc_translation_calls += 1
+            if self.toc_translation_calls == 1:
+                raise RuntimeError("temporary TOC translation failure")
+            return {entry.index: f"Amharic {entry.index}" for entry in entries}
+
+    markdown = (
+        "<!-- page 1 -->\nFirst Chapter\n"
+        "This English source paragraph contains enough Latin characters for reliable language detection."
+    )
+    extractor = CountingStaticExtractor(markdown)
+    formatter = FailFirstTocTranslationFormatter()
+    storage = MemoryStorage()
+
+    with app.app_context():
+        job_repo = app.pdf_job_repository
+        job = job_repo.create_job(
+            "metadata_checkpoint_author",
+            "uploads/metadata-checkpoint/source.pdf",
+            1024,
+            source_language="en",
+            translate_to_amharic=True,
+        )
+        job_repo.update_job(job["job_id"], status=JobStatus.QUEUED)
+        storage.upload_bytes(job["pdf_b2_key"], b"%PDF-1.7\\nmetadata checkpoint", "application/pdf")
+        processor = PdfJobProcessor(
+            job_repo=job_repo,
+            book_repo=app.book_repository,
+            storage=cast(Any, storage),
+            extractor=cast(Any, extractor),
+            formatter=cast(Any, formatter),
+        )
+
+        with pytest.raises(RuntimeError, match="temporary TOC translation failure"):
+            processor.process_job(job["job_id"])
+
+        raw_key = processor._raw_extraction_key(job["job_id"])
+        assert storage.object_exists(raw_key)
+        job_repo.update_job(
+            job["job_id"],
+            status=JobStatus.QUEUED,
+            clear_error=True,
+            allow_from_failed=True,
+        )
+        processor.process_job(job["job_id"])
+
+        assert extractor.toc_calls == 1
+        assert extractor.extraction_calls == 1
+        assert formatter.metadata_calls == 1
+        assert formatter.toc_translation_calls == 2
+        assert job_repo.get_job(job["job_id"])["status"] == JobStatus.COMPLETED
+
+
 def test_bilingual_worker_checkpoints_source_and_retries_only_translation(app) -> None:
     markdown = (
         "<!-- page 1 -->\nFirst Chapter\n"
@@ -627,13 +787,19 @@ def test_provider_clients_share_the_default_request_timeout() -> None:
     assert gemini.timeout_seconds == DEFAULT_API_TIMEOUT_SECONDS
     assert groq.timeout_seconds == DEFAULT_API_TIMEOUT_SECONDS
     assert groq.max_retry_window_seconds == DEFAULT_MAX_RETRY_WINDOW_SECONDS
+    assert groq.tpm_limit == 8000
+    assert groq.tpm_safety_margin == 512
     configured = GroqConfig.from_env(
         {
             "GROQ_API_KEY": "test-groq-key",
             "GROQ_MAX_RETRY_WINDOW_SECONDS": "90",
+            "GROQ_TPM_LIMIT": "6000",
+            "GROQ_TPM_SAFETY_MARGIN": "400",
         }
     )
     assert configured.max_retry_window_seconds == 90
+    assert configured.tpm_limit == 6000
+    assert configured.tpm_safety_margin == 400
     with pytest.raises(GroqConfigError, match="GROQ_MAX_RETRY_WINDOW_SECONDS"):
         GroqConfig.from_env(
             {
@@ -641,6 +807,106 @@ def test_provider_clients_share_the_default_request_timeout() -> None:
                 "GROQ_MAX_RETRY_WINDOW_SECONDS": "0",
             }
         )
+    with pytest.raises(GroqConfigError, match="GROQ_TPM_LIMIT"):
+        GroqConfig.from_env(
+            {"GROQ_API_KEY": "test-groq-key", "GROQ_TPM_LIMIT": "256"}
+        )
+
+
+def test_groq_request_token_budget_uses_purpose_specific_completion_caps(monkeypatch) -> None:
+    formatter = GroqFormatter(
+        config=GroqConfig(
+            api_keys=("test-groq-key",),
+            api_key_names=("GROQ_API_KEY",),
+            tpm_limit=3000,
+            tpm_safety_margin=256,
+        )
+    )
+    calls: list[dict[str, Any]] = []
+
+    def capture_request(_api_key: str, prompt: str, **kwargs: Any) -> str:
+        calls.append({"prompt": prompt, **kwargs})
+        return "{}"
+
+    monkeypatch.setattr(formatter, "_call_api", capture_request)
+    assert estimate_prompt_tokens("English words") > 0
+    assert estimate_prompt_tokens("ሰላም") > estimate_prompt_tokens("hello")
+    formatter.generate_text("Book metadata", request_label="metadata")
+    formatter.generate_text("Table of contents", request_label="toc_extraction")
+    assert calls[0]["max_completion_tokens"] == 512
+    assert calls[1]["max_completion_tokens"] == 1024
+    assert all(
+        estimate_prompt_tokens(call["prompt"]) + call["max_completion_tokens"] + 256 <= 3000
+        for call in calls
+    )
+
+
+def test_groq_metadata_prompt_shrinks_after_token_budget_error(monkeypatch) -> None:
+    formatter = GroqFormatter(
+        config=GroqConfig(
+            api_keys=("test-groq-key",),
+            api_key_names=("GROQ_API_KEY",),
+        )
+    )
+    prompt_sizes: list[int] = []
+    output_caps: list[int] = []
+
+    def reject_oversized_prompt(prompt: str, **kwargs: Any) -> str:
+        prompt_sizes.append(prompt.count("X"))
+        output_caps.append(kwargs["max_completion_tokens"])
+        if prompt_sizes[-1] > 1000:
+            raise GroqRequestTooLargeError("request exceeds the configured token budget")
+        return "{}"
+
+    monkeypatch.setattr(formatter, "generate_text", reject_oversized_prompt)
+    metadata = formatter.extract_metadata("X" * 8000, {})
+    assert prompt_sizes == [8001, 4001, 2001, 1001, 513]
+    assert output_caps == [512, 512, 512, 512, 512]
+    assert metadata["title_en"] == "Untitled Book"
+
+
+def test_groq_retry_after_waits_for_the_full_provider_delay(monkeypatch) -> None:
+    class FakeClock:
+        def __init__(self) -> None:
+            self.now = 0.0
+            self.sleeps: list[float] = []
+
+        def __call__(self) -> float:
+            return self.now
+
+        def sleep(self, seconds: float) -> None:
+            self.sleeps.append(seconds)
+            self.now += seconds
+
+    clock = FakeClock()
+    formatter = GroqFormatter(
+        config=GroqConfig(
+            api_keys=("test-groq-key",),
+            api_key_names=("GROQ_API_KEY",),
+            max_retry_window_seconds=100,
+        ),
+        sleep_fn=clock.sleep,
+        backoff_seconds=(1,),
+        clock_fn=clock,
+    )
+    calls = 0
+
+    def rate_limit_once(*_args: Any, **_kwargs: Any) -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise GroqRateLimitError(
+                "temporary token exhaustion",
+                {"http_status": 429, "retry_after": "75"},
+            )
+        return "ok"
+
+    monkeypatch.setattr(formatter, "_call_api", rate_limit_once)
+    assert formatter.generate_text("small prompt") == "ok"
+    assert calls == 2
+    assert clock.sleeps == [75.0]
+    assert _retry_after_seconds({"retry_after": "2s"}) == 2.0
+    assert _retry_after_seconds({"retry_after": "Thu, 01 Jan 1970 00:00:00 GMT"}) == 0.0
 
 
 def test_groq_retry_window_caps_attempt_time_and_total_retry_time(monkeypatch) -> None:
@@ -688,12 +954,12 @@ def test_groq_retry_window_caps_attempt_time_and_total_retry_time(monkeypatch) -
 
 def test_groq_http_400s_are_classified_for_recovery_without_mislabeling_keys() -> None:
     class FakeStatusError(Exception):
-        def __init__(self, body: str) -> None:
+        def __init__(self, body: str, status_code: int = 400) -> None:
             super().__init__("bad request")
-            self.status_code = 400
+            self.status_code = status_code
             self.response = SimpleNamespace(text=body, headers={})
 
-    class FakeRateLimitError(Exception):
+    class FakeRateLimitError(FakeStatusError):
         pass
 
     class FakeAuthenticationError(Exception):
@@ -716,7 +982,12 @@ def test_groq_http_400s_are_classified_for_recovery_without_mislabeling_keys() -
         APIConnectionError = FakeAPIConnectionError
         APIStatusError = FakeStatusError
 
-    def failing_formatter(body: str) -> GroqFormatter:
+    def failing_formatter(
+        body: str,
+        status_code: int = 400,
+        *,
+        rate_limit: bool = False,
+    ) -> GroqFormatter:
         formatter = GroqFormatter(
             config=GroqConfig(
                 api_keys=("test-groq-key",),
@@ -725,7 +996,8 @@ def test_groq_http_400s_are_classified_for_recovery_without_mislabeling_keys() -
         )
 
         def fail_create(**_kwargs: Any) -> None:
-            raise FakeStatusError(body)
+            error_type = FakeRateLimitError if rate_limit else FakeStatusError
+            raise error_type(body, status_code)
 
         fake_client = SimpleNamespace(
             with_options=lambda **_kwargs: SimpleNamespace(
@@ -777,6 +1049,37 @@ def test_groq_http_400s_are_classified_for_recovery_without_mislabeling_keys() -
     )
     with pytest.raises(GroqKeyRejectedError):
         invalid_key._call_api(
+            "test-groq-key", "prompt", 0.1, None, "metadata", 1, 1, None, 30
+        )
+
+    request_too_large = failing_formatter(
+        json.dumps({
+            "error": {
+                "code": "rate_limit_exceeded",
+                "message": "Requested 8322 tokens, limit 8000 tokens; reduce the request.",
+            }
+        }),
+        status_code=429,
+        rate_limit=True,
+    )
+    with pytest.raises(GroqRequestTooLargeError) as size_error:
+        request_too_large._call_api(
+            "test-groq-key", "prompt", 0.1, None, "metadata", 1, 1, None, 30
+        )
+    assert isinstance(size_error.value, FormatterRequestTooLargeError)
+    assert size_error.value.diagnostics["provider_code"] == "rate_limit_exceeded"
+
+    temporary_tpm_exhaustion = failing_formatter(
+        json.dumps({
+            "error": {
+                "code": "rate_limit_exceeded",
+                "message": "Requested 3000 tokens, limit 8000 tokens; retry shortly.",
+            }
+        }),
+        status_code=413,
+    )
+    with pytest.raises(GroqRateLimitError, match="temporarily exhausted"):
+        temporary_tpm_exhaustion._call_api(
             "test-groq-key", "prompt", 0.1, None, "metadata", 1, 1, None, 30
         )
 

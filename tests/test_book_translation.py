@@ -294,8 +294,20 @@ def test_translate_job_rejects_amharic_and_translates_english_end_to_end(tmp_pat
             self.prompt_contexts = []
             self.translated_title_calls = 0
 
-        def set_prompt_context(self, language_mode: str, source_mode: str, *, translate_to_amharic: bool = False):
-            super().set_prompt_context(language_mode, source_mode, translate_to_amharic=translate_to_amharic)
+        def set_prompt_context(
+            self,
+            language_mode: str,
+            source_mode: str,
+            *,
+            translate_to_amharic: bool = False,
+            processing_mode: str = "standard",
+        ):
+            super().set_prompt_context(
+                language_mode,
+                source_mode,
+                translate_to_amharic=translate_to_amharic,
+                processing_mode=processing_mode,
+            )
             self.prompt_contexts.append((language_mode, source_mode, translate_to_amharic))
 
         def extract_metadata(self, front_matter_md, pdf_meta):
