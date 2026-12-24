@@ -3,6 +3,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/app_theme.dart';
 
+String _truncateAccountName(String? accountName) {
+  final name = accountName?.trim() ?? '';
+  final codePoints = name.runes;
+  if (codePoints.length <= 5) return name;
+  return '${String.fromCharCodes(codePoints.take(5))}...';
+}
+
 class PlatformHeader extends StatelessWidget {
   const PlatformHeader({
     required this.language,
@@ -29,7 +36,7 @@ class PlatformHeader extends StatelessWidget {
     final colors = theme.colorScheme;
     final border = colors.outline;
     final selected = colors.onSurface;
-    final displayName = accountName ?? '';
+    final displayName = _truncateAccountName(accountName);
 
     return SafeArea(
       bottom: false,
@@ -70,7 +77,9 @@ class PlatformHeader extends StatelessWidget {
             _LanguageSelector(language: language, onChanged: onLanguageChanged),
             const SizedBox(width: 8),
             PopupMenuButton<String>(
-              tooltip: accountName ?? 'Sign in',
+              tooltip: displayName.isEmpty
+                  ? localized(language, 'Sign in', 'ግባ')
+                  : displayName,
               onSelected: (value) {
                 if (value == 'theme') onThemeChanged();
                 if (value == 'signin') onSignIn();
@@ -81,12 +90,13 @@ class PlatformHeader extends StatelessWidget {
                   enabled: false,
                   value: 'account',
                   child: Text(
-                    accountName ??
-                        localized(
-                          language,
-                          'Browsing as guest',
-                          'እንደ እንግዳ ይቃኙ',
-                        ),
+                    displayName.isEmpty
+                        ? localized(
+                            language,
+                            'Browsing as guest',
+                            'እንደ እንግዳ ይቃኙ',
+                          )
+                        : displayName,
                   ),
                 ),
                 PopupMenuItem<String>(
@@ -111,9 +121,9 @@ class PlatformHeader extends StatelessWidget {
                   ),
                 ),
                 PopupMenuItem<String>(
-                  value: accountName == null ? 'signin' : 'signout',
+                  value: displayName.isEmpty ? 'signin' : 'signout',
                   child: Text(
-                    accountName == null
+                    displayName.isEmpty
                         ? localized(language, 'Sign in', 'ግባ')
                         : localized(language, 'Sign out', 'ውጣ'),
                   ),
