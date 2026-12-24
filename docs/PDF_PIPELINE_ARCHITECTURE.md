@@ -32,7 +32,7 @@ flowchart LR
 ### Why This Split Exists
 - The browser sends the PDF directly to object storage rather than routing the file through a Flask request. Long OCR/model work runs outside the web request lifecycle.
 - **Backblaze B2** handles binary storage (raw PDFs temporarily during processing, and permanent WebP covers & inline figures) via direct browser pre-signed `PUT` and short-lived `302` signed `GET` URLs.
-- **GitHub Actions** runs PDF extraction/OCR and provider-backed formatting asynchronously. The checked-in workflow has a 45-minute timeout; its `ubuntu-latest` runner hardware is not pinned by this repository.
+- **GitHub Actions** runs PDF extraction/OCR and provider-backed formatting asynchronously. The checked-in workflow has an 80-minute timeout; its `ubuntu-latest` runner hardware is not pinned by this repository.
 - **Neon PostgreSQL** is the single source of truth for users, `pdf_jobs`, `books`, `book_chapters`, progress, and likes.
 
 ---
@@ -70,7 +70,7 @@ sequenceDiagram
 
     GHA->>DB: Load job row
     GHA->>B2: Download uploads/<user>/<uuid>.pdf
-    GHA->>GHA: Validate %PDF- & <= 300 pages (PyMuPDF)
+    GHA->>GHA: Validate %PDF- & <= 250 pages (PyMuPDF; admin unlimited)
     GHA->>DB: Update job -> 'extracting' (15%)
     GHA->>GHA: Classify PDF; extract scanned books as OCR text or retain native-PDF visuals
     GHA->>DB: Update job -> 'formatting' (50%, page_count, is_scanned)
@@ -113,9 +113,9 @@ sequenceDiagram
    - On `202 Accepted`, the browser redirects to `/jobs/<job_id>`.
 
 ### Stage 4: Background Extraction & OCR (`worker/run_job.py`, `worker/pdf_pipeline.py`)
-GitHub Actions (`ubuntu-latest`, 45-minute timeout) installs `tesseract-ocr`, `tesseract-ocr-amh`, `pymupdf`, `pillow`, `pytesseract`, and runs `python -m worker.run_job --job-id <job_id>`:
+GitHub Actions (`ubuntu-latest`, 80-minute timeout) installs `tesseract-ocr`, `tesseract-ocr-amh`, `pymupdf`, `pillow`, `pytesseract`, and runs `python -m worker.run_job --job-id <job_id>`:
 1. **Cancellation check:** If the user cancelled the job while queued, the worker aborts with `JOB_CANCELLED`.
-2. **Download & Boundary Check:** Downloads `uploads/<username>/<uuid>.pdf` from B2 into a temporary directory, verifies the `%PDF-` header, opens with PyMuPDF (`fitz`), and enforces `1 <= page_count <= 300` (`PdfJobRepository.MAX_PAGES`).
+2. **Download & Boundary Check:** Downloads `uploads/<username>/<uuid>.pdf` from B2 into a temporary directory, verifies the `%PDF-` header, opens with PyMuPDF (`fitz`), and enforces `1 <= page_count <= 250` (`PdfJobRepository.MAX_PAGES`, bypassed for admins).
 3. **Cover Rendering:** Renders page 1 at `150 DPI` and converts it to WebP (`max_side=900, quality=85`).
 4. **Layout, Figure & OCR Extraction (`examples/pdf_extractor.py`):**
    - Samples up to 60 pages to classify the whole PDF as predominantly scanned or native/mixed; detects body font, heading sizes, recurring decorative images, columns, and reading order (recursive XY-cut).
@@ -125,7 +125,7 @@ GitHub Actions (`ubuntu-latest`, 45-minute timeout) installs `tesseract-ocr`, `t
    - For native or mixed PDFs, keeps the existing inline visual extraction and converts retained figures to `.webp` (`max_side=1400, quality=82`) with a `filename_map` (`original_name -> final_name.webp`).
    - The worker defaults to `PDF_SCANNED_DOCUMENT_MODE=text_only`. Set it to `preserve_visuals` to retain visuals for scanned PDFs. `PDF_SCANNED_PAGE_RATIO_THRESHOLD` controls the sampled-page ratio used for classification and defaults to `0.60`.
 
-### Stage 5: Source Formatting, Translation & Chapter Building (`worker/formatter_*`, `worker/chapter_builder.py`)
+### Stage 5: Source Formatting, Translation & Chapter Building (`worker/stages/`, `worker/prompts/`, `worker/providers/`, `worker/chapter_builder.py`)
 1. The current worker selects Groq for source-text formatting and uses Gemini for Amharic translation when the source is not Amharic. Provider model names and retry behavior are configurable; see [Configuration reference](05-development/configuration.md).
 2. The worker splits extracted Markdown into page-aware chunks and processes them sequentially. Chapter contracts/validation and accumulation preserve chapter boundaries and persist closed chapters progressively. The detailed resume implementation may evolve; see [PDF processing](03-technical/pdf-processing.md) for the current high-level behavior.
 3. Provider-specific retries and chapter validation are separate concerns. The worker emits stage/event diagnostics; avoid logging uploaded document text or secrets.
@@ -163,7 +163,7 @@ GitHub Actions (`ubuntu-latest`, 45-minute timeout) installs `tesseract-ocr`, `t
 | `rejected` | Owner + Admin | Owner + Admin | Only for Owner & Admin |
 | `public` | Everyone | Owner + Admin | Everyone |
 
-### Protected Asset & Cover Proxy (`app/routes.py`)
+### Protected Asset & Cover Proxy (`app/web/assets.py`)
 - Both `GET /books/<slug>/cover` and `GET /api/books/<slug>/assets/<filename>`:
   1. Check `BookService.get_book(slug, viewer_username, is_admin)` — returns `404` if the caller cannot view that book.
   2. Validate `filename` strictly against `^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(?:webp|png|jpe?g)$` (`400` on traversal or disallowed extensions).

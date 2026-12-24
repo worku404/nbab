@@ -6,25 +6,26 @@
 
 - Browser upload UI: `app/templates/upload.html`, `app/static/js/upload.js`.
 - Upload API: `app/mobile/uploads.py`.
-- Job state, quota, and event history: `app/services/pdf_jobs.py` and the database service.
+- Upload/status web routes: `app/web/uploads.py` (`/upload`, `/summarize`, `/jobs/<job_id>`, `/api/jobs/*`).
+- Job state, quota, processing modes (`ProcessingMode`), and event history: `app/services/pdf_jobs.py` and `app/services/db/`.
 - Remote storage: `app/services/storage.py` (S3-compatible Backblaze B2).
 - Local storage: `app/services/local_storage.py`.
 - Dispatcher: `app/services/dispatcher.py` (GitHub Actions remotely or a child process locally).
 - Worker command: `python -m worker.run_job --job-id <UUID>`.
-- Worker processing and checkpoint/resume implementation: `worker/pdf_pipeline.py`, `worker/pdf_job_resume.py`, and supporting `worker/` modules.
-- Remote workflow: `.github/workflows/process-pdf.yml`.
+- Worker orchestrators and modular packages: `worker/pdf_pipeline.py`, `worker/pdf_job_resume.py`, `worker/stages/` (`s1`–`s8` + `events.py`), `worker/prompts/` (`schemas`, `policies`, `summarization`, `builders`), `worker/providers/` (shared key pools & JSON utilities), and supporting `worker/` modules.
+- Remote workflow: `.github/workflows/process-pdf.yml` (`timeout-minutes: 80`).
 
 ## Upload sequence
 
-1. The browser checks the `.pdf` extension, nonzero file size, 25 MiB maximum, and `%PDF-` header.
-2. `POST /api/uploads/presign` creates a job in `uploading`, checks account limits, and returns an upload URL.
+1. The browser checks the `.pdf` extension, nonzero file size, 25 MiB maximum (skipped for admins), and `%PDF-` header.
+2. `POST /api/uploads/presign` creates a job in `uploading` with `processing_mode` (`standard` or `summarize`), checks account limits, and returns an upload URL (`max_size_bytes: null` for admins).
 3. The browser PUTs the bytes directly to the upload destination. In remote mode that is the configured B2 bucket; in local mode it is the local storage route.
 4. `POST /api/uploads/<job_id>/start` verifies the uploaded object, marks the job queued, and invokes the configured dispatcher.
-5. The worker downloads the PDF, checks page count (maximum 300), extracts text/layout and performs Tesseract OCR as needed.
-6. It detects/validates chapter structure, saves progressive artifacts/checkpoints, and formats content. English-source jobs also run the Amharic translation path; Amharic-source jobs do not request a second Amharic translation.
+5. The worker downloads the PDF, checks page count (maximum 250 for non-admins), extracts text/layout and performs Tesseract OCR as needed.
+6. It detects/validates chapter structure, saves progressive artifacts/checkpoints, and formats content (standard cleanup or per-chapter summarization). English-source jobs also run the Amharic translation path; Amharic-source jobs do not request a second Amharic translation.
 7. The worker saves a database-backed draft and assets, removes the temporary source PDF after successful processing, and marks the job completed.
 
-Regular users are limited to one active job and two non-failed, non-deleted jobs in a rolling 24-hour window. Administrators bypass those limits. Uploads over 25 MiB are rejected. The worker's 300-page limit is separate and can only be verified after upload.
+Regular users are limited to one active job and two non-failed, non-deleted jobs in a rolling 24-hour window. Administrators bypass the file-size, page-count, active-job, and daily limits. Non-admin uploads over 25 MiB are rejected. The worker's 250-page limit is separate and can only be verified after upload.
 
 ## Job states and retry/cancel
 

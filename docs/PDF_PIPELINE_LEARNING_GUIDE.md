@@ -55,7 +55,7 @@ The upload page and JavaScript validate the PDF shape and size before uploading.
 
 The PDF itself does not pass through the Flask request body. The browser sends it directly to object storage. This avoids holding a large file in a short-lived web request.
 
-Relevant code: [`upload.js`](../app/static/js/upload.js), [`routes.py`](../app/routes.py), [`pdf_jobs.py`](../app/services/pdf_jobs.py), [`storage.py`](../app/services/storage.py).
+Relevant code: [`upload.js`](../app/static/js/upload.js), [`uploads.py`](../app/web/uploads.py), [`pdf_jobs.py`](../app/services/pdf_jobs.py), [`storage.py`](../app/services/storage.py).
 
 ### Step 2: The browser uploads the bytes to B2
 
@@ -208,7 +208,7 @@ The progress polling endpoints do not do the work. They only read job state and 
 
 ### F. The OCR job timed out at 45 minutes
 
-**Symptom:** GitHub Actions reached its configured 45-minute timeout while the UI remained around 15%.
+**Symptom:** GitHub Actions reached its configured timeout (`timeout-minutes: 80` in the current workflow) while the UI remained around 15%.
 
 **What the first logs showed:** page-start events were separated by minutes; three Tesseract processes each used more than 100% CPU and reported high CPU wait. Memory use was low. That pointed to CPU oversubscription rather than a missing OCR language or memory shortage.
 
@@ -276,7 +276,7 @@ DB: same job row + draft book slug + persisted closed chapters
 
 The retry endpoint reuses the same job ID and checks that the original source PDF still exists. The worker reuses the job’s draft slug. If no valid checkpoint exists, it restarts processing from the source; if a checkpoint exists, it resumes the next unaccepted chunk. “2/19 chunks” is progress, not by itself proof that a valid checkpoint was persisted.
 
-Relevant code: [`pdf_job_resume.py`](../worker/pdf_job_resume.py), [`pdf_job_artifacts.py`](../worker/pdf_job_artifacts.py), checkpoint helpers in [`pdf_pipeline.py`](../worker/pdf_pipeline.py), idempotent repository methods in [`book_repository.py`](../app/services/book_repository.py), retry route in [`routes.py`](../app/routes.py).
+Relevant code: [`pdf_job_resume.py`](../worker/pdf_job_resume.py), [`pdf_job_artifacts.py`](../worker/pdf_job_artifacts.py), checkpoint helpers in [`pdf_pipeline.py`](../worker/pdf_pipeline.py), idempotent repository methods in [`book_repository.py`](../app/services/book_repository.py), retry route in [`uploads.py`](../app/web/uploads.py).
 
 ## 6. Fail-fast versus fail-safe
 
@@ -419,7 +419,7 @@ Use this order so evidence stays tied to the correct subsystem:
 - Upload UI: [`app/static/js/upload.js`](../app/static/js/upload.js)
 - Flask application/runtime selection: [`app/__init__.py`](../app/__init__.py), [`app/services/runtime_config.py`](../app/services/runtime_config.py)
 - Remote/local dispatch: [`app/services/dispatcher.py`](../app/services/dispatcher.py)
-- Job API/state/retry: [`app/services/pdf_jobs.py`](../app/services/pdf_jobs.py), [`app/routes.py`](../app/routes.py)
+- Job API/state/retry: [`app/services/pdf_jobs.py`](../app/services/pdf_jobs.py), [`app/web/uploads.py`](../app/web/uploads.py)
 - PDF workflow: [`.github/workflows/process-pdf.yml`](../.github/workflows/process-pdf.yml)
 - Worker entrypoint and pipeline: [`worker/run_job.py`](../worker/run_job.py), [`worker/pdf_pipeline.py`](../worker/pdf_pipeline.py), [`worker/pdf_job_resume.py`](../worker/pdf_job_resume.py)
 - TOC and extraction: [`worker/toc_detector.py`](../worker/toc_detector.py), [`examples/pdf_extractor.py`](../examples/pdf_extractor.py)

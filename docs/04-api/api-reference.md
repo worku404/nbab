@@ -71,14 +71,24 @@ The versioned mobile endpoints return JSON but use the same optional signed Flas
 
 Returns `api_version`, a `revision` SHA-256, book summary, and chapter entries per available language. Entries include chapter ID, language, title, label, word count, reading time, and a chapter download URL. The response uses ETag/conditional validation.
 
+### Mobile configuration, announcements, and usage telemetry
+
+| Method and path | Auth | Purpose / request |
+|---|---|---|
+| `GET /api/mobile/v1/app-config` | Public | Returns active mobile announcement config (DB `site_settings` or environment fallback). |
+| `POST /api/mobile/v1/telemetry/launch` | Public | JSON `{ "installation_id": "<UUID v4>" }`; hashes the ID with SHA-256 and increments launch metrics in `mobile_install_usage`. Returns `202`. |
+| `GET /api/mobile/v1/admin/usage` | Admin only | Returns `tracked_installations`, `active_installations_24h`, `active_installations_7d`, `active_installations_30d`, and `app_opens`. |
+| `GET / PUT / DELETE /api/mobile/v1/admin/announcement` | Admin only | Read, publish/update, or clear the mobile announcement stored in `site_settings`. |
+
 ## PDF upload and jobs
 
 PDF processing requires a signed-in account and an available database.
 
 | Method and path | Purpose / request | Success and common errors |
 |---|---|---|
-| `GET /upload` | Upload page and the user's recent jobs | HTML page |
-| `POST /api/uploads/presign` | JSON: `filename`, `content_type` (`application/pdf`), `file_size_bytes`, optional `sha256`, optional `source_language` (`auto`, `en`, `am`). | `200`: `job_id`, `upload_url`, `pdf_b2_key`, `max_size_bytes`, `upload_destination`. `400` validation, `401` unauthenticated, `409` active job, `429` daily limit, `503` storage/DB issue. |
+| `GET /upload` | Standard PDF upload page and the user's recent jobs | HTML page |
+| `GET /summarize` | Per-chapter book summarization upload page (shares `upload.html` with `processing_mode=summarize`) | HTML page |
+| `POST /api/uploads/presign` | JSON: `filename`, `content_type` (`application/pdf`), `file_size_bytes`, optional `sha256`, optional `source_language` (`auto`, `en`, `am`), optional `processing_mode` (`standard`, `summarize`). | `200`: `job_id`, `upload_url`, `pdf_b2_key`, `max_size_bytes` (`null` for admins), `upload_destination`. `400` validation, `401` unauthenticated, `409` active job, `429` daily limit, `503` storage/DB issue. |
 | `POST /api/uploads/<job_id>/presign` | Refreshes upload URL while job is `uploading`; owner/admin only. | `200` with new URL; `404` hidden/not found; `409` wrong state. |
 | `POST /api/uploads/<job_id>/start` | JSON may include `filename`; verifies the object exists, queues the job, dispatches worker. | `202`: job ID, queued state, status URL; `400` missing uploaded object; `502`/`503` dispatch failure. |
 | `PUT /api/local-storage/upload?object_key=<key>` | Local mode only; raw bytes with `Content-Type: application/pdf`. Requires the object's owning job, exact content length, and session auth. | `204` when saved. |
@@ -88,7 +98,7 @@ PDF processing requires a signed-in account and an available database.
 | `POST /api/jobs/<job_id>/retry` | Retry a failed/cancelled job if source file remains and limits allow. | `202` queued; `400` missing source; `409` current state/active job; `502`/`503` dispatch failure. |
 | `GET /api/jobs/notifications` | Current user's recent jobs and active-job flag; response is `no-store`. | `200`; `401` or `503` otherwise. |
 
-Limits are 25 MiB per PDF, 300 pages after worker inspection, one non-stale active job, and two non-failed jobs in 24 hours for ordinary users. Admins bypass the active/daily limits. A signed upload URL expires; request a refreshed URL while the job remains in `uploading`.
+Limits are 25 MiB per PDF, 250 pages after worker inspection (`PdfJobRepository.MAX_PAGES`), one non-stale active job, and two non-failed jobs in 24 hours for ordinary users. Administrators bypass the file-size, page-count, active-job, and daily limits. A signed upload URL expires; request a refreshed URL while the job remains in `uploading`.
 
 ## Draft editing and moderation
 
@@ -121,4 +131,4 @@ All mutation endpoints below require a session and database. A user can edit onl
 | `502` | External worker dispatch failed. |
 | `503` | Database, storage, or a required background service is unavailable. |
 
-For behavior not listed here, the route implementation in `app/routes.py`, `app/mobile/routes.py`, and `app/mobile/uploads.py` is authoritative.
+For behavior not listed here, the route implementations in `app/web/` (`catalog.py`, `assets.py`, `reader.py`, `auth.py`, `engagement.py`, `uploads.py`, `editor.py`, `admin.py`), `app/mobile/routes.py`, and `app/mobile/uploads.py` are authoritative.

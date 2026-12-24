@@ -1,6 +1,6 @@
 # Data model
 
-**Audience:** developers and operators. This reference is based on `app/services/db.py`, `book_repository.py`, `user.py`, `likes.py`, and `pdf_jobs.py`.
+**Audience:** developers and operators. This reference is based on `app/services/db/` (`connection.py`, `schema.py`, `migrations.py`), `book_access.py`, `book_repository.py`, `draft_editor.py`, `user.py`, `likes.py`, and `pdf_jobs.py`.
 
 ## Database selection and lifecycle
 
@@ -37,9 +37,11 @@ The diagram shows the principal foreign-key relationships. A book slug is also u
 | `user_book_likes` | Which users like which books. | `(username, book_slug)` |
 | `chapter_likes` | Aggregate like count per `(book_slug, chapter_id)`. | `(book_slug, chapter_id)` |
 | `user_chapter_likes` | Which users like which chapters. | `(username, book_slug, chapter_id)` |
-| `pdf_jobs` | Upload owner/key/hash/size, source language, status/progress, output book slug, error details, deletion marker and timestamps. | `job_id` |
+| `pdf_jobs` | Upload owner/key/hash/size, `source_language` (`auto`, `en`, `am`), `processing_mode` (`standard`, `summarize`), status/progress, output book slug, error details, deletion marker and timestamps. | `job_id` |
 | `pdf_job_events` | Append-only job history with event type, stage, message, JSON details, and timestamp. | `event_id` |
-| `schema_migrations` | Names of one-time data/schema upgrades applied by the initializer. | `name` |
+| `mobile_install_usage` | Hashed installation ID (`SHA-256`), `first_seen`, `last_seen`, and `launch_count` for release mobile launch metrics (migration `v10_mobile_install_usage`). | `installation_hash` |
+| `site_settings` | Key/value settings managed by administrators, including mobile announcement fields (migration `v11_admin_site_settings`). | `setting_key` |
+| `schema_migrations` | Names of one-time data/schema upgrades applied by `app/services/db/migrations.py` (`v2`–`v12`). | `name` |
 
 The database also creates legacy tables (`section_likes`, `user_likes`, `visitor_likes`, `user_progress`) for compatibility and performs a one-time backfill into the multi-book tables. New feature code should use the multi-book tables.
 
@@ -72,11 +74,12 @@ Active jobs may move through `cancelling` to `cancelled`. Errors transition a jo
 
 Per-user ordinary upload policy in `PdfJobRepository`:
 
-- Maximum file size: 25 MiB.
+- Maximum file size: 25 MiB (unlimited for administrators).
 - One non-stale active job at a time.
 - Two non-failed, non-deleted jobs per rolling 24-hour window.
-- Administrator jobs bypass the active and daily limits.
-- Worker page limit: 300 pages; it is checked after the PDF is uploaded and opened.
+- Administrator jobs bypass the file-size, page-count, active-job, and daily limits.
+- Processing modes (`ProcessingMode`): `standard` (verbatim cleanup/structuring) and `summarize` (per-chapter condensation with on-demand GitHub callouts).
+- Worker page limit: 250 pages (`PdfJobRepository.MAX_PAGES`); checked after the PDF is uploaded and opened.
 
 ## Storage keys
 

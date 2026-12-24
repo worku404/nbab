@@ -6,7 +6,8 @@
 
 - Sign in; PDF uploads require an account.
 - Select a `.pdf` file no larger than 25 MiB. The browser checks the file extension, size, and `%PDF-` header before upload.
-- The worker rejects PDFs over 300 pages after it opens the uploaded document.
+- The worker rejects non-admin PDFs over 250 pages after it opens the uploaded document. (Administrators bypass file-size, page-count, and daily upload limits.)
+- Use `/summarize` (or the **Summarize book instead** button on `/upload` and mobile) to generate a new book where each chapter is condensed into key takeaways with on-demand GitHub callouts.
 - Choose source language `auto`, `en`, or `am`. Processing and translation follow the source-language path; English source documents can produce English/Amharic content.
 - Ordinary accounts may have one active job and up to two eligible jobs within a rolling 24-hour period. Administrators bypass these limits.
 

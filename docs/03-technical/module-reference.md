@@ -18,9 +18,20 @@ Imports `create_app()` and exposes the resulting Flask object as `app` for the P
 
 ## Route layer
 
-### `app/routes.py`
+### `app/web/` (the `main` blueprint package)
 
-Owns server-rendered pages and most APIs. Route groups include catalog/reader, auth, progress, likes, audio/background music, local storage upload, PDF job status/cancel/retry, database-backed book editor, and admin moderation.
+Splits server-rendered pages and web APIs by feature while preserving all `main.*` endpoints:
+
+- `__init__.py`: defines `bp`, `_get_ui_lang()`, and `inject_viewer_flags()`.
+- `helpers.py`: shared book-card, cover-URL, and asset-cache helpers.
+- `catalog.py`: `/`, `/books`, `/books/<slug>`, `/books/<slug>/enroll`.
+- `assets.py`: `/books/<slug>/cover`, `/favicon.ico`, `/api/books/<slug>/assets/<filename>`.
+- `reader.py`: `/books/<slug>/read`, chapter JSON APIs, legacy section/audio APIs, background music.
+- `auth.py`: `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`.
+- `engagement.py`: chapter/book likes and reading progress endpoints.
+- `uploads.py`: `/upload`, `/summarize`, `/api/local-storage/upload`, `/jobs/<job_id>`, `/api/jobs/*`.
+- `editor.py`: `/books/<slug>/edit` and thin HTTP handlers delegating to `DraftEditorService`.
+- `admin.py`: `/admin`, `/admin/moderation`, `/admin/books`, `/api/admin/books/<slug>/moderate`.
 
 Routes call services/repositories through `current_app`; DB-backed operations generally check database availability and session authorization before changing state.
 
@@ -36,10 +47,12 @@ Provides the three-step PDF upload API: create upload slot, refresh a still-vali
 
 | Service | Purpose | Important behavior |
 |---|---|---|
-| `DatabaseService` | Connection lifecycle and schema | Chooses PostgreSQL or SQLite; initializes tables and marker-tracked compatibility upgrades. |
+| `DatabaseService` (`app/services/db/`) | Connection lifecycle, schema, and migrations | `connection.py` manages PostgreSQL/SQLite; `schema.py` holds base DDL; `migrations.py` tracks idempotent upgrades (`v2`–`v12`). |
 | `ContentService` | Flagship JSON content | Loads Amharic/English section JSON and resolves section IDs. |
 | `BookService` | Common catalog/chapter facade | Discovers filesystem books, merges visible DB books, loads chapter content, renders/caches filesystem Markdown. |
-| `DatabaseBookRepository` | Uploaded book storage | Validates book/chapter data, saves Markdown + sanitized HTML, recalculates totals, edits chapters, enforces status and access rules. |
+| `BookAccessPolicy` (`app/services/book_access.py`) | Book authorization & statuses | Centralized visibility/edit policy, `BookStatus`, and repository error hierarchy. |
+| `DatabaseBookRepository` | Uploaded book storage | Validates book/chapter data, saves Markdown + sanitized HTML, recalculates totals, and handles moderation. |
+| `DraftEditorService` (`app/services/draft_editor.py`) | Draft editing & cleanup | Coordinates metadata/chapter edits, cover optimization/rollback, review submission, and cascading deletion. |
 | `UserService` | Users/enrollment/progress | Hashes/checks passwords, checks roles, enrolls users, tracks recency and completed chapters. |
 | `LikesService` | Book/chapter likes | Maintains per-user likes and aggregate count rows. |
 | `PdfJobRepository` | Upload jobs | Validates size/quota, stores status/events, handles retry/cancel/deletion metadata. |
@@ -52,7 +65,12 @@ Provides the three-step PDF upload API: create upload slot, refresh a still-vali
 
 ## PDF worker layer
 
-`worker/run_job.py` loads the app context and creates a processor. `worker/pdf_pipeline.py` coordinates the PDF extractor, job repository, database book repository, storage, and formatter interfaces. `worker/pdf_job_resume.py` handles resumable processing and stage/event reporting. Additional modules separate chapter contracts, accumulation, validation, prompt text, language detection, and Groq/Gemini provider clients.
+`worker/run_job.py` loads the app context and creates `PdfJobProcessor`. `worker/pdf_pipeline.py` holds job-level persistence/checkpoint helpers and delegates execution to `worker/pdf_job_resume.py`, which orchestrates the modular stage packages:
+
+- `worker/stages/`: `events.py`, `s1_validate_download.py`, `s2_job_mode.py`, `s3_extract_pdf.py`, `s4_detect_toc.py`, `s5_prepare_chunks.py`, `s6_format_chunks.py`, `s7_translate_chapters.py`, `s8_persist_book.py`.
+- `worker/prompts/`: `schemas.py`, `policies.py`, `summarization.py`, `builders.py`.
+- `worker/providers/`: `key_pool.py` (shared `RoundRobinKeyPool` and `CooldownKeyPool`), `json_utils.py` (shared JSON fence stripping, parsing, and secret-safe log redaction).
+- Provider clients: `worker/groq_client.py` and `worker/gemini_client.py`.
 
 The worker does not run in the Flask request body. Remote mode starts it through GitHub Actions; local mode starts a child process.
 

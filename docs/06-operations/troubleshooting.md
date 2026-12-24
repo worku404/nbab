@@ -78,7 +78,7 @@
 
 - Verify the source object still exists. A retry requires that source file; successful processing removes it.
 - Check job's source-language setting, worker dependency installation, Tesseract availability and `amh`/`eng` trained data.
-- Verify the PDF can be opened and is within 300 pages. A 25 MiB upload can still exceed the page limit.
+- Verify the PDF can be opened and is within 250 pages (admins bypass this limit). A 25 MiB upload can still exceed the page limit.
 - Check B2 connectivity, `NEON_DB`, Groq/Gemini quotas and keys, and GitHub Actions run timeout/logs.
 
 ### Job is cancelled but still shows cancelling

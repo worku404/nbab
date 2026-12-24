@@ -9,7 +9,7 @@ Nebab is a mobile-first Amharic/English reading platform built around a Flask we
 - Browse public books and read available chapters without an account.
 - Register or sign in to save enrollment, last-read chapter, completion progress, and likes.
 - Read built-in filesystem books and database-backed books using the same reader.
-- Upload a PDF to create a private draft book, monitor processing, edit the draft, and request public review.
+- Upload a PDF to create a private draft book (standard cleanup or per-chapter `/summarize` mode), monitor processing, edit the draft, and request public review.
 - Let administrators review submitted books and approve or reject them.
 - Serve pre-generated audio where a matching cache file exists. Audio is not synthesized during a reader request.
 
@@ -64,12 +64,13 @@ Start at the [documentation index](docs/README.md). It links to the project over
 
 ```text
 api/                 Vercel WSGI entry point
-app/                 Flask app factory, routes, templates, static assets
-app/mobile/          Versioned JSON routes and upload API routes
-app/services/        Database, books, auth, storage, PDF jobs, likes, TTS
+app/                 Flask app factory, templates, static assets
+app/web/             Feature-scoped `main` blueprint modules (catalog, reader, auth, engagement, uploads, editor, admin, assets, helpers)
+app/mobile/          Versioned JSON routes, announcements/telemetry, and upload API routes
+app/services/        Books, access policy, draft editor, auth, storage, PDF jobs, likes, TTS, and `db/` (connection, schema, migrations)
 books/               Filesystem book manifests and Markdown chapters
 data/                Legacy/flagship bilingual section JSON
-worker/              PDF extraction, formatting, translation, and job runner
+worker/              PDF worker entry point, `stages/` (`s1`–`s8`), `prompts/`, `providers/`, and provider clients
 scripts/             Content maintenance/import scripts
 tests/               Pytest unit and integration tests
 docs/                Website, backend, worker, and Flutter documentation

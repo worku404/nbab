@@ -30,7 +30,7 @@ The web application's PDF upload features need all of the following:
 
 Configure `GITHUB_ACTIONS_TOKEN`, `GITHUB_REPO`, and optionally `GITHUB_PDF_WORKFLOW` / `GITHUB_WORKFLOW_REF` in Vercel. The default workflow filename is `process-pdf.yml`; the default ref is `main`.
 
-The checked-in `.github/workflows/process-pdf.yml` uses `workflow_dispatch` with a `job_id` input, installs worker dependencies and English/Amharic Tesseract packages, then runs `python -m worker.run_job --job-id ...`. It has a 45-minute job timeout. Configure its repository secrets for `NEON_DB`, storage, Groq, and Gemini. The workflow's secrets list is the exact source for what the currently checked-in workflow passes.
+The checked-in `.github/workflows/process-pdf.yml` uses `workflow_dispatch` with a `job_id` input, installs worker dependencies and English/Amharic Tesseract packages, then runs `python -m worker.run_job --job-id ...`. It has an 80-minute job timeout. Configure its repository secrets for `NEON_DB`, storage, Groq, and Gemini. The workflow's secrets list is the exact source for what the currently checked-in workflow passes.
 
 The repository has no checked-in CI workflow for tests and no checked-in scheduled audio generation workflow.
 
@@ -43,7 +43,7 @@ See [Configuration reference](../05-development/configuration.md) for the comple
 
 ## Schema initialization and release checks
 
-The first database availability check initializes tables and applies marker-tracked schema upgrades. The repository does not include a standalone migration command. Before a production deploy that changes `app/services/db.py`:
+The first database availability check initializes tables and applies marker-tracked schema upgrades. The repository does not include a standalone migration command. Before a production deploy that changes `app/services/db/`:
 
 1. Back up the production database using the database provider's supported mechanism.
 2. Test initialization against a disposable database using both SQLite and PostgreSQL-compatible behavior where possible.

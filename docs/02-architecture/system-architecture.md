@@ -54,20 +54,22 @@ For exact state transitions and provider configuration, see [PDF processing](../
 |---|---|
 | `api/index.py` | Exposes `create_app()` as the WSGI application used by Vercel. |
 | `app/__init__.py` | Application factory, runtime selection, service construction, request hooks, blueprint registration, and session/static configuration. |
-| `app/routes.py` | HTML page routes and the main web APIs: reading, authentication, progress, likes, uploads/jobs, editing, and moderation. |
+| `app/web/` | Feature-scoped Flask `main` blueprint modules (`catalog`, `assets`, `reader`, `auth`, `engagement`, `uploads`, `editor`, `admin`, `helpers`). |
 | `app/mobile/routes.py` | Versioned JSON catalog and book-manifest endpoints. |
 | `app/mobile/uploads.py` | PDF upload presigning, URL refresh, and job start endpoints. |
 | `app/request_context.py` | Resolves database availability, current username, and admin status for requests. |
 | `app/services/books.py` | Discovers filesystem books and resolves chapters from filesystem or database sources. |
-| `app/services/book_repository.py` | Database-backed book/chapter persistence, access policy, draft editing, and moderation. |
+| `app/services/book_access.py` | Book lifecycle statuses, repository errors, and centralized `BookAccessPolicy`. |
+| `app/services/book_repository.py` | Database-backed book/chapter persistence, totals recalculation, and moderation. |
+| `app/services/draft_editor.py` | Draft editing, cover optimization/rollback, review submission, and cascading book deletion. |
 | `app/services/content.py` | Reads the flagship JSON section files. |
-| `app/services/db.py` | SQLite/PostgreSQL connection handling, table creation, legacy backfills, and schema upgrades. |
+| `app/services/db/` | SQLite/PostgreSQL connection handling (`connection.py`), base DDL (`schema.py`), and marker-tracked migrations (`migrations.py`). |
 | `app/services/user.py`, `likes.py` | Password verification, enrollment/progress and like state. |
 | `app/services/pdf_jobs.py` | PDF job persistence, limits, status transitions, and events. |
 | `app/services/storage.py`, `local_storage.py` | B2/S3 and local filesystem object storage adapters. |
 | `app/services/dispatcher.py` | GitHub Actions or local-process job dispatch and cancellation. |
 | `app/services/markdown_renderer.py` | Markdown features plus Bleach HTML sanitization. |
-| `worker/` | PDF worker entry point, extraction coordination, chapter validation, formatter clients, and resumable processing. |
+| `worker/` | PDF worker entry point (`run_job.py`), pipeline orchestrators (`pdf_pipeline.py`, `pdf_job_resume.py`), `stages/` (`s1`–`s8` + `events.py`), `prompts/` (`schemas`, `policies`, `summarization`, `builders`), `providers/` (shared key pools & JSON utilities), and provider clients (`groq_client.py`, `gemini_client.py`). |
 | `app/templates/`, `app/static/` | Server-rendered UI and browser-side behavior. |
 
 ## Catalog and persistence boundaries
