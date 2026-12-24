@@ -85,7 +85,13 @@ def ensure_not_cancelled_at_startup(processor: Any, job_id: str, job: dict[str, 
         raise PdfJobError(job.get("error_message") or "Job was cancelled.", code="JOB_CANCELLED")
 
 
-def bind_formatter_hooks(processor: Any, job_id: str, *, bilingual: bool) -> None:
+def bind_formatter_hooks(
+    processor: Any,
+    job_id: str,
+    *,
+    bilingual: bool,
+    emit_worker_started: bool = True,
+) -> None:
     if hasattr(processor._formatter, "set_prompt_context"):
         processor._formatter.set_prompt_context(LANGUAGE_MIXED, "mixed")
 
@@ -105,22 +111,23 @@ def bind_formatter_hooks(processor: Any, job_id: str, *, bilingual: bool) -> Non
         if hasattr(translation_formatter, "set_cancel_check"):
             translation_formatter.set_cancel_check(lambda: processor._ensure_not_cancelled(job_id))
 
-    emit_event(
-        processor,
-        job_id,
-        "worker_started",
-        "startup",
-        "Processing worker started",
-        {
-            "provider": getattr(processor._formatter, "provider", "unknown"),
-            "model": getattr(processor._formatter, "model", "unknown"),
-            "translation_provider": (
-                getattr(processor._translation_formatter, "provider", "unknown")
-                if bilingual else None
-            ),
-            "translation_model": (
-                getattr(processor._translation_formatter, "model", "unknown")
-                if bilingual else None
-            ),
-        },
-    )
+    if emit_worker_started:
+        emit_event(
+            processor,
+            job_id,
+            "worker_started",
+            "startup",
+            "Processing worker started",
+            {
+                "provider": getattr(processor._formatter, "provider", "unknown"),
+                "model": getattr(processor._formatter, "model", "unknown"),
+                "translation_provider": (
+                    getattr(processor._translation_formatter, "provider", "unknown")
+                    if bilingual else None
+                ),
+                "translation_model": (
+                    getattr(processor._translation_formatter, "model", "unknown")
+                    if bilingual else None
+                ),
+            },
+        )

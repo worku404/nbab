@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Optional
+from collections.abc import Callable
+from typing import Any, Optional, cast
 
 from app.services.book_repository import DatabaseBookRepository
 from app.services.pdf_jobs import JobStatus, PdfJobError, PdfJobRepository
@@ -12,6 +13,7 @@ from app.services.storage import ObjectStorage
 from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter
 from worker.chapter_builder import ChapterBuilder
 from worker.chapter_contract import ChapterPart, calculate_source_hash
+from worker.formatter_factory import create_formatter
 from worker.formatter_protocol import TextFormatter, TranslationFormatter
 from worker.pdf_job_artifacts import PersistedPdfArtifacts, PersistedPdfExtraction
 from worker.stages.s3_extract_pdf import (
@@ -42,6 +44,9 @@ class PdfJobProcessor:
         extractor: PdfExtractor,
         formatter: TextFormatter,
         translation_formatter: Optional[TranslationFormatter] = None,
+        *,
+        formatter_factory: Optional[Callable[[str], TextFormatter]] = None,
+        route_auto_english_to_amharic: bool = False,
     ) -> None:
         self._job_repo = job_repo
         self._book_repo = book_repo
@@ -49,14 +54,33 @@ class PdfJobProcessor:
         self._extractor = extractor
         self._formatter = formatter
         self._translation_formatter = translation_formatter
+        self._formatter_factory = formatter_factory or create_formatter
+        self._route_auto_english_to_amharic = route_auto_english_to_amharic
         if translation_formatter is not None:
-            source_provider = str(getattr(formatter, "provider", "")).strip().lower()
-            translation_provider = str(getattr(translation_formatter, "provider", "")).strip().lower()
-            if source_provider != "groq" or translation_provider not in {"google", "gemini"}:
-                raise ValueError(
-                    "Bilingual processing requires Groq to structure the English source "
-                    "and Gemini to translate canonical chapter parts."
-                )
+            self._validate_bilingual_formatters(formatter, translation_formatter)
+
+    @staticmethod
+    def _validate_bilingual_formatters(
+        formatter: TextFormatter,
+        translation_formatter: TranslationFormatter,
+    ) -> None:
+        source_provider = str(getattr(formatter, "provider", "")).strip().lower()
+        translation_provider = str(getattr(translation_formatter, "provider", "")).strip().lower()
+        if source_provider != "groq" or translation_provider not in {"google", "gemini"}:
+            raise ValueError(
+                "Bilingual processing requires Groq to structure the English source "
+                "and Gemini to translate canonical chapter parts."
+            )
+
+    def activate_english_bilingual_route(self) -> None:
+        """Switch to Groq source formatting and Gemini translation after English detection."""
+        formatter = self._formatter_factory("groq")
+        translation_formatter = cast(
+            TranslationFormatter, self._formatter_factory("google")
+        )
+        self._validate_bilingual_formatters(formatter, translation_formatter)
+        self._formatter = formatter
+        self._translation_formatter = translation_formatter
 
     def _ensure_not_cancelled(self, job_id: str) -> None:
         latest = self._job_repo.get_job(job_id)

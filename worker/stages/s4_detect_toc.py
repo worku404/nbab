@@ -14,7 +14,7 @@ from worker.language_detection import (
     detect_primary_language,
 )
 from worker.stages.events import emit_event
-from worker.stages.s2_job_mode import JobModeConfig
+from worker.stages.s2_job_mode import JobModeConfig, bind_formatter_hooks
 from worker.stages.s3_extract_pdf import (
     ENGLISH_ONLY_TRANSLATION_ERROR,
     LANGUAGE_SELECTION_ERROR,
@@ -193,6 +193,28 @@ def resolve_language_and_prompt_context(
                 source_language="en",
                 return_updated=False,
             )
+            if processor._route_auto_english_to_amharic:
+                processor.activate_english_bilingual_route()
+                mode.bilingual = True
+                bind_formatter_hooks(
+                    processor,
+                    job_id,
+                    bilingual=True,
+                    emit_worker_started=False,
+                )
+                emit_event(
+                    processor,
+                    job_id,
+                    "provider_route_selected",
+                    "prepare",
+                    "English source detected; routing source formatting to Groq and translation to Gemini",
+                    {
+                        "provider": getattr(processor._formatter, "provider", "unknown"),
+                        "translation_provider": getattr(
+                            processor._translation_formatter, "provider", "unknown"
+                        ),
+                    },
+                )
         else:
             raise PdfExtractionError(LANGUAGE_SELECTION_ERROR)
     elif mode.require_english_source and language_mode != LANGUAGE_ENGLISH:

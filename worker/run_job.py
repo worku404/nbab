@@ -117,17 +117,28 @@ def main(argv: list[str] | None = None) -> int:
             if job is None:
                 raise RuntimeError(f"PDF job '{args.job_id}' was not found.")
             source_language = str(job.get("source_language") or "auto").strip().lower()
-            formatter = create_formatter("groq")
-            translation_formatter = (
-                None
-                if source_language == "am"
-                else cast(TranslationFormatter, create_formatter("google"))
-            )
+            requested_translation = bool(job.get("translate_to_amharic", False))
+            if source_language == "am":
+                formatter = create_formatter("google")
+                translation_formatter = None
+                route_auto_english_to_amharic = False
+            elif source_language == "en" or requested_translation:
+                formatter = create_formatter("groq")
+                translation_formatter = cast(
+                    TranslationFormatter, create_formatter("google")
+                )
+                route_auto_english_to_amharic = False
+            else:
+                formatter = create_formatter("google")
+                translation_formatter = None
+                route_auto_english_to_amharic = source_language == "auto"
+
             if translation_formatter is None:
                 logging.getLogger(__name__).info(
-                    "Native Amharic formatter selected: source_provider=%s source_model=%s",
+                    "Gemini source formatter selected: source_provider=%s source_model=%s deferred_english_translation=%s",
                     formatter.provider,
                     formatter.model,
+                    route_auto_english_to_amharic,
                 )
             else:
                 logging.getLogger(__name__).info(
@@ -152,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
                 extractor=extractor,
                 formatter=formatter,
                 translation_formatter=translation_formatter,
+                route_auto_english_to_amharic=route_auto_english_to_amharic,
             )
             book_slug = processor.process_job(args.job_id)
             print(f"Completed job {args.job_id} -> draft book '{book_slug}'")

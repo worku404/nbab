@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import io
 import json
-from pathlib import Path
 import zipfile
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -38,7 +38,6 @@ from worker.groq_client import (
     _retry_after_seconds,
 )
 from worker.groq_token_budget import estimate_prompt_tokens
-from worker.pdf_pipeline import ExtractedBook, PdfExtractor, PdfJobProcessor
 from worker.pdf_job_resume import (
     _mark_translation_source_for_review,
     _process_chunk_with_recovery,
@@ -46,6 +45,9 @@ from worker.pdf_job_resume import (
     _translate_chapter_part_with_retry,
     _validate_segment_alignment,
 )
+from worker.pdf_pipeline import ExtractedBook, PdfExtractor, PdfJobProcessor
+from worker.stages.s2_job_mode import resolve_job_mode
+from worker.stages.s4_detect_toc import resolve_language_and_prompt_context
 from worker.toc_detector import (
     TocDetectionResult,
     TocEntry,
@@ -218,7 +220,7 @@ class AmharicFormatter:
 
 
 class NativeAmharicFormatter:
-    provider = "groq"
+    provider = "google"
     model = "test-native-amharic"
 
     def __init__(self, *, fail_first_structure: bool = False) -> None:
@@ -321,8 +323,10 @@ def test_native_amharic_jobs_save_amharic_only_without_translation(
 ) -> None:
     extractor = NativeAmharicExtractor()
     native_formatter = NativeAmharicFormatter()
-    translation_formatter = AmharicFormatter()
     storage = MemoryStorage()
+
+    def unexpected_provider_route(provider: str) -> Any:
+        pytest.fail(f"unexpected provider route to {provider}")
 
     with app.app_context():
         job = app.pdf_job_repository.create_job(
@@ -339,7 +343,8 @@ def test_native_amharic_jobs_save_amharic_only_without_translation(
             storage=cast(Any, storage),
             extractor=cast(Any, extractor),
             formatter=cast(Any, native_formatter),
-            translation_formatter=cast(Any, translation_formatter),
+            formatter_factory=unexpected_provider_route,
+            route_auto_english_to_amharic=source_language == "auto",
         )
 
         slug = processor.process_job(job["job_id"])
@@ -349,7 +354,8 @@ def test_native_amharic_jobs_save_amharic_only_without_translation(
         assert completed_job["status"] == JobStatus.COMPLETED
         assert extractor.require_english_only is False
         assert extractor.allow_amharic_native is True
-        assert translation_formatter.calls == 0
+        assert processor._translation_formatter is None
+        assert native_formatter.provider == "google"
         assert native_formatter.contexts[-1] == ("amharic", "native", False)
 
         book = app.book_repository.get_book(slug)
@@ -361,54 +367,137 @@ def test_native_amharic_jobs_save_amharic_only_without_translation(
         assert app.book_repository.get_chapter(slug, 1, language="en") is None
 
 
-def test_worker_entrypoint_skips_google_only_for_explicit_amharic(monkeypatch) -> None:
+@pytest.mark.parametrize("needs_translation", [False, True])
+def test_auto_english_routes_through_groq_only_when_translation_is_needed(
+    app, needs_translation: bool
+) -> None:
+    class GeminiDetectionFormatter(EnglishFormatter):
+        provider = "google"
+
+    initial_formatter = GeminiDetectionFormatter()
+    groq_formatter = EnglishFormatter()
+    translation_formatter = AmharicFormatter()
+    factory_calls: list[str] = []
+
+    def formatter_factory(provider: str) -> Any:
+        factory_calls.append(provider)
+        return {"groq": groq_formatter, "google": translation_formatter}[provider]
+
+    with app.app_context():
+        job = app.pdf_job_repository.create_job(
+            "auto_english_author",
+            f"uploads/auto-english/{needs_translation}.pdf",
+            1024,
+            source_language="auto",
+        )
+        app.pdf_job_repository.update_job(job["job_id"], status=JobStatus.QUEUED)
+        processor = PdfJobProcessor(
+            job_repo=app.pdf_job_repository,
+            book_repo=app.book_repository,
+            storage=cast(Any, MemoryStorage()),
+            extractor=cast(Any, StaticExtractor("")),
+            formatter=cast(Any, initial_formatter),
+            formatter_factory=formatter_factory,
+            route_auto_english_to_amharic=needs_translation,
+        )
+        mode = resolve_job_mode(processor, job["job_id"], job)
+        detected_language, _ = resolve_language_and_prompt_context(
+            processor,
+            job["job_id"],
+            "This English book contains enough Latin-script letters to identify its language. " * 4,
+            False,
+            mode,
+            lambda language, sample: None,
+        )
+
+        assert detected_language == "english"
+        assert app.pdf_job_repository.get_job(job["job_id"])["source_language"] == "en"
+        if needs_translation:
+            assert mode.bilingual is True
+            assert processor._formatter is groq_formatter
+            assert processor._translation_formatter is translation_formatter
+            assert factory_calls == ["groq", "google"]
+            assert translation_formatter.translate_mode is True
+        else:
+            assert mode.bilingual is False
+            assert processor._formatter is initial_formatter
+            assert processor._translation_formatter is None
+            assert factory_calls == []
+
+
+def test_worker_entrypoint_selects_provider_route_for_source_language(monkeypatch) -> None:
     from contextlib import nullcontext
     from types import SimpleNamespace
 
     from worker import run_job
 
     class JobRepository:
-        def get_job(self, job_id: str) -> dict[str, str]:
+        def get_job(self, job_id: str) -> dict[str, Any]:
             return {
                 "job_id": job_id,
                 "status": JobStatus.QUEUED,
-                "source_language": source_language,
+                "source_language": "auto",
+                "translate_to_amharic": False,
             }
 
     class FakeApp:
-        config = {"PDF_RUNTIME": "local"}
-        pdf_job_repository = JobRepository()
-        book_repository = object()
-        storage_service = object()
+        def __init__(self) -> None:
+            self.config = {"PDF_RUNTIME": "local"}
+            self.pdf_job_repository = JobRepository()
+            self.book_repository = object()
+            self.storage_service = object()
 
         def app_context(self):
             return nullcontext()
 
-    for source_language, expected_providers in (
-        ("am", ["groq"]),
-        ("auto", ["groq", "google"]),
-    ):
+    cases = (
+        ("am", False, ["google"], False, False),
+        ("en", False, ["groq", "google"], True, False),
+        ("auto", False, ["google"], False, True),
+        ("auto", True, ["groq", "google"], True, False),
+    )
+    for (
+        source_language,
+        requested_translation,
+        expected_providers,
+        has_translation,
+        deferred_route,
+    ) in cases:
         formatter_calls: list[str] = []
         created_app = FakeApp()
         created_app.pdf_job_repository = JobRepository()
-        created_app.pdf_job_repository.get_job = lambda job_id, mode=source_language: {
-            "job_id": job_id,
-            "status": JobStatus.QUEUED,
-            "source_language": mode,
-        }
+        created_app.pdf_job_repository.get_job = (
+            lambda job_id, language=source_language, translate=requested_translation: {
+                "job_id": job_id,
+                "status": JobStatus.QUEUED,
+                "source_language": language,
+                "translate_to_amharic": translate,
+            }
+        )
 
-        def fake_create_formatter(provider: str) -> Any:
-            formatter_calls.append(provider)
+        def fake_create_formatter(
+            provider: str, calls: list[str] = formatter_calls
+        ) -> Any:
+            calls.append(provider)
             return SimpleNamespace(provider=provider, model=f"{provider}-test")
 
         class FakeProcessor:
+            expected_translation = has_translation
+            expected_deferred_route = deferred_route
+
             def __init__(self, **kwargs: Any) -> None:
-                assert (kwargs["translation_formatter"] is None) == (source_language == "am")
+                assert (
+                    kwargs["translation_formatter"] is not None
+                ) is self.expected_translation
+                assert (
+                    kwargs["route_auto_english_to_amharic"]
+                    is self.expected_deferred_route
+                )
 
             def process_job(self, job_id: str) -> str:
-                return "native-test-book"
+                return "test-book"
 
-        monkeypatch.setattr(run_job, "create_app", lambda: created_app)
+        monkeypatch.setattr(run_job, "create_app", lambda app=created_app: app)
         monkeypatch.setattr(run_job, "create_formatter", fake_create_formatter)
         monkeypatch.setattr(run_job, "PyMuPdfExtractor", lambda **kwargs: object())
         monkeypatch.setattr(run_job, "PdfJobProcessor", FakeProcessor)
@@ -417,11 +506,14 @@ def test_worker_entrypoint_skips_google_only_for_explicit_amharic(monkeypatch) -
         assert formatter_calls == expected_providers
 
 
+
 def test_auto_detected_amharic_resume_keeps_native_mode(app) -> None:
     extractor = NativeAmharicExtractor()
     native_formatter = NativeAmharicFormatter(fail_first_structure=True)
-    translation_formatter = AmharicFormatter()
     storage = MemoryStorage()
+
+    def unexpected_provider_route(provider: str) -> Any:
+        pytest.fail(f"unexpected provider route to {provider}")
 
     with app.app_context():
         job = app.pdf_job_repository.create_job(
@@ -438,14 +530,14 @@ def test_auto_detected_amharic_resume_keeps_native_mode(app) -> None:
             storage=cast(Any, storage),
             extractor=cast(Any, extractor),
             formatter=cast(Any, native_formatter),
-            translation_formatter=cast(Any, translation_formatter),
+            formatter_factory=unexpected_provider_route,
+            route_auto_english_to_amharic=True,
         )
 
         with pytest.raises(RuntimeError, match="temporary native formatter failure"):
             processor.process_job(job["job_id"])
         failed_job = app.pdf_job_repository.get_job(job["job_id"])
         assert failed_job["source_language"] == "am"
-        assert translation_formatter.calls == 0
 
         app.pdf_job_repository.update_job(
             job["job_id"],
@@ -457,7 +549,8 @@ def test_auto_detected_amharic_resume_keeps_native_mode(app) -> None:
         slug = processor.process_job(job["job_id"])
 
         assert app.pdf_job_repository.get_job(job["job_id"])["status"] == JobStatus.COMPLETED
-        assert translation_formatter.calls == 0
+        assert processor._translation_formatter is None
+        assert native_formatter.provider == "google"
         assert app.book_repository.get_book(slug)["languages"] == ["am"]
         assert app.book_repository.get_chapter(slug, 1, language="am") is not None
         assert app.book_repository.get_chapter(slug, 1, language="en") is None
