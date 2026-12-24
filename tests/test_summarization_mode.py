@@ -10,7 +10,7 @@ from app.services.pdf_jobs import PdfJobValidationError, ProcessingMode
 from worker.chapter_accumulator import validate_chunk_response
 from worker.language_detection import LANGUAGE_ENGLISH
 from worker.prompts import structured_chunk_messages
-from worker.summarization_prompts import rich_formatting_policy, summarization_policy
+from worker.prompts.summarization import rich_formatting_policy, summarization_policy
 from worker.toc_detector import TocEntry
 
 

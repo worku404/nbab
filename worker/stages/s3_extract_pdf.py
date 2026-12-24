@@ -1,0 +1,552 @@
+"""Stage 3: PDF layout classification, OCR/text extraction, and cover/image capture."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import dataclass
+import importlib.util
+import io
+import logging
+import math
+from pathlib import Path
+import sys
+from typing import Any, Callable, Optional
+
+from app.services.pdf_jobs import JobStatus, PdfJobError, PdfJobRepository
+from worker.formatter_protocol import TextFormatter
+from worker.language_detection import (
+    LANGUAGE_AMHARIC,
+    LANGUAGE_ENGLISH,
+    detect_primary_language,
+)
+from worker.stages.events import emit_event, save_raw_extraction
+from worker.toc_detector import (
+    TOC_BACK_SCAN_PAGES,
+    TOC_SCAN_MAX_PAGES,
+    PdfExtractionError,
+    TocDetectionResult,
+    detect_toc,
+)
+
+
+logger = logging.getLogger(__name__)
+
+# Bound concurrent page OCR to limit peak memory and Tesseract CPU oversubscription.
+PDF_EXTRACTION_MAX_WORKERS = 3
+ENGLISH_ONLY_TRANSLATION_ERROR = (
+    "The provided PDF is Amharic or unknown book. "
+    "Upload another book and try again (only English books are supported)."
+)
+LANGUAGE_SELECTION_ERROR = (
+    "Could not confidently identify this PDF as English or Amharic. "
+    "Choose the source language and upload again."
+)
+
+
+@dataclass(frozen=True)
+class ExtractedImage:
+    """An extracted inline figure or raster ready for object storage."""
+
+    filename: str
+    data: bytes
+    content_type: str = "image/webp"
+
+
+@dataclass(frozen=True)
+class ExtractedBook:
+    """Output of the PDF extraction stage."""
+
+    page_count: int
+    is_scanned: bool
+    raw_markdown: str
+    pdf_meta: dict[str, Any]
+    cover_webp: Optional[bytes]
+    images: tuple[ExtractedImage, ...]
+    filename_map: dict[str, str]
+    pdf_toc: tuple[tuple[int, str, int], ...] = ()
+    text_only_scanned_pdf: bool = False
+
+
+class PdfExtractor(ABC):
+    """Abstract interface for extracting markdown, cover, and images from a PDF."""
+
+    @abstractmethod
+    def extract(
+        self,
+        pdf_path: Path,
+        work_dir: Path,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> ExtractedBook:
+        """Extract ordered markdown, cover WebP, and inline images from `pdf_path`."""
+
+    @abstractmethod
+    def detect_toc(
+        self,
+        pdf_path: Path,
+        work_dir: Path,
+        formatter: TextFormatter,
+        language_callback: Optional[Callable[[str, str], None]] = None,
+        preview_progress_callback: Optional[Callable[[int, int], None]] = None,
+        require_english_only: bool = False,
+        allow_amharic_native: bool = False,
+    ) -> TocDetectionResult:
+        """Detect TOC from bookmarks or bounded preview pages; returns source='none' if absent."""
+
+
+# Process-local cache for persistent multiprocessing workers (Windows spawn-safe)
+_PROC_EXTRACTOR_MOD = None
+_PROC_INIT_DONE = False
+
+
+def _init_pdf_worker(pdf_path: str, cfg: dict[str, Any], info: dict[str, Any]) -> None:
+    """Initialize extractor module, PDF handle, and OCR engine once per worker process."""
+    global _PROC_EXTRACTOR_MOD, _PROC_INIT_DONE
+    _PROC_EXTRACTOR_MOD = PyMuPdfExtractor._load_extractor_module()
+    if hasattr(_PROC_EXTRACTOR_MOD, "_init_worker"):
+        _PROC_EXTRACTOR_MOD._init_worker(pdf_path, cfg, info)
+        _PROC_INIT_DONE = True
+    else:
+        _PROC_INIT_DONE = False
+
+
+def _extract_pdf_page_batch(
+    pdf_path: str,
+    page_batch: list[int],
+    cfg: dict[str, Any],
+    info: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Process one OCR batch using persistent worker state when available."""
+    global _PROC_EXTRACTOR_MOD
+    if _PROC_INIT_DONE and _PROC_EXTRACTOR_MOD is not None and hasattr(_PROC_EXTRACTOR_MOD, "_worker_chunk"):
+        return _PROC_EXTRACTOR_MOD._worker_chunk(page_batch)
+    extractor_module = _PROC_EXTRACTOR_MOD or PyMuPdfExtractor._load_extractor_module()
+    return extractor_module.worker((pdf_path, page_batch, cfg, info))
+
+
+class PyMuPdfExtractor(PdfExtractor):
+    """Uses examples/pdf_extractor.py + PyMuPDF + Pillow to extract PDFs."""
+
+    def __init__(
+        self,
+        max_pages: int = PdfJobRepository.MAX_PAGES,
+        ocr_lang: str = "amh+eng",
+        scanned_document_mode: str = "text_only",
+        scanned_page_ratio_threshold: float = 0.60,
+        force_ocr: bool = False,
+    ) -> None:
+        if scanned_document_mode not in {"text_only", "preserve_visuals"}:
+            raise ValueError("scanned_document_mode must be 'text_only' or 'preserve_visuals'.")
+        if not 0 < scanned_page_ratio_threshold <= 1:
+            raise ValueError("scanned_page_ratio_threshold must be greater than 0 and at most 1.")
+        self._max_pages = max_pages
+        self._ocr_lang = ocr_lang
+        self._scanned_document_mode = scanned_document_mode
+        self._scanned_page_ratio_threshold = scanned_page_ratio_threshold
+        self._force_ocr = force_ocr
+
+    @staticmethod
+    def _load_extractor_module():
+        repo_root = Path(__file__).resolve().parent.parent.parent
+        module_path = repo_root / "examples" / "pdf_extractor.py"
+        if not module_path.exists():
+            raise PdfExtractionError(f"Extractor script not found: {module_path}")
+        if "examples_pdf_extractor" in sys.modules:
+            return sys.modules["examples_pdf_extractor"]
+        spec = importlib.util.spec_from_file_location("examples_pdf_extractor", module_path)
+        if spec is None or spec.loader is None:
+            raise PdfExtractionError("Could not load examples/pdf_extractor.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["examples_pdf_extractor"] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+    @staticmethod
+    def _to_webp_bytes(raw_bytes: bytes, max_side: int = 1400, quality: int = 82) -> bytes:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            rgb = img.convert("RGB")
+            rgb.thumbnail((max_side, max_side))
+            buf = io.BytesIO()
+            rgb.save(buf, format="WEBP", quality=quality, method=6)
+            return buf.getvalue()
+
+    def _extraction_config(
+        self,
+        out_dir: Path,
+        raster_mode: str = "extract",
+        text_only_scanned_pdf: bool = False,
+    ) -> dict[str, Any]:
+        return {
+            "out": str(out_dir),
+            "dpi": 300,
+            "max_px": 4200,
+            "raster_mode": raster_mode,
+            "asides": "inline",
+            "ocr": "auto",
+            "lang": self._ocr_lang,
+            "psm": None,
+            "ocr_conf": 30.0,
+            "ocr_min_pt": 24.0,
+            "tesseract_cmd": None,
+            "tessdata_dir": None,
+            "force_ocr": self._force_ocr,
+            "no_scan_images": True,
+            "text_only_scanned_pdf": text_only_scanned_pdf,
+            "vec_gap": 4.0,
+            "merge_tol": 1.5,
+            "max_fig_frac": 0.7,
+            "min_pt": 4.0,
+            "keep_recurring": False,
+            "save_parts": False,
+            "extract_tables": True,
+            "include_annots": True,
+            "dehyphenate": True,
+            "join_cross_page": True,
+            "running_heads": False,
+            "debug": False,
+        }
+
+    def detect_toc(
+        self,
+        pdf_path: Path,
+        work_dir: Path,
+        formatter: TextFormatter,
+        language_callback: Optional[Callable[[str, str], None]] = None,
+        preview_progress_callback: Optional[Callable[[int, int], None]] = None,
+        require_english_only: bool = False,
+        allow_amharic_native: bool = False,
+    ) -> TocDetectionResult:
+        if hasattr(formatter, "set_prompt_context"):
+            formatter.set_prompt_context("mixed", "mixed")
+        try:
+            import pymupdf as fitz
+        except ImportError:
+            import fitz
+
+        doc = fitz.open(str(pdf_path))
+        try:
+            page_count = len(doc)
+            if page_count <= 0:
+                raise PdfExtractionError("PDF contains 0 pages.")
+            pdf_toc = tuple(
+                (int(item[0]), str(item[1]), int(item[2]))
+                for item in (doc.get_toc() or [])
+                if len(item) >= 3
+            )
+            quick_preview_text = (
+                "\n".join(
+                    doc[i].get_text("text")
+                    for i in range(min(page_count, TOC_SCAN_MAX_PAGES))
+                ).strip()
+                if require_english_only or allow_amharic_native
+                else ""
+            )
+        finally:
+            doc.close()
+
+        # Fast path: check embedded PDF bookmarks before running any preview OCR
+        bookmark_check = detect_toc(raw_markdown="", pdf_toc=pdf_toc, formatter=formatter)
+        if bookmark_check.source == "bookmarks" and bookmark_check.entries:
+            if not require_english_only and not allow_amharic_native:
+                return bookmark_check
+            if quick_preview_text:
+                quick_lang = detect_primary_language(quick_preview_text)
+                if (quick_lang.ethiopic_letters + quick_lang.latin_letters) >= 20:
+                    if language_callback is not None:
+                        language_callback(quick_lang.mode, "opening_pages")
+                    if require_english_only and quick_lang.mode != LANGUAGE_ENGLISH:
+                        raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)
+                    if quick_lang.mode == LANGUAGE_ENGLISH or (
+                        allow_amharic_native and quick_lang.mode == LANGUAGE_AMHARIC
+                    ):
+                        return bookmark_check
+
+        mod = self._load_extractor_module()
+        preview_dir = work_dir / "toc_preview"
+        (preview_dir / "images").mkdir(parents=True, exist_ok=True)
+        info = mod.scan_document(
+            str(pdf_path),
+            scanned_page_ratio_threshold=self._scanned_page_ratio_threshold,
+            analyze_recurring_images=False,
+        )
+        source_mode = "ocr" if info.get("is_scanned_pdf", False) else "native"
+        text_only = self._scanned_document_mode == "text_only" and info.get("is_scanned_pdf", False)
+        cfg = self._extraction_config(
+            preview_dir,
+            raster_mode="extract",
+            text_only_scanned_pdf=text_only,
+        )
+
+        # Pass 1: Opening pages (1..TOC_SCAN_MAX_PAGES)
+        front_indices = list(range(min(page_count, TOC_SCAN_MAX_PAGES)))
+
+        def report_preview_progress(completed_pdf_page: int, _document_page_count: int) -> None:
+            if preview_progress_callback is not None:
+                preview_progress_callback(completed_pdf_page, len(front_indices))
+
+        front_pages = mod.worker((str(pdf_path), front_indices, cfg, info, report_preview_progress))
+        front_pages.sort(key=lambda page: page["page"])
+        front_md = mod.to_markdown(front_pages, cfg)
+        language = detect_primary_language(front_md)
+        if (
+            require_english_only
+            and (language.ethiopic_letters + language.latin_letters) >= 20
+            and language.mode != LANGUAGE_ENGLISH
+        ):
+            raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)
+        if hasattr(formatter, "set_prompt_context"):
+            formatter.set_prompt_context(language.mode, source_mode)
+        if language_callback is not None:
+            language_callback(language.mode, "opening_pages")
+        if bookmark_check.source == "bookmarks" and bookmark_check.entries:
+            return bookmark_check
+        result = detect_toc(raw_markdown=front_md, pdf_toc=(), formatter=formatter)
+        if result.entries:
+            return result
+
+        # Pass 2: Closing pages for books with a back-of-book TOC (common in Amharic publications)
+        if page_count > TOC_SCAN_MAX_PAGES:
+            back_start = max(TOC_SCAN_MAX_PAGES, page_count - TOC_BACK_SCAN_PAGES)
+            back_indices = list(range(back_start, page_count))
+            if back_indices:
+                logger.info(
+                    "No TOC in opening %d pages; checking closing pages %d-%d.",
+                    TOC_SCAN_MAX_PAGES,
+                    back_indices[0] + 1,
+                    back_indices[-1] + 1,
+                )
+                back_pages = mod.worker((str(pdf_path), back_indices, cfg, info))
+                back_pages.sort(key=lambda page: page["page"])
+                back_md = mod.to_markdown(back_pages, cfg)
+                if language.mode == "mixed":
+                    back_language = detect_primary_language(back_md)
+                    if hasattr(formatter, "set_prompt_context"):
+                        formatter.set_prompt_context(back_language.mode, source_mode)
+                    if language_callback is not None:
+                        language_callback(back_language.mode, "closing_pages")
+                back_result = detect_toc(raw_markdown=back_md, pdf_toc=(), formatter=formatter)
+                if back_result.entries:
+                    return back_result
+
+        return TocDetectionResult(entries=(), all_entries=(), source="none", page_offset=None)
+
+    def extract(
+        self,
+        pdf_path: Path,
+        work_dir: Path,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> ExtractedBook:
+        try:
+            import pymupdf as fitz
+        except ImportError:
+            import fitz
+
+        doc = fitz.open(str(pdf_path))
+        try:
+            page_count = len(doc)
+            if page_count <= 0:
+                raise PdfExtractionError("PDF contains 0 pages.")
+            raw_toc = doc.get_toc() or []
+            pdf_toc = tuple(
+                (int(item[0]), str(item[1]), int(item[2]))
+                for item in raw_toc
+                if len(item) >= 3
+            )
+        finally:
+            doc.close()
+
+        mod = self._load_extractor_module()
+        out_dir = work_dir / "extracted"
+        images_dir = out_dir / "images"
+        images_dir.mkdir(parents=True, exist_ok=True)
+
+        logger.info("PDF Stage 4 layout scan BEGIN pages=%d", page_count)
+        info = mod.scan_document(
+            str(pdf_path),
+            scanned_page_ratio_threshold=self._scanned_page_ratio_threshold,
+        )
+        text_only_scanned_pdf = (
+            self._scanned_document_mode == "text_only" and info.get("is_scanned_pdf", False)
+        )
+        cfg = self._extraction_config(out_dir, text_only_scanned_pdf=text_only_scanned_pdf)
+        logger.info(
+            "PDF Stage 4 layout scan END pages=%d sample=%d scanned_sample_pages=%d scanned_ratio=%.3f scanned_pdf=%s mode=%s",
+            info["pages"],
+            info.get("sampled_pages", 0),
+            info.get("scanned_sample_pages", 0),
+            info.get("scanned_page_ratio", 0.0),
+            info.get("is_scanned_pdf", False),
+            "text_only" if text_only_scanned_pdf else "preserve_visuals",
+        )
+
+        pages = list(range(info["pages"]))
+        chunk = max(1, min(5, math.ceil(len(pages) / (PDF_EXTRACTION_MAX_WORKERS * 3))))
+        page_batches = [pages[i : i + chunk] for i in range(0, len(pages), chunk)]
+        worker_count = min(PDF_EXTRACTION_MAX_WORKERS, len(page_batches))
+        ordered: list[dict[str, Any]] = []
+        completed_pages = 0
+
+        if worker_count == 1:
+            for page_batch in page_batches:
+                batch_result = mod.worker((str(pdf_path), page_batch, cfg, info))
+                ordered.extend(batch_result)
+                completed_pages += len(page_batch)
+                if progress_callback is not None:
+                    progress_callback(completed_pages, len(pages))
+        else:
+            with ProcessPoolExecutor(
+                max_workers=worker_count,
+                initializer=_init_pdf_worker,
+                initargs=(str(pdf_path), cfg, info),
+            ) as executor:
+                future_batches = {
+                    executor.submit(
+                        _extract_pdf_page_batch,
+                        str(pdf_path),
+                        page_batch,
+                        cfg,
+                        info,
+                    ): page_batch
+                    for page_batch in page_batches
+                }
+                for future in as_completed(future_batches):
+                    page_batch = future_batches[future]
+                    batch_result = future.result()
+                    ordered.extend(batch_result)
+                    completed_pages += len(page_batch)
+                    if progress_callback is not None:
+                        progress_callback(completed_pages, len(pages))
+                    logger.info(
+                        "PDF Stage 4 OCR batch completed: pages_completed=%d/%d batch_pages=%d workers=%d",
+                        completed_pages,
+                        len(pages),
+                        len(page_batch),
+                        worker_count,
+                    )
+
+        ordered.sort(key=lambda r: r["page"])
+        raw_markdown = mod.to_markdown(ordered, cfg)
+        scan_els = sum(1 for p in ordered for e in p.get("elements", []) if e.get("scan"))
+        is_scanned = bool(info.get("is_scanned_pdf")) or scan_els > 0
+
+        logger.info(
+            "PDF extraction complete: pages=%d scanned=%s scan_elements=%d extracted_markdown_chars=%d",
+            page_count,
+            is_scanned,
+            scan_els,
+            len(raw_markdown),
+        )
+        extracted_images: list[ExtractedImage] = []
+        filename_map: dict[str, str] = {}
+        cover_webp: Optional[bytes] = None
+        cover_doc = fitz.open(str(pdf_path))
+        try:
+            first_pix = cover_doc[0].get_pixmap(dpi=150)
+            cover_webp = self._to_webp_bytes(first_pix.tobytes("png"), max_side=640, quality=78)
+        finally:
+            cover_doc.close()
+
+        if not text_only_scanned_pdf:
+            for img_file in sorted(images_dir.iterdir()):
+                if not img_file.is_file():
+                    continue
+                webp_name = f"{img_file.stem}.webp"
+                webp_bytes = self._to_webp_bytes(img_file.read_bytes())
+                filename_map[img_file.name] = webp_name
+                extracted_images.append(
+                    ExtractedImage(filename=webp_name, data=webp_bytes, content_type="image/webp")
+                )
+
+        return ExtractedBook(
+            page_count=page_count,
+            is_scanned=is_scanned,
+            raw_markdown=raw_markdown,
+            pdf_meta=info.get("meta") or {},
+            cover_webp=cover_webp,
+            images=tuple(extracted_images),
+            filename_map=filename_map,
+            pdf_toc=pdf_toc,
+            text_only_scanned_pdf=text_only_scanned_pdf,
+        )
+
+
+def extract_full_document(
+    processor: Any,
+    job_id: str,
+    local_pdf: Path | None,
+    work_dir: Path,
+    toc_result: TocDetectionResult,
+    *,
+    cached_extraction: Any,
+    extracted: Any,
+    source_sha256: str,
+) -> ExtractedBook:
+    """Run Stage 3 full-document extraction with progress reporting and raw-archive caching."""
+    last_reported_page = 0
+    if cached_extraction is not None:
+        if extracted is None:
+            raise PdfJobError("Saved PDF extraction did not load correctly.")
+        last_reported_page = extracted.page_count
+
+    def report_extraction_progress(completed_pages: int, total_pages: int) -> None:
+        nonlocal last_reported_page
+        if total_pages <= 0 or completed_pages < 1 or completed_pages > total_pages:
+            raise PdfJobError(
+                f"Extractor reported invalid page progress {completed_pages}/{total_pages}."
+            )
+        progress_percent = 15 + int((completed_pages / total_pages) * 28)
+        processor._ensure_not_cancelled(job_id)
+        processor._job_repo.update_job(
+            job_id,
+            status=JobStatus.EXTRACTING,
+            progress_percent=progress_percent,
+            page_count=total_pages,
+            stage_message=f"Extracting PDF text and OCR: page {completed_pages} of {total_pages}...",
+        )
+        emit_event(
+            processor,
+            job_id,
+            "page_progress",
+            "extract",
+            "PDF pages processed",
+            {"pages_completed": completed_pages, "total_pages": total_pages},
+        )
+        last_reported_page = completed_pages
+
+    if cached_extraction is None:
+        if local_pdf is None:
+            raise PdfJobError("PDF source path was not prepared for extraction.")
+        extracted = processor._extractor.extract(
+            local_pdf,
+            work_dir,
+            progress_callback=report_extraction_progress,
+        )
+    if extracted is None:
+        raise PdfJobError("PDF extraction did not produce a result.")
+    if last_reported_page != extracted.page_count:
+        raise PdfJobError("Extractor completed without reporting progress for every PDF page.")
+
+    if cached_extraction is None:
+        emit_event(
+            processor,
+            job_id,
+            "stage_completed",
+            "extract",
+            "Full-document extraction finished",
+            {
+                "pages_completed": extracted.page_count,
+                "total_pages": extracted.page_count,
+                "is_scanned": extracted.is_scanned,
+                "image_count": len(extracted.images),
+            },
+        )
+        save_raw_extraction(
+            processor,
+            job_id,
+            source_sha256,
+            extracted,
+            toc_result,
+        )
+    return extracted

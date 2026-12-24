@@ -1,8 +1,4 @@
-"""Focused prompt policies for per-chapter book summarization and rewriting.
-
-Single responsibility: define the summarization rules and on-demand rich Markdown
-formatting directives (without LaTeX math) reused across LLM providers.
-"""
+"""Focused prompt policies for per-chapter book summarization and rewriting."""
 
 from __future__ import annotations
 

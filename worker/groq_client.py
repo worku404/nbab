@@ -11,7 +11,6 @@ import logging
 import math
 import os
 import re
-import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional, Sequence
 
@@ -25,6 +24,11 @@ from worker.formatter_errors import (
     FormatterTruncatedResponseError,
 )
 from worker.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
+from worker.groq_token_budget import (
+    estimate_prompt_tokens,
+    fit_completion_tokens_to_remaining_tpm,
+    parse_groq_tpm_window,
+)
 from worker.language_detection import (
     LANGUAGE_AMHARIC,
     LANGUAGE_ENGLISH,
@@ -40,6 +44,12 @@ from worker.prompts import (
     structured_chunk_prompt,
     toc_prompt,
 )
+from worker.providers.json_utils import (
+    parse_json_payload,
+    safe_log_text as _safe_text,
+    strip_json_fences as _strip_json_fences,
+)
+from worker.providers.key_pool import RoundRobinKeyPool
 
 
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
@@ -174,16 +184,6 @@ class GroqTruncatedResponseError(
     """Groq stopped before completing a structured response."""
 
 
-def _safe_text(value: object, limit: int = 320) -> str:
-    """Bound provider text and redact credentials before it reaches a log/event."""
-    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(value or ""))
-    text = re.sub(r"(?i)\bBearer\s+\S+", "Bearer [redacted]", text)
-    text = re.sub(r"gsk_[A-Za-z0-9_-]{12,}", "[redacted-api-key]", text)
-    text = re.sub(r"(?i)([?&]key=)[^&\s]+", r"\1[redacted]", text)
-    text = re.sub(r"(?i)(api[_ -]?key\s*[:=]\s*)[^\s,;]+", r"\1[redacted]", text)
-    return re.sub(r"\s+", " ", text).strip()[:limit]
-
-
 def _failure_kind(exc: Exception) -> str:
     if isinstance(exc, GroqRequestTooLargeError):
         return "request_too_large"
@@ -306,46 +306,15 @@ def _retry_after_seconds(diagnostics: Mapping[str, object]) -> Optional[float]:
     return max(0.0, delay)
 
 
-def estimate_prompt_tokens(text: str) -> int:
-    """Conservatively estimate tokens without shipping book text to a tokenizer API.
-
-    ASCII prose averages about one token per three characters; Ethiopic and other
-    non-ASCII text are budgeted more heavily, then padded for tokenizer variance.
-    """
-    estimate = 0.0
-    for character in text:
-        codepoint = ord(character)
-        if character.isspace():
-            estimate += 0.25
-        elif 0x1200 <= codepoint <= 0x137F:
-            estimate += 1.5
-        elif codepoint < 0x80:
-            estimate += 1 / 3
-        else:
-            estimate += 1.0
-    return int(estimate * 1.25 + 32)
-
-
-def _requested_token_counts(diagnostics: Mapping[str, object]) -> tuple[int | None, int | None]:
-    message = str(diagnostics.get("provider_message") or "")
-    requested_match = re.search(r"requested\s*[:=]?\s*([\d,]+)", message, re.IGNORECASE)
-    limit_match = re.search(r"limit\s*[:=]?\s*([\d,]+)", message, re.IGNORECASE)
-    try:
-        requested = int(requested_match.group(1).replace(",", "")) if requested_match else None
-        limit = int(limit_match.group(1).replace(",", "")) if limit_match else None
-    except ValueError:
-        return None, None
-    return requested, limit
-
-
 def _classify_rate_limit(diagnostics: Mapping[str, object], cause: str) -> GroqError:
     provider_code = str(diagnostics.get("provider_code") or "").lower()
     if provider_code == "rate_limit_exceeded":
-        requested_tokens, limit_tokens = _requested_token_counts(diagnostics)
+        tpm_window = parse_groq_tpm_window(diagnostics)
         if (
-            requested_tokens is not None
-            and limit_tokens is not None
-            and requested_tokens > limit_tokens
+            tpm_window is not None
+            and tpm_window.requested_tokens is not None
+            and tpm_window.limit_tokens is not None
+            and tpm_window.requested_tokens > tpm_window.limit_tokens
         ):
             return GroqRequestTooLargeError(
                 f"Groq request exceeds the provider token budget: {cause}", diagnostics
@@ -397,22 +366,14 @@ def _schema_for_groq(schema: dict) -> tuple[dict, bool]:
     )
 
 
-def _strip_json_fences(raw: str) -> str:
-    text = raw.strip()
-    match = re.match(r"^```(?:json)?\s*\n(.*?)\n```$", text, re.DOTALL | re.IGNORECASE)
-    return match.group(1).strip() if match else text
-
-
 def _parse_json(raw: str, label: str, expect_array: bool = False) -> Any:
-    try:
-        parsed = json.loads(_strip_json_fences(raw))
-    except json.JSONDecodeError as exc:
-        raise GroqMalformedResponseError(f"Groq returned invalid {label} JSON: {exc}") from exc
-    if expect_array and isinstance(parsed, dict) and isinstance(parsed.get("items"), list):
-        parsed = parsed["items"]
-    if expect_array and not isinstance(parsed, list):
-        raise GroqMalformedResponseError(f"Groq {label} response must be a JSON array.")
-    return parsed
+    return parse_json_payload(
+        raw,
+        error_cls=GroqMalformedResponseError,
+        provider_name="Groq",
+        label=label,
+        expect_array=expect_array,
+    )
 
 
 @dataclass(frozen=True)
@@ -497,36 +458,16 @@ class GroqConfig:
         )
 
 
-class _GroqKeyPool:
+class _GroqKeyPool(RoundRobinKeyPool):
     """Thread-safe round-robin key pool that quarantines rejected credentials."""
 
     def __init__(self, keys: tuple[str, ...], names: tuple[str, ...]) -> None:
-        self._keys = list(keys)
-        self._names = {key: names[index] for index, key in enumerate(keys)}
-        self._dead: set[str] = set()
-        self._index = 0
-        self._lock = threading.Lock()
-
-    def next_key(self) -> str:
-        with self._lock:
-            alive = [key for key in self._keys if key not in self._dead]
-            if not alive:
-                raise GroqConfigError("All configured Groq API keys were rejected.")
-            key = alive[self._index % len(alive)]
-            self._index += 1
-            return key
-
-    def label_for(self, key: str) -> str:
-        return self._names.get(key, "unknown_key_slot")
-
-    def mark_dead(self, key: str) -> None:
-        with self._lock:
-            self._dead.add(key)
-
-    @property
-    def size(self) -> int:
-        with self._lock:
-            return sum(key not in self._dead for key in self._keys)
+        super().__init__(
+            keys=keys,
+            names=names,
+            exhausted_error_cls=GroqConfigError,
+            exhausted_message="All configured Groq API keys were rejected.",
+        )
 
 
 class GroqFormatter:
@@ -585,7 +526,7 @@ class GroqFormatter:
         *,
         processing_mode: str = "standard",
     ) -> None:
-        from worker.summarization_prompts import validate_processing_mode
+        from worker.prompts.summarization import validate_processing_mode
 
         self._language_mode = (
             language_mode if language_mode in SUPPORTED_LANGUAGE_MODES else LANGUAGE_MIXED
@@ -663,6 +604,7 @@ class GroqFormatter:
         last_key_slot = "unknown_key_slot"
         retry_window_exhausted = False
         for round_index in range(rounds):
+            round_retry_after: Optional[float] = None
             if self._clock() >= retry_deadline:
                 retry_window_exhausted = True
                 break
@@ -727,6 +669,38 @@ class GroqFormatter:
                 except GroqRateLimitError as exc:
                     last_error = exc
                     cause = _provider_cause(exc.diagnostics) if exc.diagnostics else _safe_text(exc)
+                    provider_retry_after = _retry_after_seconds(exc.diagnostics)
+                    if provider_retry_after is not None:
+                        round_retry_after = max(
+                            round_retry_after or 0.0, provider_retry_after
+                        )
+
+                    tpm_window = parse_groq_tpm_window(exc.diagnostics)
+                    if tpm_window is not None and tpm_window.remaining_tokens is not None:
+                        adjusted_cap = fit_completion_tokens_to_remaining_tpm(
+                            current_completion_tokens=request_completion_tokens,
+                            estimated_prompt_tokens=estimated_prompt_tokens,
+                            remaining_tokens=tpm_window.remaining_tokens,
+                            safety_margin=self._config.tpm_safety_margin,
+                            minimum_completion_tokens=MIN_REQUEST_COMPLETION_TOKENS,
+                        )
+                        if (
+                            adjusted_cap is not None
+                            and adjusted_cap < request_completion_tokens
+                        ):
+                            logger.info(
+                                "Reducing Groq completion budget after live TPM feedback: "
+                                "request=%s key_slot=%s remaining_tokens=%d "
+                                "estimated_prompt_tokens=%d old_cap=%d new_cap=%d",
+                                request_label,
+                                key_slot,
+                                tpm_window.remaining_tokens,
+                                estimated_prompt_tokens,
+                                request_completion_tokens,
+                                adjusted_cap,
+                            )
+                            request_completion_tokens = adjusted_cap
+
                     retry_details: dict[str, object] = {
                         **exc.diagnostics,
                         "provider": self.provider,
@@ -784,9 +758,9 @@ class GroqFormatter:
             if round_index < len(self._backoff_seconds):
                 if self._pool.size == 0:
                     break
-                delay = self._backoff_seconds[round_index]
-                if isinstance(last_error, GroqRateLimitError):
-                    delay = max(delay, _retry_after_seconds(last_error.diagnostics) or 0.0)
+                delay = max(
+                    self._backoff_seconds[round_index], round_retry_after or 0.0
+                )
                 remaining_seconds = retry_deadline - self._clock()
                 if remaining_seconds <= 0:
                     retry_window_exhausted = True
