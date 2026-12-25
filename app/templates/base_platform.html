@@ -240,6 +240,7 @@
                     </button>
 
                     {% if username %}
+                    {% set visible_username = username[:5] ~ ('...' if username|length > 5 else '') %}
                     <div class="account-menu-wrap" id="account-menu-wrap">
                         <button
                             type="button"
@@ -250,7 +251,7 @@
                             aria-controls="account-menu-dropdown"
                         >
                             <span class="account-menu-name"
-                                >{{ username }}</span
+                                >{{ visible_username }}</span
                             >
                             <svg
                                 width="14"
@@ -273,7 +274,7 @@
                         >
                             <div class="account-menu-header">
                                 <strong class="account-menu-user"
-                                    >{{ username }}</strong
+                                    >{{ visible_username }}</strong
                                 >
                                 {% if nav_is_admin %}
                                 <span

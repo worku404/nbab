@@ -266,6 +266,21 @@ def test_upload_page_renders_for_guest_and_user(phase2_app):
     assert b"2 / 2" in user_resp.data
 
 
+def test_account_menu_truncates_long_username_only_in_menu(phase2_app):
+    app, _, _ = phase2_app
+    username = "veryverylarge"
+    with app.app_context():
+        assert app.user_service.create_user(username, "pw") is True
+
+    client = app.test_client()
+    _login(client, username)
+    response = client.get("/upload")
+
+    assert response.status_code == 200
+    assert response.data.count(b"veryv...") == 2
+    assert username.encode() not in response.data
+
+
 
 def test_presign_validation_and_quota(phase2_app):
     app, _, _ = phase2_app
