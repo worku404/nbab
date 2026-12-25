@@ -210,8 +210,8 @@ endblock %} {% block content %}
         <form
             id="pdf-upload-form"
             data-processing-mode="{{ processing_mode }}"
-            data-max-bytes="{{ '' if is_admin else (max_size_mb * 1024 * 1024) }}"
-            data-blocked="{{ 'true' if (active_job or (not is_admin and remaining_today == 0)) else 'false' }}"
+            data-max-bytes="{{ '' if is_unlimited_uploads else (max_size_mb * 1024 * 1024) }}"
+            data-blocked="{{ 'true' if (active_job or (not is_unlimited_uploads and remaining_today == 0)) else 'false' }}"
         >
             <div class="form-group upload-source-language-field">
                 <label
@@ -274,7 +274,7 @@ endblock %} {% block content %}
                 <span
                     class="upload-dropzone-meta"
                     id="pdf-file-meta"
-                    {% if is_admin %}
+                    {% if is_unlimited_uploads %}
                     data-am="ያልተገደበ መጠን እና ገጾች"
                     data-en="Unlimited size and pages"
                     {% else %}
@@ -282,7 +282,7 @@ endblock %} {% block content %}
                     data-en="Up to {{ max_size_mb }} MB and {{ max_pages }} pages"
                     {% endif %}
                 >
-                    {% if is_admin %}
+                    {% if is_unlimited_uploads %}
                     {{ 'Unlimited size and pages' if ui_lang == 'en' else 'ያልተገደበ መጠን እና ገጾች' }}
                     {% else %}
                     {{ ('Up to ' ~ max_size_mb ~ ' MB and ' ~ max_pages ~ '
@@ -352,7 +352,7 @@ endblock %} {% block content %}
                 }}
             </span>
             <strong class="quota-value">
-                {% if is_admin %}
+                {% if is_unlimited_uploads %}
                 <span data-am="ያልተገደበ" data-en="Unlimited"
                     >{{ 'Unlimited' if ui_lang == 'en' else 'ያልተገደበ' }}</span
                 >
@@ -368,7 +368,7 @@ endblock %} {% block content %}
                 {{ 'File size limit' if ui_lang == 'en' else 'የፋይል መጠን ገደብ' }}
             </span>
             <strong class="quota-value">
-                {% if is_admin %}
+                {% if is_unlimited_uploads %}
                 <span data-am="ያልተገደበ" data-en="Unlimited"
                     >{{ 'Unlimited' if ui_lang == 'en' else 'ያልተገደበ' }}</span
                 >
@@ -384,7 +384,7 @@ endblock %} {% block content %}
                 {{ 'Pages per PDF' if ui_lang == 'en' else 'ከፍተኛ የPDF ገጾች' }}
             </span>
             <strong class="quota-value">
-                {% if is_admin %}
+                {% if is_unlimited_uploads %}
                 <span data-am="ያልተገደበ" data-en="Unlimited"
                     >{{ 'Unlimited' if ui_lang == 'en' else 'ያልተገደበ' }}</span
                 >

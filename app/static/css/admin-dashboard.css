@@ -257,6 +257,57 @@
     box-shadow: var(--shadow-press);
 }
 
+.admin-pro-panel {
+    grid-column: 1 / -1;
+}
+
+.admin-pro-panel .admin-announcement-form {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+}
+
+.admin-pro-user-list {
+    display: grid;
+    gap: 0.55rem;
+    margin: 0.8rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.admin-pro-user-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-s);
+    background: var(--paper);
+}
+
+.admin-pro-user-details {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.admin-pro-user-details strong {
+    overflow-wrap: anywhere;
+    color: var(--ink);
+    font-size: 0.88rem;
+}
+
+.admin-pro-user-details small {
+    color: var(--ink-faint);
+    font-size: 0.74rem;
+}
+
+.admin-pro-user-row button {
+    flex: 0 0 auto;
+    min-height: 34px;
+}
+
 .admin-shortcut-icon {
     display: grid;
     width: 38px;

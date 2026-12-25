@@ -47,6 +47,7 @@ class PdfJobProcessor:
         *,
         formatter_factory: Optional[Callable[[str], TextFormatter]] = None,
         route_auto_english_to_amharic: bool = False,
+        max_pages: int | None = PdfJobRepository.MAX_PAGES,
     ) -> None:
         self._job_repo = job_repo
         self._book_repo = book_repo
@@ -56,6 +57,7 @@ class PdfJobProcessor:
         self._translation_formatter = translation_formatter
         self._formatter_factory = formatter_factory or create_formatter
         self._route_auto_english_to_amharic = route_auto_english_to_amharic
+        self._max_pages = max_pages
         if translation_formatter is not None:
             self._validate_bilingual_formatters(formatter, translation_formatter)
 
@@ -81,6 +83,13 @@ class PdfJobProcessor:
         self._validate_bilingual_formatters(formatter, translation_formatter)
         self._formatter = formatter
         self._translation_formatter = translation_formatter
+
+    def validate_page_count(self, page_count: int) -> None:
+        """Enforce the account's page limit, including restored extraction artifacts."""
+        if self._max_pages is not None and page_count > self._max_pages:
+            raise PdfExtractionError(
+                f"PDF has {page_count} pages, exceeding the {self._max_pages}-page limit."
+            )
 
     def _ensure_not_cancelled(self, job_id: str) -> None:
         latest = self._job_repo.get_job(job_id)

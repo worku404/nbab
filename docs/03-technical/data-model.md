@@ -19,6 +19,7 @@ erDiagram
     USERS ||--o{ BOOKS : owns
     BOOKS ||--o{ BOOK_CHAPTERS : contains
     USERS ||--o{ PDF_JOBS : submits
+    USERS ||--o{ USER_ENTITLEMENTS : receives
     PDF_JOBS ||--o{ PDF_JOB_EVENTS : records
 ```
 
@@ -41,7 +42,8 @@ The diagram shows the principal foreign-key relationships. A book slug is also u
 | `pdf_job_events` | Append-only job history with event type, stage, message, JSON details, and timestamp. | `event_id` |
 | `mobile_install_usage` | Hashed installation ID (`SHA-256`), `first_seen`, `last_seen`, and `launch_count` for release mobile launch metrics (migration `v10_mobile_install_usage`). | `installation_hash` |
 | `site_settings` | Key/value settings managed by administrators, including mobile announcement fields (migration `v11_admin_site_settings`). | `setting_key` |
-| `schema_migrations` | Names of one-time data/schema upgrades applied by `app/services/db/migrations.py` (`v2`–`v12`). | `name` |
+| `user_entitlements` | Named user plans/features with grantor and timestamp; `pro` grants the Pro feature bundle (migration `v13_user_entitlements`). | `(username, entitlement_code)` |
+| `schema_migrations` | Names of one-time data/schema upgrades applied by `app/services/db/migrations.py` (`v2`–`v13`). | `name` |
 
 The database also creates legacy tables (`section_likes`, `user_likes`, `visitor_likes`, `user_progress`) for compatibility and performs a one-time backfill into the multi-book tables. New feature code should use the multi-book tables.
 
@@ -74,12 +76,14 @@ Active jobs may move through `cancelling` to `cancelled`. Errors transition a jo
 
 Per-user ordinary upload policy in `PdfJobRepository`:
 
-- Maximum file size: 25 MiB (unlimited for administrators).
-- One non-stale active job at a time.
-- Two non-failed, non-deleted jobs per rolling 24-hour window.
-- Administrator jobs bypass the file-size, page-count, active-job, and daily limits.
+- Maximum file size: 25 MiB for ordinary users; unlimited for Pro users and administrators.
+- One non-stale active job at a time for ordinary and Pro users.
+- Two non-failed, non-deleted jobs per rolling 24-hour window for ordinary users; Pro users and administrators have no daily upload limit.
+- Administrators bypass the file-size, page-count, active-job, and daily limits.
+- Worker page limit: 250 for ordinary users; unlimited for Pro users and administrators. The limit is checked after the PDF is opened.
 - Processing modes (`ProcessingMode`): `standard` (verbatim cleanup/structuring) and `summarize` (per-chapter condensation with on-demand GitHub callouts).
-- Worker page limit: 250 pages (`PdfJobRepository.MAX_PAGES`); checked after the PDF is uploaded and opened.
+
+Pro access is granted or revoked manually from the admin dashboard; subscription billing is not included. `user_entitlements` also supports future feature-specific grants.
 
 ## Storage keys
 

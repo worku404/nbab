@@ -129,7 +129,7 @@ class PyMuPdfExtractor(PdfExtractor):
 
     def __init__(
         self,
-        max_pages: int = PdfJobRepository.MAX_PAGES,
+        max_pages: int | None = PdfJobRepository.MAX_PAGES,
         ocr_lang: str = "amh+eng",
         scanned_document_mode: str = "text_only",
         scanned_page_ratio_threshold: float = 0.60,
@@ -144,6 +144,12 @@ class PyMuPdfExtractor(PdfExtractor):
         self._scanned_document_mode = scanned_document_mode
         self._scanned_page_ratio_threshold = scanned_page_ratio_threshold
         self._force_ocr = force_ocr
+
+    def validate_page_count(self, page_count: int) -> None:
+        if self._max_pages is not None and page_count > self._max_pages:
+            raise PdfExtractionError(
+                f"PDF has {page_count} pages, exceeding the {self._max_pages}-page limit."
+            )
 
     @staticmethod
     def _load_extractor_module():
@@ -230,6 +236,7 @@ class PyMuPdfExtractor(PdfExtractor):
             page_count = len(doc)
             if page_count <= 0:
                 raise PdfExtractionError("PDF contains 0 pages.")
+            self.validate_page_count(page_count)
             pdf_toc = tuple(
                 (int(item[0]), str(item[1]), int(item[2]))
                 for item in (doc.get_toc() or [])
@@ -348,6 +355,7 @@ class PyMuPdfExtractor(PdfExtractor):
             page_count = len(doc)
             if page_count <= 0:
                 raise PdfExtractionError("PDF contains 0 pages.")
+            self.validate_page_count(page_count)
             raw_toc = doc.get_toc() or []
             pdf_toc = tuple(
                 (int(item[0]), str(item[1]), int(item[2]))

@@ -9,7 +9,7 @@ import sys
 from typing import Any, cast
 
 from app import create_app
-from app.services.pdf_jobs import JobStatus
+from app.services.pdf_jobs import JobStatus, PdfJobRepository
 from worker.formatter_factory import create_formatter
 from worker.formatter_protocol import TranslationFormatter
 from worker.pdf_pipeline import PdfJobProcessor, PyMuPdfExtractor
@@ -17,6 +17,21 @@ from worker.pdf_pipeline import PdfJobProcessor, PyMuPdfExtractor
 
 def _env_flag(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _max_pages_for_job(app: Any, job: dict[str, Any]) -> int | None:
+    """Resolve the PDF page cap from the job owner's current entitlements."""
+    owner = job.get("owner_username")
+    if not owner:
+        return PdfJobRepository.MAX_PAGES
+
+    user_service = getattr(app, "user_service", None)
+    pro_service = getattr(app, "pro_service", None)
+    is_admin = bool(user_service and user_service.is_admin(owner))
+    has_unlimited_pages = bool(
+        pro_service and pro_service.has_feature(owner, "unlimited_pdf_pages")
+    )
+    return None if is_admin or has_unlimited_pages else PdfJobRepository.MAX_PAGES
 
 
 def _stop_before_worker_start(app: Any, job_id: str) -> bool:
@@ -148,7 +163,9 @@ def main(argv: list[str] | None = None) -> int:
                     translation_formatter.provider,
                     translation_formatter.model,
                 )
+            max_pages = _max_pages_for_job(app, job)
             extractor = PyMuPdfExtractor(
+                max_pages=max_pages,
                 ocr_lang=os.getenv("PDF_OCR_LANG", "amh+eng").strip() or "amh+eng",
                 scanned_document_mode=os.getenv("PDF_SCANNED_DOCUMENT_MODE", "text_only").strip().lower(),
                 scanned_page_ratio_threshold=float(
@@ -164,6 +181,7 @@ def main(argv: list[str] | None = None) -> int:
                 formatter=formatter,
                 translation_formatter=translation_formatter,
                 route_auto_english_to_amharic=route_auto_english_to_amharic,
+                max_pages=max_pages,
             )
             book_slug = processor.process_job(args.job_id)
             print(f"Completed job {args.job_id} -> draft book '{book_slug}'")

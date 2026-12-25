@@ -41,7 +41,8 @@ def local_pdf_upload():
         return jsonify({'error': 'Content-Type must be application/pdf.'}), 400
     if request.content_length != job['file_size_bytes']:
         return jsonify({'error': 'Uploaded file size does not match the upload request.'}), 400
-    if not is_admin and request.content_length > PdfJobRepository.MAX_FILE_SIZE_BYTES:
+    is_pro = current_app.pro_service.is_pro(username)
+    if not (is_admin or is_pro) and request.content_length > PdfJobRepository.MAX_FILE_SIZE_BYTES:
         return jsonify({
             'error': f"PDF exceeds maximum allowed size of {PdfJobRepository.MAX_FILE_SIZE_BYTES // (1024 * 1024)} MB."
         }), 413
@@ -63,6 +64,8 @@ def local_pdf_upload():
 def _render_upload_page(processing_mode: str):
     validated_mode = ProcessingMode.validate(processing_mode)
     db_available, username, is_admin = _viewer_context()
+    is_pro = bool(username and current_app.pro_service.is_pro(username))
+    is_unlimited_uploads = is_admin or is_pro
     ui_lang = _get_ui_lang()
     recent_jobs = []
     used_today = 0
@@ -73,7 +76,11 @@ def _render_upload_page(processing_mode: str):
         recent_jobs = current_app.pdf_job_repository.list_user_jobs(username, limit=10)
         used_today = current_app.pdf_job_repository.count_recent_jobs(username, hours=24)
         active_job = next((j for j in recent_jobs if j.get('status') in JobStatus.ACTIVE), None)
-        remaining_today = None if is_admin else max(0, PdfJobRepository.DAILY_USER_LIMIT - used_today)
+        remaining_today = (
+            None
+            if is_unlimited_uploads
+            else max(0, PdfJobRepository.DAILY_USER_LIMIT - used_today)
+        )
 
     return render_template(
         'upload.html',
@@ -81,6 +88,8 @@ def _render_upload_page(processing_mode: str):
         db_available=db_available,
         username=username,
         is_admin=is_admin,
+        is_pro=is_pro,
+        is_unlimited_uploads=is_unlimited_uploads,
         recent_jobs=recent_jobs,
         used_today=used_today,
         remaining_today=remaining_today,

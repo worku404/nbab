@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from flask import Blueprint, request
+from flask import Blueprint, current_app, request
 
 from app.request_context import viewer_context as _viewer_context
 
@@ -17,7 +17,12 @@ def _get_ui_lang() -> str:
 @bp.app_context_processor
 def inject_viewer_flags():
     _, username, is_admin = _viewer_context()
-    return {'nav_is_admin': is_admin, 'nav_logged_in': bool(username)}
+    is_pro = bool(username and current_app.pro_service.is_pro(username))
+    return {
+        'nav_is_admin': is_admin,
+        'nav_is_pro': is_pro,
+        'nav_logged_in': bool(username),
+    }
 
 
 # Import feature route modules so their @bp.route decorators bind to `bp`.

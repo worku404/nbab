@@ -79,6 +79,8 @@ Returns `api_version`, a `revision` SHA-256, book summary, and chapter entries p
 | `POST /api/mobile/v1/telemetry/launch` | Public | JSON `{ "installation_id": "<UUID v4>" }`; hashes the ID with SHA-256 and increments launch metrics in `mobile_install_usage`. Returns `202`. |
 | `GET /api/mobile/v1/admin/usage` | Admin only | Returns `tracked_installations`, `active_installations_24h`, `active_installations_7d`, `active_installations_30d`, and `app_opens`. |
 | `GET / PUT / DELETE /api/mobile/v1/admin/announcement` | Admin only | Read, publish/update, or clear the mobile announcement stored in `site_settings`. |
+| `GET /api/admin/pro-users` | Admin only | Lists users with the manually granted Pro entitlement. |
+| `POST /api/admin/pro-users` | Admin only | JSON with `username` and `action` (`grant` or `revoke`); grants or removes Pro for an existing account. |
 
 ## PDF upload and jobs
 
@@ -88,7 +90,7 @@ PDF processing requires a signed-in account and an available database.
 |---|---|---|
 | `GET /upload` | Standard PDF upload page and the user's recent jobs | HTML page |
 | `GET /summarize` | Per-chapter book summarization upload page (shares `upload.html` with `processing_mode=summarize`) | HTML page |
-| `POST /api/uploads/presign` | JSON: `filename`, `content_type` (`application/pdf`), `file_size_bytes`, optional `sha256`, optional `source_language` (`auto`, `en`, `am`), optional `processing_mode` (`standard`, `summarize`). | `200`: `job_id`, `upload_url`, `pdf_b2_key`, `max_size_bytes` (`null` for admins), `upload_destination`. `400` validation, `401` unauthenticated, `409` active job, `429` daily limit, `503` storage/DB issue. |
+| `POST /api/uploads/presign` | JSON: `filename`, `content_type` (`application/pdf`), `file_size_bytes`, optional `sha256`, optional `source_language` (`auto`, `en`, `am`), optional `processing_mode` (`standard`, `summarize`). | `200`: `job_id`, `upload_url`, `pdf_b2_key`, `max_size_bytes` and `max_pages` (`null` for Pro users and admins), `upload_destination`. `400` validation, `401` unauthenticated, `409` active job, `429` daily limit, `503` storage/DB issue. |
 | `POST /api/uploads/<job_id>/presign` | Refreshes upload URL while job is `uploading`; owner/admin only. | `200` with new URL; `404` hidden/not found; `409` wrong state. |
 | `POST /api/uploads/<job_id>/start` | JSON may include `filename`; verifies the object exists, queues the job, dispatches worker. | `202`: job ID, queued state, status URL; `400` missing uploaded object; `502`/`503` dispatch failure. |
 | `PUT /api/local-storage/upload?object_key=<key>` | Local mode only; raw bytes with `Content-Type: application/pdf`. Requires the object's owning job, exact content length, and session auth. | `204` when saved. |
@@ -98,7 +100,7 @@ PDF processing requires a signed-in account and an available database.
 | `POST /api/jobs/<job_id>/retry` | Retry a failed/cancelled job if source file remains and limits allow. | `202` queued; `400` missing source; `409` current state/active job; `502`/`503` dispatch failure. |
 | `GET /api/jobs/notifications` | Current user's recent jobs and active-job flag; response is `no-store`. | `200`; `401` or `503` otherwise. |
 
-Limits are 25 MiB per PDF, 250 pages after worker inspection (`PdfJobRepository.MAX_PAGES`), one non-stale active job, and two non-failed jobs in 24 hours for ordinary users. Administrators bypass the file-size, page-count, active-job, and daily limits. A signed upload URL expires; request a refreshed URL while the job remains in `uploading`.
+Ordinary users have a 25 MiB file limit, 250-page worker limit, one non-stale active job, and two non-failed jobs in 24 hours. Pro users have unlimited file size, pages, and daily uploads but retain the one-active-job safeguard. Administrators bypass all four limits. Pro is manually managed by administrators; no billing integration is included. A signed upload URL expires; request a refreshed URL while the job remains in `uploading`.
 
 ## Draft editing and moderation
 

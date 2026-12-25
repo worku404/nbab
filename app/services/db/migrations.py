@@ -272,3 +272,32 @@ def run_migrations(cursor: Any, *, is_postgres: bool) -> None:
             sqlite_definition="TEXT NOT NULL DEFAULT 'standard'",
         )
         _record_migration(cursor, "v12_pdf_jobs_processing_mode")
+
+    if not _migration_applied(cursor, "v13_user_entitlements"):
+        if is_postgres:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS user_entitlements (
+                    username VARCHAR(255) NOT NULL,
+                    entitlement_code VARCHAR(64) NOT NULL,
+                    granted_by VARCHAR(255) NOT NULL DEFAULT '',
+                    granted_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (username, entitlement_code),
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+        else:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS user_entitlements (
+                    username TEXT NOT NULL,
+                    entitlement_code TEXT NOT NULL,
+                    granted_by TEXT NOT NULL DEFAULT '',
+                    granted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (username, entitlement_code),
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_user_entitlements_code_username
+            ON user_entitlements (entitlement_code, username)
+        """)
+        _record_migration(cursor, "v13_user_entitlements")

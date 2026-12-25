@@ -3,7 +3,7 @@
 {% block title %}Admin — Nebab{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/admin-dashboard.css', v='1.0.0') }}" />
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin-dashboard.css', v='1.0.1') }}" />
 {% endblock %}
 
 {% block content %}
@@ -99,6 +99,29 @@
             <p class="admin-note" data-am="ለተጠቃሚዎች ማስታወቂያው እንዲጫን መተግበሪያው ኢንተርኔት እና የHome ገጹን እንደገና መክፈት ይፈልጋል።" data-en="The app needs internet and must reload Home to fetch changes.">The app needs internet and must reload Home to fetch changes.</p>
         </section>
 
+        <section class="admin-panel admin-pro-panel" aria-labelledby="admin-pro-heading">
+            <div class="admin-panel-heading">
+                <div>
+                    <p class="admin-eyebrow" data-am="የመለያ መብቶች" data-en="ACCOUNT ENTITLEMENTS">ACCOUNT ENTITLEMENTS</p>
+                    <h2 id="admin-pro-heading" data-am="Pro ተጠቃሚዎች" data-en="Pro users">Pro users</h2>
+                </div>
+            </div>
+            <p class="admin-panel-description" data-am="ተጠቃሚን ወደ Pro ያሳድጉ ወይም የPro መብቱን ያስወግዱ። Pro ተጠቃሚዎች ያልተገደበ የPDF መጠን፣ ገጾች እና የዕለት ስቀላዎች ያገኛሉ።" data-en="Grant or remove Pro access. Pro users can upload PDFs with unlimited file size, pages, and daily uploads.">Grant or remove Pro access. Pro users can upload PDFs with unlimited file size, pages, and daily uploads.</p>
+            <form id="admin-pro-form" class="admin-announcement-form">
+                <div class="admin-field">
+                    <label for="pro-username" data-am="የተጠቃሚ ስም" data-en="Username">Username</label>
+                    <input id="pro-username" name="username" type="text" maxlength="255" autocomplete="off" required />
+                    <small data-am="አስቀድሞ የተመዘገበ መለያ ያስፈልጋል።" data-en="The account must already exist.">The account must already exist.</small>
+                </div>
+                <div class="admin-form-actions">
+                    <button type="submit" class="btn-lapis" id="admin-pro-grant" data-am="ወደ Pro አሳድግ" data-en="Grant Pro">Grant Pro</button>
+                </div>
+            </form>
+            <p class="admin-feedback" id="admin-pro-feedback" role="status" aria-live="polite"></p>
+            <ul class="admin-pro-user-list" id="admin-pro-user-list" aria-live="polite"></ul>
+            <p class="admin-note" data-am="የዕለት ገደቡን ማለፍ ይፈቀዳል፤ በአንድ ጊዜ አንድ ስራ የማስኬድ ገደብ ግን ይቀጥላል።" data-en="The daily quota is removed; the one-active-job safeguard still applies.">The daily quota is removed; the one-active-job safeguard still applies.</p>
+        </section>
+
         <section class="admin-panel admin-shortcuts-panel" aria-labelledby="admin-shortcuts-heading">
             <div class="admin-panel-heading">
                 <div>
@@ -124,5 +147,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/admin_dashboard.js', v='1.0.0') }}"></script>
+<script src="{{ url_for('static', filename='js/admin_dashboard.js', v='1.0.1') }}"></script>
 {% endblock %}

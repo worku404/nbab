@@ -97,7 +97,11 @@ class PdfJobRepository:
         }
 
     def validate_upload_request(
-        self, owner_username: str, file_size_bytes: int, is_admin: bool = False
+        self,
+        owner_username: str,
+        file_size_bytes: int,
+        is_admin: bool = False,
+        is_pro: bool = False,
     ) -> None:
         if not owner_username or not owner_username.strip():
             raise PdfJobValidationError("Authentication required to upload PDFs.")
@@ -107,7 +111,7 @@ class PdfJobRepository:
         if is_admin:
             return
 
-        if file_size_bytes > self.MAX_FILE_SIZE_BYTES:
+        if not is_pro and file_size_bytes > self.MAX_FILE_SIZE_BYTES:
             raise PdfJobValidationError(
                 f"PDF exceeds maximum allowed size of {self.MAX_FILE_SIZE_BYTES // (1024 * 1024)} MB."
             )
@@ -116,6 +120,9 @@ class PdfJobRepository:
             raise ActiveJobExistsError(
                 "You already have an active PDF processing job. Please wait for it to finish."
             )
+
+        if is_pro:
+            return
 
         recent_count = self.count_recent_jobs(owner_username, hours=24)
         if recent_count >= self.DAILY_USER_LIMIT:
@@ -166,6 +173,7 @@ class PdfJobRepository:
         file_size_bytes: int,
         pdf_sha256: Optional[str] = None,
         is_admin: bool = False,
+        is_pro: bool = False,
         translate_to_amharic: bool = False,
         source_language: str = "auto",
         processing_mode: str = ProcessingMode.STANDARD,
@@ -180,7 +188,12 @@ class PdfJobRepository:
             raise PdfJobValidationError(
                 "An Amharic source cannot also request English-to-Amharic translation."
             )
-        self.validate_upload_request(owner_username, file_size_bytes, is_admin=is_admin)
+        self.validate_upload_request(
+            owner_username,
+            file_size_bytes,
+            is_admin=is_admin,
+            is_pro=is_pro,
+        )
         if not pdf_b2_key or not pdf_b2_key.strip():
             raise PdfJobValidationError("pdf_b2_key is required.")
 

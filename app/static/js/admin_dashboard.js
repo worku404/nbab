@@ -6,6 +6,15 @@
         published: { en: 'Announcement published.', am: 'ማስታወቂያው ታትሟል።' },
         hidden: { en: 'Announcement hidden from the mobile app.', am: 'ማስታወቂያው ከሞባይል መተግበሪያው ተደብቋል።' },
         restored: { en: 'Vercel environment settings restored.', am: 'የVercel ቅንብሮች ተመልሰዋል።' },
+        noProUsers: { en: 'No Pro users yet.', am: 'እስካሁን Pro ተጠቃሚ የለም።' },
+        proUsersError: { en: 'Could not load Pro users.', am: 'የPro ተጠቃሚዎችን መጫን አልተቻለም።' },
+        grantError: { en: 'Could not grant Pro access.', am: 'የPro መብት መስጠት አልተቻለም።' },
+        revokeError: { en: 'Could not remove Pro access.', am: 'የPro መብትን ማስወገድ አልተቻለም።' },
+        grantProSuccess: { en: 'Pro access granted to {username}.', am: 'ለ{username} Pro መብት ተሰጥቷል።' },
+        revokeProSuccess: { en: 'Pro access removed from {username}.', am: 'ከ{username} Pro መብት ተወግዷል።' },
+        grantedBy: { en: 'Granted by ', am: 'የሰጠው ' },
+        removePro: { en: 'Remove Pro', am: 'Pro አስወግድ' },
+        confirmRevoke: { en: 'Remove Pro access from {username}?', am: 'ከ{username} Pro መብት ይወገድ?' },
         usageError: { en: 'Could not load usage counts.', am: 'የአጠቃቀም ቁጥሮችን መጫን አልተቻለም።' },
         announcementError: { en: 'Could not load announcement settings.', am: 'የማስታወቂያ ቅንብሮችን መጫን አልተቻለም።' },
         saveError: { en: 'Could not save the announcement.', am: 'ማስታወቂያውን ማስቀመጥ አልተቻለም።' },
@@ -204,8 +213,110 @@
         loadAnnouncement();
     }
 
+    function initProUsers() {
+        const form = document.getElementById('admin-pro-form');
+        const list = document.getElementById('admin-pro-user-list');
+        const feedback = document.getElementById('admin-pro-feedback');
+        const grantButton = document.getElementById('admin-pro-grant');
+        if (!form || !list) return;
+
+        async function loadUsers() {
+            list.replaceChildren();
+            try {
+                const data = await request('/api/admin/pro-users');
+                if (!data.users.length) {
+                    const empty = document.createElement('li');
+                    empty.className = 'admin-note';
+                    empty.textContent = text('noProUsers');
+                    list.appendChild(empty);
+                    return;
+                }
+
+                data.users.forEach((user) => {
+                    const row = document.createElement('li');
+                    row.className = 'admin-pro-user-row';
+                    const details = document.createElement('span');
+                    details.className = 'admin-pro-user-details';
+                    const name = document.createElement('strong');
+                    name.textContent = user.username;
+                    details.appendChild(name);
+                    if (user.granted_by) {
+                        const grantInfo = document.createElement('small');
+                        grantInfo.textContent = text('grantedBy') + user.granted_by;
+                        details.appendChild(grantInfo);
+                    }
+
+                    const removeButton = document.createElement('button');
+                    removeButton.type = 'button';
+                    removeButton.className = 'btn-outline';
+                    removeButton.dataset.username = user.username;
+                    removeButton.textContent = text('removePro');
+                    row.append(details, removeButton);
+                    list.appendChild(row);
+                });
+            } catch (error) {
+                setFeedback(feedback, error.message || text('proUsersError'), 'is-error');
+            }
+        }
+
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const username = String(new FormData(form).get('username') || '').trim();
+            if (!username) return;
+            setBusy(grantButton, true, text('loading'));
+            setFeedback(feedback, '', null);
+            try {
+                const result = await request('/api/admin/pro-users', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, action: 'grant' }),
+                });
+                setFeedback(
+                    feedback,
+                    text('grantProSuccess').replace('{username}', result.username),
+                    'is-success',
+                );
+                form.reset();
+                await loadUsers();
+            } catch (error) {
+                setFeedback(feedback, error.message || text('grantError'), 'is-error');
+            } finally {
+                setBusy(grantButton, false);
+            }
+        });
+
+        list.addEventListener('click', async (event) => {
+            const button = event.target.closest('button[data-username]');
+            if (!button) return;
+            const username = button.dataset.username;
+            if (!window.confirm(text('confirmRevoke').replace('{username}', username))) return;
+            setBusy(button, true, text('loading'));
+            setFeedback(feedback, '', null);
+            try {
+                const result = await request('/api/admin/pro-users', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, action: 'revoke' }),
+                });
+                setFeedback(
+                    feedback,
+                    text('revokeProSuccess').replace('{username}', result.username),
+                    'is-success',
+                );
+                await loadUsers();
+            } catch (error) {
+                setFeedback(feedback, error.message || text('revokeError'), 'is-error');
+            } finally {
+                setBusy(button, false);
+            }
+        });
+
+        loadUsers();
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         initUsage();
         initAnnouncement();
+        initProUsers();
     });
 })();

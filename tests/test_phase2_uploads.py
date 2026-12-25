@@ -329,6 +329,55 @@ def test_presign_validation_and_quota(phase2_app):
     assert r3.status_code == 429
 
 
+def test_pro_upload_policy_allows_large_and_daily_unlimited_uploads(phase2_app):
+    app, _, _ = phase2_app
+    with app.app_context():
+        assert app.pro_service.grant_pro("alice", granted_by="admin_user") is True
+
+    client = app.test_client()
+    _login(client, "alice")
+
+    upload_page = client.get("/upload").data
+    assert b"Unlimited size and pages" in upload_page
+    assert upload_page.count(b'data-en="Unlimited"') == 3
+
+    for index in range(4):
+        response = client.post(
+            "/api/uploads/presign",
+            json={
+                "filename": f"large-{index}.pdf",
+                "file_size_bytes": PdfJobRepository.MAX_FILE_SIZE_BYTES + 1,
+                "content_type": "application/pdf",
+            },
+        )
+        assert response.status_code == 200
+        assert response.get_json()["max_size_bytes"] is None
+        assert response.get_json()["max_pages"] is None
+        with app.app_context():
+            app.pdf_job_repository.update_job(
+                response.get_json()["job_id"], status=JobStatus.COMPLETED
+            )
+
+    active = client.post(
+        "/api/uploads/presign",
+        json={
+            "filename": "active.pdf",
+            "file_size_bytes": 1024,
+            "content_type": "application/pdf",
+        },
+    )
+    assert active.status_code == 200
+    still_active = client.post(
+        "/api/uploads/presign",
+        json={
+            "filename": "blocked-concurrent.pdf",
+            "file_size_bytes": 1024,
+            "content_type": "application/pdf",
+        },
+    )
+    assert still_active.status_code == 409
+
+
 def test_upload_url_can_be_refreshed_only_while_owned_job_is_uploading(phase2_app):
     app, fake_s3, _ = phase2_app
     alice = app.test_client()

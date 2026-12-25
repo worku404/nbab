@@ -15,6 +15,7 @@ from app.services.runtime_config import RuntimeConfig, RuntimeConfigurationError
 from app.services.likes import LikesService
 from app.services.tts import TTSService
 from app.services.user import UserService
+from app.pro import ProService
 from app.services.db import DatabaseService
 
 def create_app(test_config=None):
@@ -112,6 +113,7 @@ def create_app(test_config=None):
         cache_dir_en=app.config.get('AUDIO_CACHE_DIR_EN')
     )
     user_service = UserService(db_service=db_service)
+    pro_service = ProService(db_service=db_service)
     draft_editor_service = DraftEditorService(
         book_repository=book_repository,
         pdf_job_repository=pdf_job_repository,
@@ -130,6 +132,7 @@ def create_app(test_config=None):
     app.likes_service = likes_service
     app.tts_service = tts_service
     app.user_service = user_service
+    app.pro_service = pro_service
     app.draft_editor_service = draft_editor_service
 
     # Register context teardown for database connections

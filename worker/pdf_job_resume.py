@@ -240,6 +240,9 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                     checkpoint_key=checkpoint_key,
                 )
 
+            if extracted is not None:
+                processor.validate_page_count(extracted.page_count)
+
             slug, _, primary_lang = ensure_draft_book_and_upload_assets(
                 processor,
                 job_id=job_id,
