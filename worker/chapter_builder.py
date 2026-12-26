@@ -57,6 +57,10 @@ class ChapterBuilder:
     def _norm_edge_line(line: str) -> str:
         return re.sub(r"\s+", " ", re.sub(r"\d+", "#", line.strip())).lower()
 
+    @staticmethod
+    def _counted_chars(text: str) -> int:
+        return sum(not char.isspace() for char in text)
+
     @classmethod
     def strip_recurring_margin_lines(cls, raw_markdown: str) -> str:
         """Remove recurring running headers/footers (including numbered variants) and edge page numbers."""
@@ -141,18 +145,19 @@ class ChapterBuilder:
     def _split_oversized_text(body: str, limit: int, page_header: str) -> list[str]:
         """Split an oversized page/block along paragraphs, lines, or words while keeping page markers."""
         prefix = f"{page_header}\n" if page_header else ""
-        eff_limit = max(600, limit - len(prefix))
+        eff_limit = max(600, limit - ChapterBuilder._counted_chars(prefix))
 
         def _split_units(text: str, sep: str) -> list[str]:
             parts = [p.strip() for p in text.split(sep) if p.strip()]
             out: list[str] = []
             buf: list[str] = []
-            buf_len = 0
+            buf_size = 0
             for part in parts:
-                if len(part) > eff_limit:
+                part_size = ChapterBuilder._counted_chars(part)
+                if part_size > eff_limit:
                     if buf:
                         out.append(sep.join(buf))
-                        buf, buf_len = [], 0
+                        buf, buf_size = [], 0
                     if sep == "\n\n":
                         out.extend(_split_units(part, "\n"))
                     elif sep == "\n":
@@ -160,13 +165,13 @@ class ChapterBuilder:
                     else:
                         for i in range(0, len(part), eff_limit):
                             out.append(part[i : i + eff_limit])
-                elif buf_len + len(part) + len(sep) > eff_limit and buf:
+                elif buf_size + part_size > eff_limit and buf:
                     out.append(sep.join(buf))
                     buf = [part]
-                    buf_len = len(part)
+                    buf_size = part_size
                 else:
                     buf.append(part)
-                    buf_len += len(part) + len(sep)
+                    buf_size += part_size
             if buf:
                 out.append(sep.join(buf))
             return out
@@ -185,29 +190,30 @@ class ChapterBuilder:
         blocks = re.split(r"(?=<!--\s*page\s+\d+\s*-->)", text)
         chunks: list[str] = []
         current: list[str] = []
-        current_len = 0
+        current_size = 0
 
         for block in blocks:
             block = block.strip()
             if not block:
                 continue
-            if len(block) > limit:
+            block_size = cls._counted_chars(block)
+            if block_size > limit:
                 if current:
                     chunks.append("\n\n".join(current))
-                    current, current_len = [], 0
+                    current, current_size = [], 0
                 m = _PAGE_MARKER_RE.match(block)
                 page_header = m.group(0) if m else ""
                 body = block[m.end() :].strip() if m else block
                 chunks.extend(cls._split_oversized_text(body, limit, page_header))
                 continue
 
-            if current_len + len(block) + 2 > limit and current:
+            if current_size + block_size > limit and current:
                 chunks.append("\n\n".join(current))
                 current = [block]
-                current_len = len(block)
+                current_size = block_size
             else:
                 current.append(block)
-                current_len += len(block) + 2
+                current_size += block_size
 
         if current:
             chunks.append("\n\n".join(current))

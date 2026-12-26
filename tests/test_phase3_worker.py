@@ -3,7 +3,7 @@ import json
 import logging
 import re
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 from urllib.error import HTTPError
 import pytest
 
@@ -11,14 +11,10 @@ from app import create_app
 from app.services.book_repository import BookStatus
 from app.services.pdf_jobs import JobStatus
 from app.services.storage import B2S3Config, B2StorageService
-from worker.chapter_accumulator import (
-    ChapterAssemblyError,
-    ChapterContinuationAccumulator,
-    ChunkValidationError,
-    smart_join_parts,
-    validate_chunk_response,
-)
+from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter, smart_join_parts
 from worker.chapter_builder import ChapterBuilder
+from worker.chapter_errors import ChunkValidationError
+from worker.chapter_response_validation import validate_chunk_response
 from worker.gemini_client import (
     DEFAULT_GEMINI_MODEL,
     DEFAULT_TIMEOUT_SECONDS,
@@ -36,6 +32,8 @@ from worker.pdf_pipeline import (
     PdfExtractor,
     PdfJobProcessor,
 )
+from worker.prompts import METADATA_SCHEMA
+from worker.stages.s6_format_chunks import apply_structured_chunk_result
 from worker.toc_detector import (
     TocEntry,
     TocDetectionResult,
@@ -611,6 +609,23 @@ def test_gemini_metadata_validation():
         formatter.extract_metadata("front matter", {})
 
 
+def test_gemini_metadata_sends_at_most_12000_opening_characters(monkeypatch):
+    formatter = GeminiFormatter(config=GeminiConfig(api_keys=("k1",)))
+    captured: dict[str, Any] = {}
+
+    def capture_prompt(prompt: str, **kwargs: Any) -> str:
+        captured.update(prompt=prompt, **kwargs)
+        return json.dumps({"title_en": "Test book", "title_am": "የሙከራ መጽሐፍ"})
+
+    monkeypatch.setattr(formatter, "generate_text", capture_prompt)
+    formatter.extract_metadata("x" * 12_000 + "OVER_LIMIT_SENTINEL", {})
+
+    assert captured["prompt"].endswith("x" * 12_000)
+    assert "OVER_LIMIT_SENTINEL" not in captured["prompt"]
+    assert captured["response_schema"] == METADATA_SCHEMA
+    assert captured["system_instruction"]
+
+
 def test_chapter_builder_trims_slug_after_truncation():
     slug = ChapterBuilder.build_slug("a" * 47 + " b", lambda _candidate: False)
 
@@ -626,6 +641,28 @@ def test_chapter_builder_trims_slug_before_collision_suffix():
     )
 
     assert re.fullmatch(r"a{39}-[0-9a-f]{6}", slug)
+
+
+def test_chunk_markdown_excludes_whitespace_from_limit_and_preserves_text():
+    markdown = "alpha \n beta"
+
+    chunks = ChapterBuilder.chunk_markdown(markdown, max_chars=9)
+
+    assert chunks == [markdown]
+    assert ChapterBuilder._counted_chars(chunks[0]) == 9
+
+
+def test_chunk_markdown_applies_non_whitespace_limit_to_oversized_blocks():
+    markdown = " ".join(["ab"] * 4500)
+
+    chunks = ChapterBuilder.chunk_markdown(markdown)
+
+    assert len(chunks) > 1
+    assert all(
+        ChapterBuilder._counted_chars(chunk) <= ChapterBuilder.MAX_CHUNK_CHARS
+        for chunk in chunks
+    )
+    assert "".join(chunks).replace(" ", "") == markdown.replace(" ", "")
 
 
 def test_chapter_builder_rewrites_assets_and_estimates_read_time():
@@ -1069,7 +1106,8 @@ def test_accumulator_index_logic_smart_join_and_page_computation():
         "Chapter 1: See Things Clearly\n"
         "First chapter begins with clear observation of reality in every domain\n"
     )
-    c0 = acc.apply_chunk_result(
+    c0, _ = apply_structured_chunk_result(
+        acc,
         {
             "segments": [
                 {
@@ -1087,6 +1125,12 @@ def test_accumulator_index_logic_smart_join_and_page_computation():
             ]
         },
         chunk_md=chunk0,
+        window_entries=acc.get_prompt_window(
+            chunk_pages=ChapterBuilder.extract_page_range(chunk0)
+        ),
+        is_scanned=False,
+        text_only_scanned_pdf=False,
+        is_final_chunk=False,
     )
     assert c0 == []
     assert acc.open_index == 1
@@ -1100,7 +1144,8 @@ def test_accumulator_index_logic_smart_join_and_page_computation():
         "<!-- page 5 -->\n"
         "About the author biographical note at the end of the edition.\n"
     )
-    c1 = acc.apply_chunk_result(
+    c1, _ = apply_structured_chunk_result(
+        acc,
         {
             "segments": [
                 {
@@ -1124,6 +1169,11 @@ def test_accumulator_index_logic_smart_join_and_page_computation():
             ]
         },
         chunk_md=chunk1,
+        window_entries=acc.get_prompt_window(
+            chunk_pages=ChapterBuilder.extract_page_range(chunk1)
+        ),
+        is_scanned=False,
+        text_only_scanned_pdf=False,
         is_final_chunk=True,
     )
     assert [c.title for c in c1] == ["See Things Clearly", "Master Emotion"]
@@ -1282,11 +1332,15 @@ def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch, capl
     }
     caplog.clear()
     accumulator = ChapterContinuationAccumulator(toc)
-    with caplog.at_level(logging.WARNING, logger="worker.chapter_accumulator"):
-        closed_first = accumulator.apply_chunk_result(
+    with caplog.at_level(logging.WARNING, logger="worker.chapter_page_mapping"):
+        closed_first, _ = apply_structured_chunk_result(
+            accumulator,
             boundary_response,
             chunk_md=chunk_md,
             window_entries=window,
+            is_scanned=False,
+            text_only_scanned_pdf=False,
+            is_final_chunk=False,
         )
     assert "using page 1 as the start-page fallback" in caplog.text
     assert len(closed_first) == 1
