@@ -130,7 +130,7 @@ The current workflow overrides the client’s default model with `gemini-3.5-fla
 
 The current API request does not set an application-level `maxOutputTokens` value, and the client extracts response text without retaining the provider’s finish reason. Therefore, when investigating a short model response, distinguish an API-side stop/limit from a response-shape issue and a coverage-validation rejection. Character counts alone do not reveal which one happened.
 
-Relevant code: [`gemini_client.py`](../worker/gemini_client.py), [`chapter_builder.py`](../worker/chapter_builder.py), [`chapter_accumulator.py`](../worker/chapter_accumulator.py).
+Relevant code: [`gemini_client.py`](../worker/gemini_client.py), [`chapter_builder.py`](../worker/chapter_builder.py), [`s6_format_chunks.py`](../worker/stages/s6_format_chunks.py), [`chapter_response_validation.py`](../worker/chapter_response_validation.py), [`chapter_page_mapping.py`](../worker/chapter_page_mapping.py), and [`chapter_accumulator.py`](../worker/chapter_accumulator.py).
 
 ### Step 8: Chapter accumulation and persistence
 
@@ -424,6 +424,9 @@ Use this order so evidence stays tied to the correct subsystem:
 - Worker entrypoint and pipeline: [`worker/run_job.py`](../worker/run_job.py), [`worker/pdf_pipeline.py`](../worker/pdf_pipeline.py), [`worker/pdf_job_resume.py`](../worker/pdf_job_resume.py)
 - TOC and extraction: [`worker/toc_detector.py`](../worker/toc_detector.py), [`examples/pdf_extractor.py`](../examples/pdf_extractor.py)
 - Gemini and chunking: [`worker/gemini_client.py`](../worker/gemini_client.py), [`worker/chapter_builder.py`](../worker/chapter_builder.py)
-- Validation/accumulation: [`worker/chapter_accumulator.py`](../worker/chapter_accumulator.py)
+- Chunk recovery/orchestration: [`worker/stages/s6_format_chunks.py`](../worker/stages/s6_format_chunks.py)
+- Response structure and TOC validation: [`worker/chapter_response_validation.py`](../worker/chapter_response_validation.py)
+- Source-anchor and PDF-page mapping: [`worker/chapter_page_mapping.py`](../worker/chapter_page_mapping.py)
+- Chapter state and accumulation: [`worker/chapter_accumulator.py`](../worker/chapter_accumulator.py)
 - Durable resume artifacts: [`worker/pdf_job_artifacts.py`](../worker/pdf_job_artifacts.py)
 - Book/chapter persistence: [`app/services/book_repository.py`](../app/services/book_repository.py)

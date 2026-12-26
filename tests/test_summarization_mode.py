@@ -7,7 +7,7 @@ import pytest
 
 from app import create_app
 from app.services.pdf_jobs import PdfJobValidationError, ProcessingMode
-from worker.chapter_accumulator import validate_chunk_response
+from worker.chapter_response_validation import validate_chunk_response
 from worker.language_detection import LANGUAGE_ENGLISH
 from worker.prompts import structured_chunk_messages
 from worker.prompts.summarization import rich_formatting_policy, summarization_policy
@@ -98,7 +98,7 @@ def test_validate_chunk_response_keeps_chapters_separate_without_coverage_warnin
             },
         ]
     }
-    with caplog.at_level(logging.WARNING, logger="worker.chapter_accumulator"):
+    with caplog.at_level(logging.WARNING, logger="worker.chapter_response_validation"):
         segments = validate_chunk_response(
             result=response,
             chunk_md=source_chunk,

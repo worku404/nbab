@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 from app.services.pdf_jobs import ProcessingMode
-from worker.chapter_accumulator import (
-    VALIDATION_RETRY_TEMPERATURE,
-    ChapterContinuationAccumulator,
-    ChunkValidationError,
-    ClosedChapter,
+from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter
+from worker.chapter_errors import ChunkValidationError
+from worker.chapter_page_mapping import map_segments_to_pages
+from worker.chapter_response_validation import (
     has_meaningful_content,
+    structured_segment_indices,
+    validate_chunk_response,
 )
 from worker.chapter_builder import ChapterBuilder
 from worker.formatter_errors import (
@@ -22,11 +24,13 @@ from worker.formatter_errors import (
 )
 from worker.formatter_settings import DEFAULT_LOOKAHEAD
 from worker.stages.events import emit_event
+from worker.toc_detector import TocEntry
 
 
 logger = logging.getLogger(__name__)
 MAX_BISECT_DEPTH = 2
 MIN_VALIDATION_BISECT_CHARS = 1500
+VALIDATION_RETRY_TEMPERATURE = 0.0
 
 
 def validation_kind(exc: Exception) -> str:
@@ -41,33 +45,54 @@ def validation_kind(exc: Exception) -> str:
     return "validation"
 
 
-def structured_segment_indices(structured: dict[str, Any]) -> list[int | None]:
-    segments = structured.get("segments") if isinstance(structured, dict) else None
-    if not isinstance(segments, list):
-        return []
-    indices: list[int | None] = []
-    for segment in segments:
-        if not isinstance(segment, dict):
-            return []
-        chapter_index = segment.get("chapter_index")
-        if chapter_index is not None and (
-            isinstance(chapter_index, bool) or not isinstance(chapter_index, int)
-        ):
-            return []
-        markdown = segment.get("markdown")
-        if chapter_index is not None and isinstance(markdown, str) and markdown.strip():
-            if not indices or indices[-1] != chapter_index:
-                indices.append(chapter_index)
-    return indices
-
-
 def validate_segment_alignment(
-    actual: list[int | None], expected: list[int | None] | None
+    actual: list[int], expected: list[int | None] | None
 ) -> None:
     if expected is not None and actual != expected:
         raise ChunkValidationError(
             f"Translated segment identities {actual} do not match the English segment identities {expected}."
         )
+
+
+def apply_structured_chunk_result(
+    accumulator: ChapterContinuationAccumulator,
+    structured: dict[str, Any],
+    *,
+    chunk_md: str,
+    window_entries: Sequence[TocEntry],
+    is_scanned: bool,
+    text_only_scanned_pdf: bool,
+    is_final_chunk: bool,
+    translate_to_amharic: bool = False,
+    processing_mode: str = ProcessingMode.STANDARD,
+    expected_segment_indices: list[int | None] | None = None,
+) -> tuple[list[ClosedChapter], list[int]]:
+    """Validate, page-map, and apply one provider response to the chapter state."""
+    segments = validate_chunk_response(
+        result=structured,
+        chunk_md=chunk_md,
+        open_index=accumulator.open_index,
+        window_entries=window_entries,
+        all_toc_entries=accumulator.toc_entries,
+        seen_indices=accumulator.seen_indices,
+        is_scanned=is_scanned,
+        text_only_scanned_pdf=text_only_scanned_pdf,
+        translate_to_amharic=translate_to_amharic,
+        processing_mode=processing_mode,
+    )
+    segment_indices = structured_segment_indices(segments)
+    validate_segment_alignment(segment_indices, expected_segment_indices)
+    mapped_segments = map_segments_to_pages(
+        segments,
+        chunk_md=chunk_md,
+        seen_indices=accumulator.seen_indices,
+        window_entries=window_entries,
+    )
+    closed_chapters = accumulator.apply_validated_segments(
+        mapped_segments,
+        is_final_chunk=is_final_chunk,
+    )
+    return closed_chapters, segment_indices
 
 
 def process_chunk_with_recovery(
@@ -86,7 +111,7 @@ def process_chunk_with_recovery(
     processing_mode: str = ProcessingMode.STANDARD,
     formatter: Any = None,
     expected_segment_indices: list[int | None] | None = None,
-) -> tuple[list[ClosedChapter], str, list[int | None]]:
+) -> tuple[list[ClosedChapter], str, list[int]]:
     """
     Structure one chunk with:
       1. Skip empty/blank-only chunks without calling the formatter
@@ -109,7 +134,7 @@ def process_chunk_with_recovery(
 
     def _run_bisected(
         reason: str,
-    ) -> tuple[list[ClosedChapter], str, list[int | None]] | None:
+    ) -> tuple[list[ClosedChapter], str, list[int]] | None:
         if depth >= MAX_BISECT_DEPTH:
             return None
         halves = ChapterBuilder.bisect_chunk(chunk_md)
@@ -179,17 +204,17 @@ def process_chunk_with_recovery(
             text_only_scanned_pdf=text_only_scanned_pdf,
             previous_tail=previous_tail,
         )
-        structured_indices = structured_segment_indices(structured)
-        validate_segment_alignment(structured_indices, expected_segment_indices)
-        newly_closed = accumulator.apply_chunk_result(
+        newly_closed, structured_indices = apply_structured_chunk_result(
+            accumulator,
             structured,
             chunk_md=chunk_md,
-            is_scanned=is_scanned,
-            is_final_chunk=is_final_chunk,
             window_entries=window_entries,
+            is_scanned=is_scanned,
             text_only_scanned_pdf=text_only_scanned_pdf,
+            is_final_chunk=is_final_chunk,
             translate_to_amharic=translate_to_amharic,
             processing_mode=processing_mode,
+            expected_segment_indices=expected_segment_indices,
         )
         return newly_closed, ChapterBuilder.extract_trailing_context(chunk_md), structured_indices
 
@@ -218,7 +243,6 @@ def process_chunk_with_recovery(
         )
         closed = accumulator.apply_raw_chunk_fallback(
             chunk_md=chunk_md,
-            is_scanned=is_scanned,
             is_final_chunk=is_final_chunk,
             reason=str(size_exc),
         )
@@ -237,7 +261,6 @@ def process_chunk_with_recovery(
         )
         closed = accumulator.apply_raw_chunk_fallback(
             chunk_md=chunk_md,
-            is_scanned=is_scanned,
             is_final_chunk=is_final_chunk,
             reason=str(trunc_exc),
         )
@@ -278,17 +301,17 @@ def process_chunk_with_recovery(
                 text_only_scanned_pdf=text_only_scanned_pdf,
                 previous_tail=previous_tail,
             )
-            retry_indices = structured_segment_indices(retry_structured)
-            validate_segment_alignment(retry_indices, expected_segment_indices)
-            newly_closed = accumulator.apply_chunk_result(
+            newly_closed, retry_indices = apply_structured_chunk_result(
+                accumulator,
                 retry_structured,
                 chunk_md=chunk_md,
-                is_scanned=is_scanned,
-                is_final_chunk=is_final_chunk,
                 window_entries=window_entries,
+                is_scanned=is_scanned,
                 text_only_scanned_pdf=text_only_scanned_pdf,
+                is_final_chunk=is_final_chunk,
                 translate_to_amharic=translate_to_amharic,
                 processing_mode=processing_mode,
+                expected_segment_indices=expected_segment_indices,
             )
             emit_event(
                 processor,
@@ -340,7 +363,6 @@ def process_chunk_with_recovery(
             )
             closed = accumulator.apply_raw_chunk_fallback(
                 chunk_md=chunk_md,
-                is_scanned=is_scanned,
                 is_final_chunk=is_final_chunk,
                 reason=str(retry_exc),
             )

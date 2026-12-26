@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from app.services.pdf_jobs import PdfJobError
-from worker.chapter_accumulator import ChapterContinuationAccumulator, ChunkValidationError, ClosedChapter
+from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter
 from worker.chapter_contract import ChapterPart
+from worker.chapter_errors import ChunkValidationError
 from worker.chapter_validation import validate_translation_response
 from worker.formatter_errors import (
     FormatterMalformedResponseError,
