@@ -837,10 +837,10 @@ class GeminiFormatter:
             )
         return text
 
-    def extract_metadata(self, front_matter_md: str, pdf_meta: dict) -> dict:
+    def extract_metadata(self, opening_markdown: str, pdf_meta: dict) -> dict:
         """Infer bilingual book metadata using separated systemInstruction + content."""
         system_instruction, user_prompt = metadata_messages(
-            front_matter_md,
+            opening_markdown,
             pdf_meta,
             language_mode=self._language_mode,
             source_mode=self._source_mode,

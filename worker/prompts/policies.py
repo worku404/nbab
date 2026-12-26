@@ -34,36 +34,96 @@ def _toc_language_policy(language_mode: str) -> str:
     )
 
 
-def _prose_language_policy(language_mode: str, *, translate_to_amharic: bool = False) -> str:
+def _amharic_output_contract(
+    *,
+    is_translation: bool,
+    allow_english: bool,
+    marker_delimited: bool = False,
+) -> str:
+    target = "segment body" if marker_delimited else "'markdown' / 'translation' body"
+    meta_fields = (
+        "SOURCE_START header"
+        if marker_delimited
+        else "'source_start', 'title' (when matching TOC), 'part_id', and 'source_hash'"
+    )
+
+    if is_translation:
+        header = (
+            "LANGUAGE & TRANSLATION POLICY (ENGLISH -> AMHARIC — HIGHEST PRIORITY):\n"
+            "- The source is English. First interpret the source in context (repairing any OCR splits, "
+            "broken hyphenation, or glitches), then translate ALL chapter prose into natural, fluent, "
+            "idiomatic Amharic (Ethiopic script) with clear paragraph rhythm.\n"
+            f"- OUTPUT LANGUAGE FOR THE {target}: AMHARIC ONLY. Never include the English original "
+            "alongside the translation, before or after it, in parentheses, as a quote, or in side-by-side "
+            "form. Do not write bilingual paragraphs or labels such as 'Original:' or 'Translation:'.\n"
+            f"- Translate every human-readable sentence, subsection heading (###), list item, caption, and "
+            f"blockquote in the {target}.\n"
+        )
+    else:
+        header = (
+            "LANGUAGE POLICY (PRIMARILY AMHARIC — HIGHEST PRIORITY):\n"
+            "- The source text may contain severe OCR corruption, wrong Ge'ez fidels, split/merged words, "
+            "and meaningless tokens. Prioritize reconstructing the intended meaning into natural, fluent, "
+            "correctly spaced Amharic prose over preserving literal corrupted tokens.\n"
+        )
+
+    if allow_english:
+        script_rules = (
+            f"- ALLOWED SCRIPTS ({target}): Standard modern Amharic (Ethiopic script and punctuation such as "
+            "፡ ። ፣ ፤ ፥ ፦), standard digits 0-9, required Markdown syntax, AND meaningful English (ASCII Latin) text.\n"
+            "- Keep meaningful English words, sentences, quotations, citations, names, acronyms, and technical "
+            "terms in English—do NOT translate them.\n"
+            "- BLOCKED SCRIPTS & GARBAGE: Do NOT output any other foreign script (Cyrillic, Greek, Arabic, Hebrew, "
+            "CJK, Devanagari), mojibake/encoding junk (e.g., Ã©, ), rare non-Amharic Ethiopic extension/supplement "
+            "characters, or mixed-script OCR tokens (e.g., 'መጽaፍ'). Remove random Latin-letter clusters and stray "
+            "characters whenever context shows they are meaningless OCR/extraction garbage.\n"
+            f"- Keep pipeline metadata ({meta_fields}) and every image tag ![...](...) verbatim.\n"
+        )
+    else:
+        script_rules = (
+            f"- SCRIPT LOCK ({target}): Write prose ONLY in standard modern Amharic (Ethiopic script, "
+            "Ethiopic punctuation such as ፡ ። ፣ ፤ ፥ ፦, standard digits 0-9, and required Markdown syntax). "
+            "Do NOT output English, Latin, Cyrillic, Greek, Arabic, Hebrew, CJK, Devanagari, mojibake (e.g., Ã©, ), "
+            "or rare non-Amharic Ethiopic extension/supplement characters in prose.\n"
+            "- NAMES, TERMS & ACRONYMS: Transliterate proper names and acronyms phonetically into Amharic script "
+            "(e.g., 'PDF' -> 'ፒዲኤፍ') or translate technical terms naturally into Amharic. Keep non-Amharic text "
+            f"ONLY in pipeline metadata ({meta_fields}), verbatim ![...](...) image tags, URLs, or fenced ```code``` "
+            "blocks / inline `code`.\n"
+        )
+
+    meaning_rules = (
+        "- MEANING RECONSTRUCTION AUTHORITY (YOU ARE EXPLICITLY ALLOWED AND EXPECTED TO):\n"
+        "  1. Replace wrong/corrupted Amharic characters or vowel orders (e.g., OCR-confused fidels or misread "
+        "1st/6th-order letters) with the real Amharic word supported by context.\n"
+        "  2. Create/insert missing connecting words, verbs, prepositions, or suffixes needed to make each "
+        "sentence grammatically complete and meaningful.\n"
+        "  3. Delete unrecoverable garbage words, broken character fragments, or meaningless noise of ANY "
+        "length completely—never copy meaningless tokens just to avoid omitting text.\n"
+        "- ZERO NONSENSE CHECK (DO SILENTLY BEFORE RESPONDING): Proofread every word of your output. If any "
+        "Ethiopic word is not a real, meaningful Amharic word that fits the sentence—or any non-Amharic token is "
+        "OCR garbage rather than intentional content allowed above—rewrite it from context or drop it cleanly "
+        "if no meaning is recoverable. Never invent fake Ge'ez syllable combinations or emit placeholder notes.\n"
+    )
+    return header + script_rules + meaning_rules
+
+
+def _prose_language_policy(
+    language_mode: str,
+    *,
+    translate_to_amharic: bool = False,
+    marker_delimited: bool = False,
+) -> str:
     if translate_to_amharic:
-        return (
-            "LANGUAGE & TRANSLATION POLICY (ENGLISH -> AMHARIC):\n"
-            "- The source chunk is English. First resolve OCR noise, broken hyphenation, split words, and "
-            "unreadable fragments in context, then translate ALL chapter prose into natural, fluent, "
-            "idiomatic Amharic (Ethiopic script) with clear paragraph rhythm that is engaging to read.\n"
-            "- OUTPUT LANGUAGE FOR THE 'markdown' FIELD: AMHARIC ONLY. It must contain only the Amharic "
-            "translation of the source prose. Never include the English original alongside the translation, "
-            "before or after it, in parentheses, as a quote, or in side-by-side/line-by-line form. Do not "
-            "write bilingual paragraphs or labels such as 'Original:' or 'Translation:'.\n"
-            "- Translate every human-readable sentence, subsection heading (###), list item, caption, and "
-            "blockquote in 'markdown'; do not leave its English source wording in the output. English may "
-            "remain in 'markdown' only when necessary for code/CLI commands, URLs, standard acronyms, proper "
-            "names, recognized technical terms, or verbatim image tags.\n"
-            "- Preserve every idea, fact, argument, story, and example faithfully without summarizing, "
-            "omitting content, or adding outside commentary. Keep the original order and paragraph structure.\n"
-            "- CRITICAL PIPELINE RULES FOR TRANSLATION:\n"
-            "  * Keep 'source_start' VERBATIM in the original English from the source chunk; it is alignment "
-            "metadata, not chapter prose, and must not be copied into 'markdown'.\n"
-            "  * Keep 'title' matching the listed English chapter title when opening a listed chapter; the "
-            "application displays this title separately, so do not repeat it in 'markdown'.\n"
-            "  * Preserve every image tag ![...](...) completely verbatim (do not translate alt text or URL).\n"
+        return _amharic_output_contract(
+            is_translation=True,
+            allow_english=False,  # Ethiopic-only prose in English -> Amharic translation mode
+            marker_delimited=marker_delimited,
         )
     if language_mode == LANGUAGE_AMHARIC:
-        return (
-            "LANGUAGE POLICY: Primarily Amharic. Produce natural, fluent, correctly spaced Amharic prose. "
-            "Keep meaningful English words, sentences, quotations, citations, names, acronyms, and technical "
-            "terms in English—do NOT translate them. Remove random Latin-letter or foreign-script clusters "
-            "only when context shows they are meaningless OCR/extraction garbage.\n"
+        return _amharic_output_contract(
+            is_translation=False,
+            allow_english=True,  # Keep meaningful English words/sentences/quotes/citations/names/acronyms/terms
+            marker_delimited=marker_delimited,
         )
     if language_mode == LANGUAGE_ENGLISH:
         return (
@@ -104,9 +164,9 @@ def _source_policy(
     if source_mode == "ocr":
         policy = (
             "SOURCE QUALITY (OCR): Reconstruct broken line wraps, split words, missing spaces, and "
-            "corrupted characters using sentence grammar and surrounding ideas. Prioritize clear, natural, "
-            "uninterrupted prose that faithfully conveys every idea, fact, argument, and example—never keep "
-            "visibly broken OCR wording.\n"
+            "corrupted characters using sentence grammar and surrounding ideas. You may replace wrong "
+            "characters/words, insert missing words needed for coherent grammar, and delete unrecoverable "
+            "garbage tokens. Never keep visibly broken OCR wording or nonsense words.\n"
         )
     elif source_mode == "native":
         policy = (
@@ -116,7 +176,8 @@ def _source_policy(
     else:
         policy = (
             "SOURCE QUALITY (MIXED NATIVE + OCR): Preserve clean native prose, and reconstruct visibly "
-            "fragmented or OCR-damaged passages into fluent, natural text using surrounding context.\n"
+            "fragmented or OCR-damaged passages into fluent, meaningful text using surrounding context—"
+            "replacing corrupted words, inserting missing connectors, and deleting unrecoverable noise.\n"
         )
 
     if text_only_scanned_pdf:
@@ -145,8 +206,10 @@ def _noise_removal_policy() -> str:
         "surrounding idea—regardless of script or position.\n"
         "- Preserve ALL meaningful numbers, dates, measurements, citations, list numbers, proper names, "
         "acronyms, formulas, and technical terms that belong to the content.\n"
-        "- If a tiny garbled fragment has no recoverable meaning, drop the noise cleanly; never insert "
-        "placeholder tags or editorial notes into the prose.\n"
+        "- If ANY corrupted word, fragment, or line has no recoverable meaning—regardless of length—drop "
+        "the noise cleanly. If its intended meaning IS recoverable from surrounding context, rewrite it "
+        "naturally and insert any missing grammatical words needed. Never insert placeholder tags or editorial "
+        "notes into the prose.\n"
     )
 
 
@@ -161,8 +224,10 @@ def _chunk_boundary_policy() -> str:
         "finish the sentence, do NOT guess what comes next, do NOT write a concluding remark, and do NOT "
         "append closing punctuation (such as '.' or '።') to an incomplete clause—the pipeline merges your "
         "output directly with the next chunk.\n"
-        "- Preserve every idea, fact, example, and sequence from the source without summarizing, omitting "
-        "content, reordering ideas, or adding outside knowledge.\n"
+        "- Preserve every recoverable idea, fact, example, and sequence from the source without summarizing, "
+        "reordering ideas, or inventing new factual claims. However, you MUST delete unrecoverable OCR noise, "
+        "nonsense tokens, and broken fragments, and you ARE explicitly allowed to create/insert missing "
+        "grammatical words needed to restore clear, natural meaning to OCR-damaged sentences.\n"
     )
 
 

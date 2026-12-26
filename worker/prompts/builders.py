@@ -7,7 +7,9 @@ from typing import Any, Optional, Sequence
 
 from app.services.pdf_jobs import ProcessingMode
 from worker.chapter_contract import ChapterPart
+from worker.language_detection import LANGUAGE_AMHARIC
 from worker.prompts.policies import (
+    _amharic_output_contract,
     _chunk_boundary_policy,
     _language_name,
     _markdown_policy,
@@ -22,9 +24,11 @@ from worker.prompts.summarization import (
     validate_processing_mode,
 )
 
+MAX_METADATA_EXCERPT_CHARS = 12_000
+
 
 def metadata_messages(
-    front_matter_md: str,
+    opening_markdown: str,
     pdf_meta: dict[str, Any],
     language_mode: str,
     source_mode: str,
@@ -36,33 +40,24 @@ def metadata_messages(
         + _metadata_language_policy(language_mode)
         + _source_policy(source_mode)
         + "Use the printed title and author when present. Ignore OCR garbage, running headers, page numbers, "
-        "and publisher stamps. Do not confuse the book's topic with its title or invent unsupported facts.\n"
+        "and publisher stamps. Repair broken OCR using context; do not output nonsense Amharic words, stray "
+        "foreign scripts, or invent unsupported facts.\n"
         "Return ONLY valid JSON matching the supplied schema:\n"
         "- title_en: English title (translate or transliterate if Amharic-only)\n"
-        "- title_am: Amharic title (keep original if Amharic, or translate naturally)\n"
+        "- title_am: Amharic title (keep original if Amharic, or translate naturally into Ethiopic script)\n"
         "- author_en: Author name in English, or empty string if absent\n"
-        "- author_am: Author name in Amharic, or same as author_en\n"
+        "- author_am: Author name transliterated into Amharic (Ethiopic script only), or empty string if absent\n"
         "- description_en: 2-sentence description in English grounded in the opening text\n"
-        "- description_am: 2-sentence description in Amharic grounded in the opening text\n"
+        "- description_am: 2-sentence description in clean, meaningful Amharic (Ethiopic script; no garbage tokens) grounded in the opening text\n"
         '- languages: ["am"], ["en"], or ["am", "en"] reflecting the book\'s actual language(s)\n'
         '- chapter_label_en: "Chapter" or "Topic"\n'
         '- chapter_label_am: "ምዕራፍ" or "ርዕስ"'
     )
     user_prompt = (
         f"PDF Metadata: {json.dumps(pdf_meta, ensure_ascii=False)}\n\n"
-        f"Opening Text:\n{front_matter_md[:12000]}"
+        f"Opening Text:\n{opening_markdown[:MAX_METADATA_EXCERPT_CHARS]}"
     )
     return system_instruction, user_prompt
-
-
-def metadata_prompt(
-    front_matter_md: str,
-    pdf_meta: dict[str, Any],
-    language_mode: str,
-    source_mode: str,
-) -> str:
-    sys_msg, user_msg = metadata_messages(front_matter_md, pdf_meta, language_mode, source_mode)
-    return f"{sys_msg}\n\n{user_msg}"
 
 
 def toc_messages(
@@ -153,17 +148,28 @@ def amharic_translation_part_messages(
     retry_reason: Optional[str] = None,
 ) -> tuple[str, str]:
     system_instruction = (
-        "Translate finalized English source text into fluent, faithful Amharic. "
-        "The supplied part identity and boundaries are authoritative: do not classify, merge, "
-        "or split chapters or parts. Translate title_en into a concise, faithful Amharic chapter "
-        "title. Do not summarize or omit body content. Preserve Markdown structure, code, URLs, "
-        "and image tags. Return only the requested JSON object, copy part_id and source_hash "
-        "exactly, and put only the Amharic body translation in translation."
+        "Translate finalized English source text into fluent, meaningful, faithful Amharic.\n"
+        + _amharic_output_contract(
+            is_translation=True,
+            allow_english=False,  # Ethiopic-only prose in English -> Amharic translation mode
+            marker_delimited=False,
+        )
+        + "\nPIPELINE CONTRACT:\n"
+        "- The supplied part identity and boundaries are authoritative: do not classify, merge, "
+        "or split chapters or parts.\n"
+        "- Translate title_en into a concise, faithful, Ethiopic-only Amharic chapter title (title_am).\n"
+        "- Do not summarize or drop recoverable ideas; you may delete unrecoverable OCR noise in the "
+        "source and insert missing Amharic words required for natural grammar and meaning.\n"
+        "- Preserve Markdown structure, fenced/inline code, URLs, and image tags ![...](...) verbatim.\n"
+        "- Return only the requested JSON object, copy part_id and source_hash exactly, and put only "
+        "the Amharic body translation in translation."
     )
+    retry_issue = " ".join(str(retry_reason or "").split())[:500]
     retry_block = (
-        f"\nThe previous response failed validation: {retry_reason}\n"
-        "Correct that exact issue and keep the same part_id and source_hash.\n"
-        if retry_reason
+        f"\nThe previous response failed validation: {retry_issue}\n"
+        "Replace every invalid character/word with inferred, meaningful Amharic (or delete "
+        "unrecoverable noise), preserve all recoverable ideas, and keep the same part_id and source_hash.\n"
+        if retry_issue
         else ""
     )
     payload = json.dumps(
@@ -223,12 +229,29 @@ def structured_chunk_messages(
         if open_index is not None
         else "None (before Chapter 1 starts; pre-Chapter-1 front matter must use chapter_index = null)"
     )
-    retry_issue = " ".join(str(retry_reason or "").split())[:180]
-    retry_block = (
-        f"\nPREVIOUS RESPONSE ISSUE: {retry_issue}. Correct it without omitting source content.\n"
-        if retry_issue
-        else ""
-    )
+    retry_issue = " ".join(str(retry_reason or "").split())[:500]
+    if retry_issue:
+        if translate_to_amharic:
+            retry_guidance = (
+                "Correct it by replacing invalid/non-Amharic or nonsense tokens with inferred, "
+                "meaningful Amharic (Ethiopic script only) and deleting unrecoverable noise—keep all "
+                "recoverable ideas."
+            )
+        elif language_mode == LANGUAGE_AMHARIC:
+            retry_guidance = (
+                "Correct it by replacing corrupted/nonsense tokens with inferred, meaningful Amharic, "
+                "preserving intentional English words/names/citations/terms, and deleting unrecoverable "
+                "noise—keep all recoverable ideas."
+            )
+        else:
+            retry_guidance = (
+                "Correct it by fixing corrupted tokens and deleting unrecoverable noise—keep all "
+                "recoverable ideas."
+            )
+        retry_block = f"\nPREVIOUS RESPONSE ISSUE: {retry_issue}. {retry_guidance}\n"
+    else:
+        retry_block = ""
+
     tail_block = (
         f'\nREAD-ONLY CONTEXT FROM END OF PREVIOUS CHUNK (for continuity only—DO NOT repeat in output):\n'
         f'"""\n{previous_tail}\n"""\n'
@@ -273,14 +296,18 @@ def structured_chunk_messages(
     )
     output_format_rule = (
         "8. Return ONLY plain Markdown segment envelopes, with no JSON, code fences, or commentary. For each segment use exactly:\n"
-        "<<<SEGMENT chapter_index=1>>>\n<<<SOURCE_START>>>short exact source quote<<<END_SOURCE_START>>>\n"
+        '<<<SEGMENT chapter_index="1">>>\n<<<SOURCE_START>>>short exact source quote<<<END_SOURCE_START>>>\n'
         "Markdown body\n<<<END_SEGMENT>>>. Omit the SOURCE_START line for a continuation of the open chapter and for chapter_index=null. Use chapter_index=null for droppable matter. Emit one complete envelope per segment, including an empty null segment when the chunk is entirely droppable."
         if marker_delimited
         else '8. Return ONLY valid JSON matching: {"segments": [{"chapter_index": integer|null, "title": string, "source_start": string, "markdown": string}]}.'
     )
     system_instruction = (
         task_intro
-        + _prose_language_policy(language_mode, translate_to_amharic=translate_to_amharic)
+        + _prose_language_policy(
+            language_mode,
+            translate_to_amharic=translate_to_amharic,
+            marker_delimited=marker_delimited,
+        )
         + _source_policy(
             source_mode,
             text_only_scanned_pdf=text_only_scanned_pdf,
@@ -360,12 +387,14 @@ def translate_toc_titles_messages(entries: Sequence[Any]) -> tuple[str, str]:
     """Return `(system_instruction, user_prompt)` to translate TOC sidebar titles to Amharic."""
     lines = [f"{entry.index}: {entry.title}" for entry in entries]
     system_instruction = (
-        "Translate each English book chapter title into concise, natural Amharic (Ethiopic script) "
-        "for a chapter navigation sidebar.\n"
+        "Translate each English book chapter title into concise, natural, meaningful Amharic "
+        "(Ethiopic script ONLY) for a chapter navigation sidebar.\n"
         "Rules:\n"
         "1. Return ONLY a JSON array of objects with 'index' (integer) and 'title_am' (non-empty string).\n"
         "2. Preserve every index from the input list without adding, omitting, or reordering entries.\n"
-        "3. Keep titles clean and readable in Amharic; transliterate proper names naturally."
+        "3. Use standard Amharic Ethiopic script only—zero Latin/English or foreign letters in 'title_am'. "
+        "Transliterate proper names and acronyms phonetically into Amharic script.\n"
+        "4. Infer the true meaning of any OCR-damaged source title; never emit nonsense words or fake fidels."
     )
     user_prompt = "Chapter Titles:\n" + "\n".join(lines)
     return system_instruction, user_prompt

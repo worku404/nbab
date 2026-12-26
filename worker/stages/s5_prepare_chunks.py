@@ -130,7 +130,10 @@ def build_chunks_and_metadata(
     )
     meta = cached_extraction.metadata if cached_extraction else None
     if meta is None:
-        meta = processor._formatter.extract_metadata(cleaned_raw, extracted.pdf_meta)
+        metadata_formatter = processor._metadata_formatter
+        if metadata_formatter is None:
+            raise TypeError("A metadata formatter is required to extract book metadata.")
+        meta = metadata_formatter.extract_metadata(cleaned_raw, extracted.pdf_meta)
         save_raw_extraction(
             processor,
             job_id,

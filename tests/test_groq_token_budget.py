@@ -22,7 +22,7 @@ from worker.groq_token_budget import (
     parse_groq_tpm_window,
 )
 from worker.pdf_job_resume import _process_chunk_with_recovery
-from worker.prompts import METADATA_SCHEMA, STRUCTURED_CHUNK_SCHEMA, TOC_EXTRACTION_SCHEMA
+from worker.prompts import STRUCTURED_CHUNK_SCHEMA, TOC_EXTRACTION_SCHEMA
 from worker.toc_detector import TocEntry
 
 
@@ -309,29 +309,6 @@ def test_groq_toc_array_schema_is_strict_and_uses_items_wrapper(monkeypatch) -> 
     assert schema["required"] == ["items"]
     assert schema["properties"]["items"]["type"] == "array"
     assert "JSON object with one property named items" in call["prompt"]
-
-
-def test_groq_metadata_uses_increased_completion_cap(monkeypatch) -> None:
-    _stub_groq_sdk(monkeypatch)
-    formatter = GroqFormatter(
-        config=GroqConfig(
-            api_keys=("test-groq-key",),
-            api_key_names=("GROQ_API_KEY",),
-        )
-    )
-    calls: list[dict[str, Any]] = []
-
-    def capture_request(_api_key: str, _prompt: str, **kwargs: Any) -> str:
-        calls.append(kwargs)
-        return "{}"
-
-    monkeypatch.setattr(formatter, "_call_api", capture_request)
-    formatter.generate_text(
-        "short metadata prompt",
-        response_schema=METADATA_SCHEMA,
-        request_label="metadata",
-    )
-    assert calls[0]["max_completion_tokens"] == 1536
 
 
 def test_groq_plain_text_chunk_protocol_parses_chapter_markers(monkeypatch) -> None:

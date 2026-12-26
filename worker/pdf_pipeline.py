@@ -14,7 +14,7 @@ from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedCha
 from worker.chapter_builder import ChapterBuilder
 from worker.chapter_contract import ChapterPart, calculate_source_hash
 from worker.formatter_factory import create_formatter
-from worker.formatter_protocol import TextFormatter, TranslationFormatter
+from worker.formatter_protocol import MetadataFormatter, TextFormatter, TranslationFormatter
 from worker.pdf_job_artifacts import PersistedPdfArtifacts, PersistedPdfExtraction
 from worker.stages.s3_extract_pdf import (
     ENGLISH_ONLY_TRANSLATION_ERROR,
@@ -45,6 +45,7 @@ class PdfJobProcessor:
         formatter: TextFormatter,
         translation_formatter: Optional[TranslationFormatter] = None,
         *,
+        metadata_formatter: Optional[MetadataFormatter] = None,
         formatter_factory: Optional[Callable[[str], TextFormatter]] = None,
         route_auto_english_to_amharic: bool = False,
         max_pages: int | None = PdfJobRepository.MAX_PAGES,
@@ -55,6 +56,11 @@ class PdfJobProcessor:
         self._extractor = extractor
         self._formatter = formatter
         self._translation_formatter = translation_formatter
+        self._metadata_formatter = metadata_formatter
+        if self._metadata_formatter is None:
+            candidate = translation_formatter or formatter
+            if isinstance(candidate, MetadataFormatter):
+                self._metadata_formatter = candidate
         self._formatter_factory = formatter_factory or create_formatter
         self._route_auto_english_to_amharic = route_auto_english_to_amharic
         self._max_pages = max_pages
@@ -77,12 +83,14 @@ class PdfJobProcessor:
     def activate_english_bilingual_route(self) -> None:
         """Switch to Groq source formatting and Gemini translation after English detection."""
         formatter = self._formatter_factory("groq")
-        translation_formatter = cast(
-            TranslationFormatter, self._formatter_factory("google")
-        )
+        candidate = self._formatter_factory("google")
+        if not isinstance(candidate, MetadataFormatter):
+            raise TypeError("The Gemini formatter must provide metadata extraction.")
+        translation_formatter = cast(TranslationFormatter, candidate)
         self._validate_bilingual_formatters(formatter, translation_formatter)
         self._formatter = formatter
         self._translation_formatter = translation_formatter
+        self._metadata_formatter = candidate
 
     def validate_page_count(self, page_count: int) -> None:
         """Enforce the account's page limit, including restored extraction artifacts."""

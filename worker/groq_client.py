@@ -31,16 +31,12 @@ from worker.groq_token_budget import (
     parse_groq_tpm_window,
 )
 from worker.language_detection import (
-    LANGUAGE_AMHARIC,
-    LANGUAGE_ENGLISH,
     LANGUAGE_MIXED,
     SUPPORTED_LANGUAGE_MODES,
 )
 from worker.prompts import (
-    METADATA_SCHEMA,
     TOC_EXTRACTION_SCHEMA,
     heading_selection_prompt,
-    metadata_prompt,
     structured_chunk_prompt,
     toc_prompt,
 )
@@ -60,7 +56,6 @@ DEFAULT_TPM_LIMIT = 8000
 DEFAULT_TPM_SAFETY_MARGIN = 512
 MIN_REQUEST_COMPLETION_TOKENS = 256
 MIN_STRUCTURED_COMPLETION_TOKENS = 1536
-METADATA_MAX_COMPLETION_TOKENS = 1536
 TOC_MAX_COMPLETION_TOKENS = 1024
 STRUCTURED_MAX_COMPLETION_TOKENS = 4096
 DEFAULT_BACKOFF_SECONDS = (2.0, 4.0, 8.0, 16.0)
@@ -674,9 +669,7 @@ class GroqFormatter:
         estimate_input = wire_prompt
         estimated_prompt_tokens = self._prompt_token_estimator.estimate(estimate_input)
         is_structured_chunk = request_label.startswith("structured_chunk=")
-        if request_label == "metadata":
-            stage_completion_cap = METADATA_MAX_COMPLETION_TOKENS
-        elif request_label.startswith("toc"):
+        if request_label.startswith("toc"):
             stage_completion_cap = TOC_MAX_COMPLETION_TOKENS
         elif is_structured_chunk:
             stage_completion_cap = STRUCTURED_MAX_COMPLETION_TOKENS
@@ -1134,94 +1127,6 @@ class GroqFormatter:
                 f"Groq returned an empty response (finish_reason={finish_reason})."
             )
         return text
-
-    def extract_metadata(self, front_matter_md: str, pdf_meta: dict) -> dict:
-        metadata_excerpt = (front_matter_md or "")[:12000]
-        prompt = ""
-        raw: Optional[str] = None
-        try:
-            for size_attempt in range(5):
-                prompt = metadata_prompt(
-                    metadata_excerpt,
-                    pdf_meta,
-                    language_mode=self._language_mode,
-                    source_mode=self._source_mode,
-                )
-                try:
-                    raw = self.generate_text(
-                        prompt,
-                        temperature=0.1,
-                        response_schema=METADATA_SCHEMA,
-                        request_label="metadata",
-                        max_completion_tokens=METADATA_MAX_COMPLETION_TOKENS,
-                    )
-                    break
-                except GroqRequestTooLargeError as size_exc:
-                    if size_attempt >= 4 or len(metadata_excerpt) <= 512:
-                        logger.warning(
-                            "Groq metadata prompt remains over the token budget after shrinking; "
-                            "using PDF metadata defaults: %s",
-                            size_exc,
-                        )
-                        return self._fallback_metadata(pdf_meta)
-                    metadata_excerpt = metadata_excerpt[:max(512, len(metadata_excerpt) // 2)]
-        except FormatterRecoverableRequestError as first_exc:
-            retry_prompt = (
-                f"PREVIOUS ATTEMPT ISSUE: {first_exc}\n"
-                "Return only a JSON object matching the requested metadata schema. "
-                "Do not include extra properties or prose.\n\n"
-                f"{prompt}"
-            )
-            try:
-                raw = self.generate_text(
-                    retry_prompt,
-                    temperature=0.1,
-                    response_schema=METADATA_SCHEMA,
-                    request_label="metadata",
-                    semantic_attempt=2,
-                    max_completion_tokens=METADATA_MAX_COMPLETION_TOKENS,
-                )
-            except FormatterRecoverableRequestError as retry_exc:
-                logger.warning(
-                    "Groq metadata extraction failed after one guided retry; using PDF metadata defaults: %s",
-                    retry_exc,
-                )
-                return self._fallback_metadata(pdf_meta)
-
-        if raw is None:
-            return self._fallback_metadata(pdf_meta)
-        parsed = _parse_json(raw, "metadata")
-        if not isinstance(parsed, dict):
-            raise GroqMalformedResponseError("Groq metadata response must be a JSON object.")
-        fallback_title = str(pdf_meta.get("title") or "Untitled Book").strip() or "Untitled Book"
-        parsed["title_en"] = str(parsed.get("title_en") or fallback_title).strip() or fallback_title
-        parsed["title_am"] = str(parsed.get("title_am") or parsed["title_en"]).strip() or parsed["title_en"]
-        langs = parsed.get("languages")
-        if not isinstance(langs, list) or not [item for item in langs if str(item).strip()]:
-            parsed["languages"] = ["en"]
-        parsed["chapter_label_en"] = str(parsed.get("chapter_label_en") or "Chapter").strip() or "Chapter"
-        parsed["chapter_label_am"] = str(parsed.get("chapter_label_am") or "ምዕራፍ").strip() or "ምዕራፍ"
-        return parsed
-
-    def _fallback_metadata(self, pdf_meta: Mapping[str, object]) -> dict[str, Any]:
-        title = str(pdf_meta.get("title") or "Untitled Book").strip() or "Untitled Book"
-        author = str(pdf_meta.get("author") or "").strip()
-        languages = (
-            ["am"]
-            if self._language_mode == LANGUAGE_AMHARIC
-            else (["en"] if self._language_mode == LANGUAGE_ENGLISH else ["en", "am"])
-        )
-        return {
-            "title_en": title,
-            "title_am": title,
-            "author_en": author,
-            "author_am": author,
-            "description_en": "",
-            "description_am": "",
-            "languages": languages,
-            "chapter_label_en": "Chapter",
-            "chapter_label_am": "ምዕራፍ",
-        }
 
     def extract_toc_from_pages(
         self, toc_pages_md: str, retry_reason: Optional[str] = None

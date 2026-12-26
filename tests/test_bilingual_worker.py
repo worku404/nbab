@@ -12,10 +12,11 @@ import pytest
 from app.services.pdf_jobs import JobStatus, PdfJobError
 from worker.chapter_accumulator import (
     ChapterContinuationAccumulator,
-    ChunkValidationError,
     ClosedChapter,
 )
 from worker.chapter_contract import ChapterPart, calculate_source_hash
+from worker.chapter_errors import ChunkValidationError
+from worker.chapter_response_validation import ValidatedSegment
 from worker.chapter_validation import validate_translation_response
 from worker.formatter_errors import (
     FormatterAlignmentError,
@@ -195,6 +196,21 @@ class AmharicFormatter:
 
     def set_cancel_check(self, cancel_check) -> None:
         self.cancel_check = cancel_check
+
+    def extract_metadata(
+        self, _opening_markdown: str, _pdf_meta: dict[str, Any]
+    ) -> dict[str, Any]:
+        return {
+            "title_en": "Paired Test Book",
+            "title_am": "የሙከራ መጽሐፍ",
+            "author_en": "",
+            "author_am": "",
+            "description_en": "",
+            "description_am": "",
+            "languages": ["en", "am"],
+            "chapter_label_en": "Chapter",
+            "chapter_label_am": "ምዕራፍ",
+        }
 
     def translate_toc_titles(self, entries: list[TocEntry]) -> dict[int, str]:
         return {1: "የመጀመሪያ ምዕራፍ"}
@@ -416,6 +432,7 @@ def test_auto_english_routes_through_groq_only_when_translation_is_needed(
             assert mode.bilingual is True
             assert processor._formatter is groq_formatter
             assert processor._translation_formatter is translation_formatter
+            assert processor._metadata_formatter is translation_formatter
             assert factory_calls == ["groq", "google"]
             assert translation_formatter.translate_mode is True
         else:
@@ -451,10 +468,10 @@ def test_worker_entrypoint_selects_provider_route_for_source_language(monkeypatc
             return nullcontext()
 
     cases = (
-        ("am", False, ["google"], False, False),
-        ("en", False, ["groq", "google"], True, False),
-        ("auto", False, ["google"], False, True),
-        ("auto", True, ["groq", "google"], True, False),
+        ("am", False, [], False, False),
+        ("en", False, ["groq"], True, False),
+        ("auto", False, [], False, True),
+        ("auto", True, ["groq"], True, False),
     )
     for (
         source_language,
@@ -464,6 +481,11 @@ def test_worker_entrypoint_selects_provider_route_for_source_language(monkeypatc
         deferred_route,
     ) in cases:
         formatter_calls: list[str] = []
+        gemini_formatter = SimpleNamespace(provider="google", model="google-test")
+
+        def fake_create_gemini_formatter() -> Any:
+            return gemini_formatter
+
         created_app = FakeApp()
         created_app.pdf_job_repository = JobRepository()
         created_app.pdf_job_repository.get_job = (
@@ -489,6 +511,7 @@ def test_worker_entrypoint_selects_provider_route_for_source_language(monkeypatc
                 assert (
                     kwargs["translation_formatter"] is not None
                 ) is self.expected_translation
+                assert kwargs["metadata_formatter"] is gemini_formatter
                 assert (
                     kwargs["route_auto_english_to_amharic"]
                     is self.expected_deferred_route
@@ -499,6 +522,9 @@ def test_worker_entrypoint_selects_provider_route_for_source_language(monkeypatc
 
         monkeypatch.setattr(run_job, "create_app", lambda app=created_app: app)
         monkeypatch.setattr(run_job, "create_formatter", fake_create_formatter)
+        monkeypatch.setattr(
+            run_job, "create_gemini_formatter", fake_create_gemini_formatter
+        )
         monkeypatch.setattr(run_job, "PyMuPdfExtractor", lambda **kwargs: object())
         monkeypatch.setattr(run_job, "PdfJobProcessor", FakeProcessor)
 
@@ -579,7 +605,7 @@ def test_metadata_retry_reuses_saved_toc_and_pdf_extraction(app) -> None:
         def extract_metadata(self, front_matter_md: str, pdf_meta: dict[str, Any]) -> dict[str, Any]:
             self.metadata_calls += 1
             if self.metadata_calls == 1:
-                raise RuntimeError("temporary Groq metadata failure")
+                raise RuntimeError("temporary Gemini metadata failure")
             return super().extract_metadata(front_matter_md, pdf_meta)
 
     extractor = CountingNativeExtractor()
@@ -604,7 +630,7 @@ def test_metadata_retry_reuses_saved_toc_and_pdf_extraction(app) -> None:
             formatter=cast(Any, formatter),
         )
 
-        with pytest.raises(RuntimeError, match="temporary Groq metadata failure"):
+        with pytest.raises(RuntimeError, match="temporary Gemini metadata failure"):
             processor.process_job(job["job_id"])
 
         raw_key = processor._raw_extraction_key(job["job_id"])
@@ -906,7 +932,7 @@ def test_provider_clients_share_the_default_request_timeout() -> None:
         )
 
 
-def test_groq_request_token_budget_uses_purpose_specific_completion_caps(monkeypatch) -> None:
+def test_groq_request_token_budget_uses_default_and_toc_completion_caps(monkeypatch) -> None:
     formatter = GroqFormatter(
         config=GroqConfig(
             api_keys=("test-groq-key",),
@@ -924,38 +950,14 @@ def test_groq_request_token_budget_uses_purpose_specific_completion_caps(monkeyp
     monkeypatch.setattr(formatter, "_call_api", capture_request)
     assert estimate_prompt_tokens("English words") > 0
     assert estimate_prompt_tokens("ሰላም") > estimate_prompt_tokens("hello")
-    formatter.generate_text("Book metadata", request_label="metadata")
+    formatter.generate_text("Generic request", request_label="generic")
     formatter.generate_text("Table of contents", request_label="toc_extraction")
-    assert calls[0]["max_completion_tokens"] == 1536
+    assert calls[0]["max_completion_tokens"] == 2048
     assert calls[1]["max_completion_tokens"] == 1024
     assert all(
         estimate_prompt_tokens(call["prompt"]) + call["max_completion_tokens"] + 256 <= 3000
         for call in calls
     )
-
-
-def test_groq_metadata_prompt_shrinks_after_token_budget_error(monkeypatch) -> None:
-    formatter = GroqFormatter(
-        config=GroqConfig(
-            api_keys=("test-groq-key",),
-            api_key_names=("GROQ_API_KEY",),
-        )
-    )
-    prompt_sizes: list[int] = []
-    output_caps: list[int] = []
-
-    def reject_oversized_prompt(prompt: str, **kwargs: Any) -> str:
-        prompt_sizes.append(prompt.count("X"))
-        output_caps.append(kwargs["max_completion_tokens"])
-        if prompt_sizes[-1] > 1000:
-            raise GroqRequestTooLargeError("request exceeds the configured token budget")
-        return "{}"
-
-    monkeypatch.setattr(formatter, "generate_text", reject_oversized_prompt)
-    metadata = formatter.extract_metadata("X" * 8000, {})
-    assert prompt_sizes == [8001, 4001, 2001, 1001, 513]
-    assert output_caps == [1536, 1536, 1536, 1536, 1536]
-    assert metadata["title_en"] == "Untitled Book"
 
 
 def test_groq_retry_after_waits_for_the_full_provider_delay(monkeypatch) -> None:
@@ -1177,33 +1179,6 @@ def test_groq_http_400s_are_classified_for_recovery_without_mislabeling_keys() -
         )
 
 
-def test_groq_metadata_400_retries_once_then_uses_pdf_metadata(monkeypatch) -> None:
-    formatter = GroqFormatter(
-        config=GroqConfig(
-            api_keys=("test-groq-key",),
-            api_key_names=("GROQ_API_KEY",),
-        )
-    )
-    calls: list[dict[str, Any]] = []
-
-    def reject_metadata(prompt: str, **kwargs: Any) -> str:
-        calls.append({"prompt": prompt, **kwargs})
-        raise GroqStructuredOutputError(
-            "Groq API returned a recoverable HTTP 400: code=json_validate_failed"
-        )
-
-    monkeypatch.setattr(formatter, "generate_text", reject_metadata)
-    metadata = formatter.extract_metadata("front matter", {"title": "PDF title", "author": "PDF author"})
-
-    assert len(calls) == 2
-
-    assert calls[1]["semantic_attempt"] == 2
-    assert "PREVIOUS ATTEMPT ISSUE" in calls[1]["prompt"]
-    assert metadata["title_en"] == "PDF title"
-    assert metadata["author_en"] == "PDF author"
-    assert metadata["description_en"] == ""
-
-
 def test_structured_400_retries_bisects_and_retains_source_for_bilingual_review() -> None:
     source_parts = [
         f"Retention sentence number {index} includes unique source content for review."
@@ -1310,18 +1285,14 @@ def test_bilingual_translation_400_retries_and_keeps_english_source_for_review()
 
 
 def test_bilingual_segment_alignment_ignores_blank_chapter_content() -> None:
-    source = {
-        "segments": [
-            {"chapter_index": 1, "markdown": "English content."},
-            {"chapter_index": 2, "markdown": "   "},
-        ]
-    }
-    translated = {
-        "segments": [
-            {"chapter_index": 1, "markdown": "የእንግሊዝኛ ይዘት።"},
-            {"chapter_index": 2, "markdown": "የሁለተኛ ምዕራፍ ይዘት።"},
-        ]
-    }
+    source = [
+        ValidatedSegment(1, "", "", "English content."),
+        ValidatedSegment(2, "", "", "   "),
+    ]
+    translated = [
+        ValidatedSegment(1, "", "", "የእንግሊዝኛ ይዘት።"),
+        ValidatedSegment(2, "", "", "የሁለተኛ ምዕራፍ ይዘት።"),
+    ]
     source_indices = _structured_segment_indices(source)
 
     assert source_indices == [1]

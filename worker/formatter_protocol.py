@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable, Optional, Protocol, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Optional, Protocol, Sequence, runtime_checkable
 
 if TYPE_CHECKING:
     from worker.toc_detector import TocEntry
 
 from worker.chapter_contract import ChapterPart
+
+
+@runtime_checkable
+class MetadataFormatter(Protocol):
+    """Provider capability for extracting bilingual book metadata."""
+
+    def extract_metadata(self, opening_markdown: str, pdf_meta: dict) -> dict: ...
+
 
 class TextFormatter(Protocol):
     """Methods the PDF pipeline requires from a language-model provider."""
@@ -29,8 +37,6 @@ class TextFormatter(Protocol):
         *,
         processing_mode: str = "standard",
     ) -> None: ...
-
-    def extract_metadata(self, front_matter_md: str, pdf_meta: dict) -> dict: ...
 
     def extract_toc_from_pages(
         self, toc_pages_md: str, retry_reason: Optional[str] = None

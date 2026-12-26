@@ -10,8 +10,8 @@ from typing import Any, cast
 
 from app import create_app
 from app.services.pdf_jobs import JobStatus, PdfJobRepository
-from worker.formatter_factory import create_formatter
-from worker.formatter_protocol import TranslationFormatter
+from worker.formatter_factory import create_formatter, create_gemini_formatter
+from worker.formatter_protocol import MetadataFormatter, TranslationFormatter
 from worker.pdf_pipeline import PdfJobProcessor, PyMuPdfExtractor
 
 
@@ -134,18 +134,22 @@ def main(argv: list[str] | None = None) -> int:
             source_language = str(job.get("source_language") or "auto").strip().lower()
             requested_translation = bool(job.get("translate_to_amharic", False))
             if source_language == "am":
-                formatter = create_formatter("google")
+                formatter = create_gemini_formatter()
                 translation_formatter = None
+                metadata_formatter: MetadataFormatter = formatter
                 route_auto_english_to_amharic = False
             elif source_language == "en" or requested_translation:
                 formatter = create_formatter("groq")
+                gemini_formatter = create_gemini_formatter()
                 translation_formatter = cast(
-                    TranslationFormatter, create_formatter("google")
+                    TranslationFormatter, gemini_formatter
                 )
+                metadata_formatter = gemini_formatter
                 route_auto_english_to_amharic = False
             else:
-                formatter = create_formatter("google")
+                formatter = create_gemini_formatter()
                 translation_formatter = None
+                metadata_formatter = formatter
                 route_auto_english_to_amharic = source_language == "auto"
 
             if translation_formatter is None:
@@ -180,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
                 extractor=extractor,
                 formatter=formatter,
                 translation_formatter=translation_formatter,
+                metadata_formatter=metadata_formatter,
                 route_auto_english_to_amharic=route_auto_english_to_amharic,
                 max_pages=max_pages,
             )
