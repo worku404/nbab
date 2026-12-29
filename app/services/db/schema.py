@@ -16,38 +16,6 @@ def ensure_base_schema(cursor: Any, *, is_postgres: bool) -> None:
             )
         """)
         cursor.execute("""
-            CREATE TABLE IF NOT EXISTS section_likes (
-                section_id INTEGER PRIMARY KEY,
-                like_count INTEGER NOT NULL DEFAULT 0
-            )
-        """)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS user_likes (
-                username VARCHAR(255) NOT NULL,
-                section_id INTEGER NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY (username, section_id),
-                FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
-            )
-        """)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS visitor_likes (
-                visitor_cookie VARCHAR(255) NOT NULL,
-                section_id INTEGER NOT NULL,
-                PRIMARY KEY (visitor_cookie, section_id)
-            )
-        """)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS user_progress (
-                username VARCHAR(255) NOT NULL,
-                law_id INTEGER NOT NULL,
-                completed INTEGER DEFAULT 1,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY (username, law_id),
-                FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
-            )
-        """)
-        cursor.execute("""
             CREATE TABLE IF NOT EXISTS book_enrollments (
                 username VARCHAR(255) NOT NULL,
                 book_slug VARCHAR(120) NOT NULL,
@@ -188,38 +156,6 @@ def ensure_base_schema(cursor: Any, *, is_postgres: bool) -> None:
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT UNIQUE NOT NULL,
             password TEXT NOT NULL
-        )
-    """)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS section_likes (
-            section_id INTEGER PRIMARY KEY,
-            like_count INTEGER NOT NULL DEFAULT 0
-        )
-    """)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS user_likes (
-            username TEXT NOT NULL,
-            section_id INTEGER NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (username, section_id),
-            FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
-        )
-    """)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS visitor_likes (
-            visitor_cookie TEXT NOT NULL,
-            section_id INTEGER NOT NULL,
-            PRIMARY KEY (visitor_cookie, section_id)
-        )
-    """)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS user_progress (
-            username TEXT NOT NULL,
-            law_id INTEGER NOT NULL,
-            completed INTEGER DEFAULT 1,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (username, law_id),
-            FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
         )
     """)
     cursor.execute("""

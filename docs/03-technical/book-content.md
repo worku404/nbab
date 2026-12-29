@@ -37,7 +37,7 @@ Rules enforced by `BookService`:
 - Word counts and reading times are computed from chapter content when cached stats are not reusable. Filesystem Markdown reading-time estimates use 200 words per minute.
 - `languages` is recalculated from language folders that contain Markdown files.
 
-The 48 Laws of Power is the `sections_json` format and reads chapter data from `data/sections.json` and `data/sections_en.json`, not numbered Markdown files.
+The 48 Laws of Power uses the same numbered Markdown structure as other filesystem books: `books/the-48-laws-of-power/am/` and `books/the-48-laws-of-power/en/`. Each chapter has a numbered Markdown file and its title and reading statistics are indexed in `book.json`.
 
 ## Markdown rendering
 

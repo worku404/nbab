@@ -22,8 +22,7 @@ def read_book(slug):
     sections = current_app.book_service.get_chapters_sidebar(slug, viewer_username=username, is_admin=is_admin)
     valid_ids = {s['id'] for s in sections}
 
-    # Resolve requested chapter (?chapter= or legacy ?law=)
-    chapter_param = request.args.get('chapter') or request.args.get('law')
+    chapter_param = request.args.get('chapter')
     chapter_id = None
     if chapter_param:
         try:
@@ -79,9 +78,9 @@ def read_book(slug):
         else None
     )
 
-    completed_laws = []
+    completed_chapters = []
     if username and db_available:
-        completed_laws = current_app.user_service.get_progress(username, book_slug=slug)
+        completed_chapters = current_app.user_service.get_progress(username, book_slug=slug)
         # Update last_read_at and last_chapter_id if already enrolled
         current_app.user_service.touch_book_activity(username, slug, chapter_id)
 
@@ -114,7 +113,7 @@ def read_book(slug):
         likes_count=likes_count,
         has_liked=has_liked,
         username=username,
-        completed_laws=completed_laws,
+        completed_chapters=completed_chapters,
         previous_chapter_id=previous_chapter_id,
         next_chapter_id=next_chapter_id,
         db_available=db_available,

@@ -1,4 +1,3 @@
-import pytest
 import json
 
 def test_home_page_renders_with_visitor_cookie(client):
@@ -32,34 +31,24 @@ def test_android_app_download_link_matches_authentication_state(client):
     assert download_link < logout_button
 
 
-def test_reader_page_renders_default_law(client):
+def test_reader_page_renders_default_chapter(client):
     response = client.get('/books/the-48-laws-of-power/read')
     assert response.status_code == 200
-    html = response.data.decode('utf-8')
-    assert 'Law 1' in html or 'ሕግ 1' in html
-    assert 'የሙከራ ርዕስ 1' in html
-    assert 'reader-home-btn' in html
+    assert b'data-chapter-id="1"' in response.data
+    assert b'reader-home-btn' in response.data
 
-def test_deep_linking_law_parameter(client):
-    # Legacy /?law=2 deep link redirects cleanly to the unified reader
-    response = client.get('/?law=2', follow_redirects=True)
-    assert response.status_code == 200
-    html = response.data.decode('utf-8')
-    assert 'Law 2' in html or 'ሕግ 2' in html
-    assert 'የሙከራ ርዕስ 2' in html
+def test_legacy_law_parameter_is_ignored(client):
+    old_reader_query = client.get('/books/the-48-laws-of-power/read?law=2')
+    assert old_reader_query.status_code == 200
+    assert b'data-chapter-id="1"' in old_reader_query.data
+    assert client.get('/?law=2').status_code == 200
+    assert client.get('/api/progress').status_code == 404
+    assert client.post('/api/progress/complete', json={'chapter_id': 1}).status_code == 404
 
-def test_invalid_law_parameter_fallbacks(client):
-    # Invalid string parameter defaults to chapter 1 in reader
-    response = client.get('/books/the-48-laws-of-power/read?law=invalid')
+def test_chapter_query_parameter_selects_chapter(client):
+    response = client.get('/books/the-48-laws-of-power/read?chapter=2')
     assert response.status_code == 200
-    html = response.data.decode('utf-8')
-    assert 'Law 1' in html or 'ሕግ 1' in html
-
-    # Out of bounds parameter defaults to chapter 1
-    response = client.get('/books/the-48-laws-of-power/read?law=100')
-    assert response.status_code == 200
-    html = response.data.decode('utf-8')
-    assert 'Law 1' in html or 'ሕግ 1' in html
+    assert b'data-chapter-id="2"' in response.data
 
 def test_chapter_api_keeps_reading_seconds(client):
     response = client.get('/api/books/the-48-laws-of-power/chapters/1')
@@ -102,31 +91,18 @@ def test_user_registration_and_login_flow(client):
     assert response_login.status_code == 200
     assert json.loads(response_login.data)['username'] == 'testuser'
 
-def test_progress_tracking_api_flow(client):
-    # Fetching progress when logged out should fail (401)
-    response_unauth = client.get('/api/progress')
-    assert response_unauth.status_code == 401
-
-    # Register/Login user
+def test_chapter_progress_api_flow(client):
+    progress_url = '/api/books/the-48-laws-of-power/progress'
+    complete_url = f'{progress_url}/complete'
+    assert client.get(progress_url).status_code == 401
     client.post('/api/auth/register', json={'username': 'proguser', 'password': 'password'})
-
-    # Get progress (should be empty initially)
-    prog_resp = client.get('/api/progress')
-    assert prog_resp.status_code == 200
-    data = json.loads(prog_resp.data)
-    assert data['completed_laws'] == []
-
-    # Complete Law 1
-    complete_resp = client.post('/api/progress/complete', json={'law_id': 1})
-    assert complete_resp.status_code == 200
-    complete_data = json.loads(complete_resp.data)
-    assert 1 in complete_data['completed_laws']
-
-    # Get updated progress
-    prog_resp_updated = client.get('/api/progress')
-    assert prog_resp_updated.status_code == 200
-    updated_data = json.loads(prog_resp_updated.data)
-    assert updated_data['completed_laws'] == [1]
+    response = client.get(progress_url)
+    assert response.status_code == 200
+    assert json.loads(response.data)['completed_chapters'] == []
+    response = client.post(complete_url, json={'chapter_id': 1})
+    assert response.status_code == 200
+    assert json.loads(response.data)['completed_chapters'] == [1]
+    assert json.loads(client.get(progress_url).data)['completed_chapters'] == [1]
 
 def test_permanent_session_on_auth(client):
     reg = client.post('/api/auth/register', json={'username': 'longtermuser', 'password': 'mypassword'})
@@ -151,7 +127,7 @@ def test_home_page_when_db_offline(client):
         login_response = client.post('/api/auth/login', json={'username': 'test', 'password': 'pwd'})
         assert login_response.status_code == 503
         
-        progress_response = client.get('/api/progress')
+        progress_response = client.get('/api/books/the-48-laws-of-power/progress')
         assert progress_response.status_code == 503
 
 

@@ -47,16 +47,12 @@ def format_reading_time(total_seconds: int, lang: str = 'am') -> str:
 
 
 class BookService:
-    """
-    Loads pre-indexed book manifests from books/ and resolves bilingual chapters.
-    Supports both JSON-based books (The 48 Laws of Power) and Markdown-folder books.
-    """
+    """Loads book manifests and resolves bilingual Markdown chapters."""
 
-    def __init__(self, books_dir: str, content_service: Any = None, book_repository: Any = None):
+    def __init__(self, books_dir: str, book_repository: Any = None):
         if not books_dir:
             raise BookValidationError("books_dir is required.")
         self.books_dir = books_dir
-        self.content_service = content_service
         self.book_repository = book_repository
         self._books_by_slug: Optional[dict[str, dict[str, Any]]] = None
         self._rendered_cache: dict[tuple[str, str, int], dict[str, Any]] = {}
@@ -187,7 +183,7 @@ class BookService:
             if field not in manifest or not manifest[field]:
                 raise BookValidationError(f"Missing required field '{field}' in {path}")
 
-        if manifest["format"] not in ("sections_json", "markdown"):
+        if manifest["format"] != "markdown":
             raise BookValidationError(
                 f"Unsupported book format '{manifest['format']}' in {path}"
             )
@@ -282,23 +278,6 @@ class BookService:
         if book.get('source') == 'database' and self.book_repository is not None:
             return self.book_repository.get_chapters_sidebar(slug)
 
-        if book['format'] == 'sections_json':
-            sections_am = self.content_service.get_all_sections('am')
-            sections_en = self.content_service.get_all_sections('en')
-            en_by_id = {s['id']: s for s in sections_en}
-            items = []
-            for sec_am in sections_am:
-                sec_id = sec_am['id']
-                sec_en = en_by_id.get(sec_id, {})
-                items.append({
-                    'id': sec_id,
-                    'label': sec_am.get('label', f"Law {sec_id}"),
-                    'label_en': sec_en.get('label', f"Law {sec_id}"),
-                    'title': sec_am.get('title', ''),
-                    'title_en': sec_en.get('title', ''),
-                })
-            return items
-
         # Markdown book format
         chapters_am = {c['id']: c for c in book.get('chapters_am', [])}
         chapters_en = {c['id']: c for c in book.get('chapters_en', [])}
@@ -370,25 +349,6 @@ class BookService:
                 'exact_language': exact,
                 'reading_seconds': db_ch['reading_seconds'],
                 'review_note': db_ch.get('review_note', ''),
-            }
-
-        if book['format'] == 'sections_json':
-            sec = self.content_service.get_section(chapter_id, lang=resolved_lang)
-            if not sec:
-                return None
-            body = sec.get('body', '')
-            _, est_seconds = calculate_reading_seconds(body) if body.strip() else (0, 0)
-            return {
-                'id': sec['id'],
-                'book_slug': slug,
-                'label': sec.get('label', f"Law {sec['id']}"),
-                'title': sec.get('title', ''),
-                'body': body,
-                'body_html': None,
-                'format': 'sections_json',
-                'language': resolved_lang,
-                'exact_language': exact_lang,
-                'reading_seconds': est_seconds,
             }
 
         # Markdown format

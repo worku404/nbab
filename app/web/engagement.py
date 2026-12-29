@@ -5,7 +5,6 @@ from __future__ import annotations
 from flask import current_app, jsonify, request, session
 
 from app.request_context import viewer_context as _viewer_context
-from app.services.books import DEFAULT_BOOK_SLUG
 from app.web import bp
 
 
@@ -57,25 +56,19 @@ def like_book_api(slug):
     })
 
 
-@bp.route('/api/progress')
 @bp.route('/api/books/<slug>/progress')
-def get_progress(slug=DEFAULT_BOOK_SLUG):
+def get_progress(slug):
     if not current_app.db_service.check_availability():
         return jsonify({'error': 'Database offline'}), 503
     username = session.get('username')
     if not username:
         return jsonify({'error': 'Unauthorized'}), 401
     completed = current_app.user_service.get_progress(username, book_slug=slug)
-    return jsonify({
-        'completed_laws': completed,
-        'completed_chapters': completed,
-        'book_slug': slug
-    })
+    return jsonify({'completed_chapters': completed, 'book_slug': slug})
 
 
-@bp.route('/api/progress/complete', methods=['POST'])
 @bp.route('/api/books/<slug>/progress/complete', methods=['POST'])
-def complete_law(slug=None):
+def complete_chapter(slug):
     if not current_app.db_service.check_availability():
         return jsonify({'error': 'Database offline'}), 503
     username = session.get('username')
@@ -83,11 +76,8 @@ def complete_law(slug=None):
         return jsonify({'error': 'Unauthorized'}), 401
 
     data = request.get_json() or {}
-    target_slug = slug or data.get('book_slug') or DEFAULT_BOOK_SLUG
-    raw_id = data.get('chapter_id') if data.get('chapter_id') is not None else data.get('law_id')
-
     try:
-        chapter_id = int(raw_id)
+        chapter_id = int(data.get('chapter_id'))
     except (ValueError, TypeError):
         return jsonify({'error': 'Invalid chapter_id'}), 400
 
@@ -95,14 +85,13 @@ def complete_law(slug=None):
         username,
         chapter_id,
         completed=True,
-        book_slug=target_slug
+        book_slug=slug
     )
     if success:
-        completed = current_app.user_service.get_progress(username, book_slug=target_slug)
+        completed = current_app.user_service.get_progress(username, book_slug=slug)
         return jsonify({
             'message': 'Progress saved successfully.',
-            'completed_laws': completed,
             'completed_chapters': completed,
-            'book_slug': target_slug
+            'book_slug': slug
         }), 200
     return jsonify({'error': 'Failed to save progress.'}), 500

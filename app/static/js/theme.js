@@ -31,17 +31,6 @@
       if (Object.prototype.hasOwnProperty.call(themeFiles, readerTheme))
         return readerTheme;
 
-      const legacyTheme = localStorage.getItem("theme");
-      const migratedTheme =
-        legacyTheme === "sepia"
-          ? "light"
-          : legacyTheme === "dawn"
-            ? "anime"
-            : legacyTheme;
-      if (Object.prototype.hasOwnProperty.call(themeFiles, migratedTheme)) {
-        localStorage.setItem(READER_THEME_STORAGE_KEY, migratedTheme);
-        return migratedTheme;
-      }
     } catch (_) {}
     return systemPreferredTheme();
   }

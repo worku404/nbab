@@ -14,6 +14,14 @@ def _record_migration(cursor: Any, name: str) -> None:
     cursor.execute("INSERT INTO schema_migrations (name) VALUES ('" + name + "')")
 
 
+def _table_exists(cursor: Any, table: str, *, is_postgres: bool) -> bool:
+    if is_postgres:
+        cursor.execute("SELECT to_regclass(?)", (table,))
+        return cursor.fetchone()[0] is not None
+    cursor.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,))
+    return cursor.fetchone() is not None
+
+
 def _add_column_if_missing(
     cursor: Any,
     *,
@@ -39,48 +47,53 @@ def run_migrations(cursor: Any, *, is_postgres: bool) -> None:
     """Apply all unapplied schema migrations in order."""
     # One-time idempotent backfill of legacy single-book 48-Laws records
     if not _migration_applied(cursor, "v2_multibook_backfill"):
-        if is_postgres:
-            cursor.execute("""
-                INSERT INTO chapter_likes (book_slug, chapter_id, like_count)
-                SELECT 'the-48-laws-of-power', section_id, like_count FROM section_likes
-                ON CONFLICT (book_slug, chapter_id) DO NOTHING
-            """)
-            cursor.execute("""
-                INSERT INTO user_chapter_likes (username, book_slug, chapter_id, created_at)
-                SELECT username, 'the-48-laws-of-power', section_id, created_at FROM user_likes
-                ON CONFLICT (username, book_slug, chapter_id) DO NOTHING
-            """)
-            cursor.execute("""
-                INSERT INTO chapter_progress (username, book_slug, chapter_id, completed, updated_at)
-                SELECT username, 'the-48-laws-of-power', law_id, completed, updated_at FROM user_progress
-                ON CONFLICT (username, book_slug, chapter_id) DO NOTHING
-            """)
-            cursor.execute("""
-                INSERT INTO book_enrollments (username, book_slug, enrolled_at, last_read_at, last_chapter_id)
-                SELECT username, 'the-48-laws-of-power', MIN(updated_at), MAX(updated_at), MAX(law_id)
-                FROM user_progress
-                GROUP BY username
-                ON CONFLICT (username, book_slug) DO NOTHING
-            """)
-        else:
-            cursor.execute("""
-                INSERT OR IGNORE INTO chapter_likes (book_slug, chapter_id, like_count)
-                SELECT 'the-48-laws-of-power', section_id, like_count FROM section_likes
-            """)
-            cursor.execute("""
-                INSERT OR IGNORE INTO user_chapter_likes (username, book_slug, chapter_id, created_at)
-                SELECT username, 'the-48-laws-of-power', section_id, created_at FROM user_likes
-            """)
-            cursor.execute("""
-                INSERT OR IGNORE INTO chapter_progress (username, book_slug, chapter_id, completed, updated_at)
-                SELECT username, 'the-48-laws-of-power', law_id, completed, updated_at FROM user_progress
-            """)
-            cursor.execute("""
-                INSERT OR IGNORE INTO book_enrollments (username, book_slug, enrolled_at, last_read_at, last_chapter_id)
-                SELECT username, 'the-48-laws-of-power', MIN(updated_at), MAX(updated_at), MAX(law_id)
-                FROM user_progress
-                GROUP BY username
-            """)
+        if _table_exists(cursor, "section_likes", is_postgres=is_postgres):
+            if is_postgres:
+                cursor.execute("""
+                    INSERT INTO chapter_likes (book_slug, chapter_id, like_count)
+                    SELECT 'the-48-laws-of-power', section_id, like_count FROM section_likes
+                    ON CONFLICT (book_slug, chapter_id) DO NOTHING
+                """)
+            else:
+                cursor.execute("""
+                    INSERT OR IGNORE INTO chapter_likes (book_slug, chapter_id, like_count)
+                    SELECT 'the-48-laws-of-power', section_id, like_count FROM section_likes
+                """)
+        if _table_exists(cursor, "user_likes", is_postgres=is_postgres):
+            if is_postgres:
+                cursor.execute("""
+                    INSERT INTO user_chapter_likes (username, book_slug, chapter_id, created_at)
+                    SELECT username, 'the-48-laws-of-power', section_id, created_at FROM user_likes
+                    ON CONFLICT (username, book_slug, chapter_id) DO NOTHING
+                """)
+            else:
+                cursor.execute("""
+                    INSERT OR IGNORE INTO user_chapter_likes (username, book_slug, chapter_id, created_at)
+                    SELECT username, 'the-48-laws-of-power', section_id, created_at FROM user_likes
+                """)
+        if _table_exists(cursor, "user_progress", is_postgres=is_postgres):
+            if is_postgres:
+                cursor.execute("""
+                    INSERT INTO chapter_progress (username, book_slug, chapter_id, completed, updated_at)
+                    SELECT username, 'the-48-laws-of-power', law_id, completed, updated_at FROM user_progress
+                    ON CONFLICT (username, book_slug, chapter_id) DO NOTHING
+                """)
+                cursor.execute("""
+                    INSERT INTO book_enrollments (username, book_slug, enrolled_at, last_read_at, last_chapter_id)
+                    SELECT username, 'the-48-laws-of-power', MIN(updated_at), MAX(updated_at), MAX(law_id)
+                    FROM user_progress GROUP BY username
+                    ON CONFLICT (username, book_slug) DO NOTHING
+                """)
+            else:
+                cursor.execute("""
+                    INSERT OR IGNORE INTO chapter_progress (username, book_slug, chapter_id, completed, updated_at)
+                    SELECT username, 'the-48-laws-of-power', law_id, completed, updated_at FROM user_progress
+                """)
+                cursor.execute("""
+                    INSERT OR IGNORE INTO book_enrollments (username, book_slug, enrolled_at, last_read_at, last_chapter_id)
+                    SELECT username, 'the-48-laws-of-power', MIN(updated_at), MAX(updated_at), MAX(law_id)
+                    FROM user_progress GROUP BY username
+                """)
         _record_migration(cursor, "v2_multibook_backfill")
 
     if not _migration_applied(cursor, "v3_uploaded_books_schema"):
@@ -301,3 +314,8 @@ def run_migrations(cursor: Any, *, is_postgres: bool) -> None:
             ON user_entitlements (entitlement_code, username)
         """)
         _record_migration(cursor, "v13_user_entitlements")
+
+    if not _migration_applied(cursor, "v14_remove_legacy_progress_tables"):
+        for table in ("user_likes", "user_progress", "visitor_likes", "section_likes"):
+            cursor.execute(f"DROP TABLE IF EXISTS {table}")
+        _record_migration(cursor, "v14_remove_legacy_progress_tables")

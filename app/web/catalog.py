@@ -8,7 +8,7 @@ from flask import abort, current_app, redirect, render_template, request, url_fo
 
 from app.request_context import viewer_context as _viewer_context
 from app.services.book_access import BookAccessPolicy
-from app.services.books import DEFAULT_BOOK_SLUG, format_reading_time
+from app.services.books import format_reading_time
 from app.web import _get_ui_lang, bp
 from app.web.helpers import _book_cover_url, _build_book_card
 
@@ -27,10 +27,6 @@ def _recommendation_score(card: dict) -> float:
 
 @bp.route('/')
 def home():
-    # Preserve shared legacy deep links like /?law=3
-    if 'law' in request.args:
-        return redirect(url_for('main.read_book', slug=DEFAULT_BOOK_SLUG, law=request.args.get('law')))
-
     ui_lang = _get_ui_lang()
     db_available, username, is_admin = _viewer_context()
 

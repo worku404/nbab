@@ -161,8 +161,8 @@ document.addEventListener("DOMContentLoaded", () => {
     (readerViewport && readerViewport.dataset.bookSlug) ||
     "the-48-laws-of-power";
   const bookFormat =
-    (readerViewport && readerViewport.dataset.bookFormat) || "sections_json";
-  const TOTAL_LAWS = parseInt(
+    (readerViewport && readerViewport.dataset.bookFormat) || "markdown";
+  const TOTAL_CHAPTERS = parseInt(
     (readerViewport && readerViewport.dataset.totalChapters) || "48",
     10,
   );
@@ -261,9 +261,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const prevLawTarget = document.getElementById("prev-law-target");
   const nextLawTarget = document.getElementById("next-law-target");
 
-  let currentLawId =
-    getLawIdFromUrl() ||
-    parseInt(readerViewport ? readerViewport.dataset.lawId : "", 10) ||
+  let currentChapterId =
+    getChapterIdFromUrl() ||
+    parseInt(readerViewport ? readerViewport.dataset.chapterId : "", 10) ||
     1;
   let isBackgroundMusicPlaying = false;
   let isLoadingBackgroundMusic = false;
@@ -275,7 +275,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let lastReaderScrollTop = readerViewport ? readerViewport.scrollTop : 0;
   const completionAttempts = new Set();
 
-  let completedLaws = new Set();
+  let completedChapters = new Set();
   let isLoggedIn = false;
   let username = "";
   let isDbAvailable = true;
@@ -301,13 +301,13 @@ document.addEventListener("DOMContentLoaded", () => {
       const loggedUsernameEl = document.getElementById("logged-username");
       username = loggedUsernameEl ? loggedUsernameEl.textContent.trim() : "";
       try {
-        completedLaws = new Set(
+        completedChapters = new Set(
           JSON.parse(
             initialProgressContainer.getAttribute("data-completed") || "[]",
           ),
         );
       } catch (e) {
-        completedLaws = new Set();
+        completedChapters = new Set();
       }
     }
   }
@@ -720,7 +720,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.cookie = `lang=${currentLang}; path=/; max-age=31536000; SameSite=Lax`;
     updateLanguageUI();
     updateGlobalStaticTexts();
-    loadLaw(currentLawId, true);
+    loadChapter(currentChapterId, true);
   }
 
   if (langBtn) langBtn.addEventListener("click", toggleLanguage);
@@ -839,7 +839,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
 
-    viewLawLabel.textContent = s.label(currentLawId);
+    viewLawLabel.textContent = s.label(currentChapterId);
     renderUserProgressContainer();
     updatePager();
   }
@@ -943,7 +943,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const sectionId = parseInt(link.getAttribute("data-id"), 10);
       const dot = link.querySelector(".law-dot");
       if (dot) dot.classList.add("loading");
-      loadLaw(sectionId, true, dot);
+      loadChapter(sectionId, true, dot);
       if (window.innerWidth < 768) closeMobileSidebar();
     });
   });
@@ -959,19 +959,19 @@ document.addEventListener("DOMContentLoaded", () => {
     return adjacent ? Number(adjacent.dataset.id) : null;
   }
 
-  function goToLaw(lawId) {
+  function goToChapter(chapterId) {
     const link = Array.from(sidebarLinks).find(
-      (item) => Number(item.dataset.id) === lawId,
+      (item) => Number(item.dataset.id) === chapterId,
     );
     if (!link) return;
     const dot = link.querySelector(".law-dot");
     if (dot) dot.classList.add("loading");
-    loadLaw(lawId, true, dot);
+    loadChapter(chapterId, true, dot);
   }
 
   function goToAdjacentLaw(offset) {
-    const lawId = adjacentSidebarChapterId(currentLawId, offset);
-    if (lawId !== null) goToLaw(lawId);
+    const chapterId = adjacentSidebarChapterId(currentChapterId, offset);
+    if (chapterId !== null) goToChapter(chapterId);
   }
 
   if (prevLawBtn)
@@ -981,13 +981,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function updatePager() {
     const s = strings();
-    const previousId = adjacentSidebarChapterId(currentLawId, -1);
-    const nextId = adjacentSidebarChapterId(currentLawId, 1);
+    const previousId = adjacentSidebarChapterId(currentChapterId, -1);
+    const nextId = adjacentSidebarChapterId(currentChapterId, 1);
     if (prevLawBtn) {
       prevLawBtn.disabled = previousId === null;
       if (prevLawHint && prevLawHint.textContent !== s.prev)
         prevLawHint.textContent = s.prev;
-      const label = s.label(previousId ?? currentLawId);
+      const label = s.label(previousId ?? currentChapterId);
       if (prevLawTarget && prevLawTarget.textContent !== label)
         prevLawTarget.textContent = label;
     }
@@ -995,13 +995,13 @@ document.addEventListener("DOMContentLoaded", () => {
       nextLawBtn.disabled = nextId === null;
       if (nextLawHint && nextLawHint.textContent !== s.next)
         nextLawHint.textContent = s.next;
-      const label = s.label(nextId ?? currentLawId);
+      const label = s.label(nextId ?? currentChapterId);
       if (nextLawTarget && nextLawTarget.textContent !== label)
         nextLawTarget.textContent = label;
     }
     if (pagerStatus) {
-      const done = completedLaws.has(currentLawId);
-      const statusText = done ? s.lawComplete(currentLawId) : "";
+      const done = completedChapters.has(currentChapterId);
+      const statusText = done ? s.lawComplete(currentChapterId) : "";
       pagerStatus.hidden = !done;
       if (pagerStatus.textContent !== statusText)
         pagerStatus.textContent = statusText;
@@ -1009,29 +1009,29 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   window.addEventListener("popstate", () => {
-    const sectionId = getLawIdFromUrl() || 1;
-    loadLaw(sectionId, false);
+    const sectionId = getChapterIdFromUrl() || 1;
+    loadChapter(sectionId, false);
   });
 
-  function getLawIdFromUrl() {
+  function getChapterIdFromUrl() {
     const params = new URLSearchParams(window.location.search);
-    const chapter = params.get("chapter") || params.get("law");
+    const chapter = params.get("chapter");
     return chapter ? parseInt(chapter, 10) : null;
   }
 
-  function chapterUrl(lawId) {
-    return `/api/books/${bookSlug}/chapters/${lawId}?lang=${encodeURIComponent(currentLang)}`;
+  function chapterUrl(chapterId) {
+    return `/api/books/${bookSlug}/chapters/${chapterId}?lang=${encodeURIComponent(currentLang)}`;
   }
 
-  async function fetchChapterData(lawId) {
-    const response = await fetch(chapterUrl(lawId), {
+  async function fetchChapterData(chapterId) {
+    const response = await fetch(chapterUrl(chapterId), {
       signal: AbortSignal.timeout(10000),
     });
     if (response.status === 404) {
       const errorData = await response.json();
       if (errorData.code === "LANGUAGE_UNAVAILABLE") {
         return {
-          id: lawId,
+          id: chapterId,
           title: "",
           body: "",
           body_html: null,
@@ -1044,13 +1044,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (!response.ok)
       throw new Error(
-        `Chapter ${lawId} request failed with status ${response.status}.`,
+        `Chapter ${chapterId} request failed with status ${response.status}.`,
       );
     const data = await response.json();
     if (
       !data ||
       typeof data !== "object" ||
-      data.id !== lawId ||
+      data.id !== chapterId ||
       typeof data.title !== "string" ||
       typeof data.body !== "string" ||
       typeof data.format !== "string" ||
@@ -1061,7 +1061,7 @@ document.addEventListener("DOMContentLoaded", () => {
       typeof data.liked !== "boolean"
     ) {
       throw new Error(
-        `Chapter ${lawId} response is missing required reader data.`,
+        `Chapter ${chapterId} response is missing required reader data.`,
       );
     }
     return data;
@@ -1201,8 +1201,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const chapterId = Number(chapter.dataset.chapterId);
     if (!Number.isInteger(chapterId))
       throw new Error("Active reader chapter has an invalid chapter id.");
-    const changed = chapterId !== currentLawId;
-    currentLawId = chapterId;
+    const changed = chapterId !== currentChapterId;
+    currentChapterId = chapterId;
     readerChapters
       .querySelectorAll(
         "#view-law-label, #view-law-title, #view-law-body, #lang-fallback-notice",
@@ -1242,7 +1242,7 @@ document.addEventListener("DOMContentLoaded", () => {
     updateReadProgress();
     if (replaceHistory && changed) {
       history.replaceState(
-        { lawId: chapterId },
+        { chapterId: chapterId },
         "",
         `/books/${bookSlug}/read?chapter=${chapterId}`,
       );
@@ -1366,13 +1366,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  async function loadLaw(lawId, pushState = true, loadingDot = null) {
+  async function loadChapter(chapterId, pushState = true, loadingDot = null) {
     const chapterExists = Array.from(sidebarLinks).some(
-      (link) => Number(link.dataset.id) === lawId,
+      (link) => Number(link.dataset.id) === chapterId,
     );
-    if (!Number.isInteger(lawId) || !chapterExists) {
+    if (!Number.isInteger(chapterId) || !chapterExists) {
       throw new Error(
-        `Chapter id ${lawId} is not present in the reader navigation.`,
+        `Chapter id ${chapterId} is not present in the reader navigation.`,
       );
     }
     streamRevision += 1;
@@ -1385,14 +1385,14 @@ document.addEventListener("DOMContentLoaded", () => {
     showStreamStatus(strings().chapterLoading);
     readerViewport.scrollTop = 0;
     try {
-      const data = await fetchChapterData(lawId);
+      const data = await fetchChapterData(chapterId);
       if (revision !== streamRevision) return;
       const chapter = createChapterCard(data, "h1");
       readerChapters.replaceChildren(chapter);
       setActiveChapter(chapter, false);
       if (pushState) {
         history.pushState(
-          { lawId: data.id },
+          { chapterId: data.id },
           "",
           `/books/${bookSlug}/read?chapter=${data.id}`,
         );
@@ -1424,7 +1424,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     try {
       const response = await fetch(
-        `/api/books/${bookSlug}/chapters/${currentLawId}/like`,
+        `/api/books/${bookSlug}/chapters/${currentChapterId}/like`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1441,7 +1441,7 @@ document.addEventListener("DOMContentLoaded", () => {
       likesCountEl.textContent = data.likes;
       likeBtn.classList.toggle("liked", Boolean(data.liked));
       const activeChapter = readerChapters.querySelector(
-        '.reader-chapter[data-chapter-id="' + currentLawId + '"]',
+        '.reader-chapter[data-chapter-id="' + currentChapterId + '"]',
       );
       if (activeChapter) {
         activeChapter.dataset.likes = String(data.likes);
@@ -1535,13 +1535,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // --- Share ---
   shareBtn.addEventListener("click", () => {
-    const shareUrl = `${window.location.origin}/books/${bookSlug}/read?chapter=${currentLawId}`;
+    const shareUrl = `${window.location.origin}/books/${bookSlug}/read?chapter=${currentChapterId}`;
     const activeBookTitle = currentLang === "en" ? bookTitleEn : bookTitleAm;
     if (navigator.share) {
       navigator
         .share({
           title: pageTitle.textContent,
-          text: `${activeBookTitle} - ${strings().label(currentLawId)}`,
+          text: `${activeBookTitle} - ${strings().label(currentChapterId)}`,
           url: shareUrl,
         })
         .catch(() => copyUrlToClipboard(shareUrl));
@@ -1560,7 +1560,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // --- Reading Position & Scroll Completion ---
   function activeChapterCard() {
     return readerChapters.querySelector(
-      '.reader-chapter[data-chapter-id="' + currentLawId + '"]',
+      '.reader-chapter[data-chapter-id="' + currentChapterId + '"]',
     );
   }
 
@@ -1614,7 +1614,7 @@ document.addEventListener("DOMContentLoaded", () => {
           : nearest;
       }, cards[0]);
     }
-    if (Number(active.dataset.chapterId) !== currentLawId)
+    if (Number(active.dataset.chapterId) !== currentChapterId)
       setActiveChapter(active, true);
   }
 
@@ -1639,7 +1639,7 @@ document.addEventListener("DOMContentLoaded", () => {
             chapterBeforeScroll.getBoundingClientRect().bottom <=
               viewportBottom + 40
           ) {
-            completeCurrentLaw(Number(chapterBeforeScroll.dataset.chapterId));
+            completeCurrentChapter(Number(chapterBeforeScroll.dataset.chapterId));
           }
           updateActiveChapterFromScroll();
           updateReadProgress();
@@ -1650,7 +1650,7 @@ document.addEventListener("DOMContentLoaded", () => {
             chapter.dataset.languageMissing !== "true" &&
             chapter.getBoundingClientRect().bottom <= viewportBottom + 40
           ) {
-            completeCurrentLaw(currentLawId);
+            completeCurrentChapter(currentChapterId);
           }
           if (scrollingUp) prependPreviousChapter();
           appendNextChapters();
@@ -1660,8 +1660,8 @@ document.addEventListener("DOMContentLoaded", () => {
     );
   }
 
-  async function completeCurrentLaw(chapterId) {
-    if (completedLaws.has(chapterId) || completionAttempts.has(chapterId))
+  async function completeCurrentChapter(chapterId) {
+    if (completedChapters.has(chapterId) || completionAttempts.has(chapterId))
       return;
     completionAttempts.add(chapterId);
     try {
@@ -1673,7 +1673,6 @@ document.addEventListener("DOMContentLoaded", () => {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               chapter_id: chapterId,
-              book_slug: bookSlug,
             }),
             signal: AbortSignal.timeout(10000),
           },
@@ -1683,7 +1682,7 @@ document.addEventListener("DOMContentLoaded", () => {
             `Progress sync failed with status ${response.status}.`,
           );
       }
-      completedLaws.add(chapterId);
+      completedChapters.add(chapterId);
       const sidebarLink = document.getElementById(`sidebar-law-${chapterId}`);
       if (sidebarLink) sidebarLink.classList.add("completed");
       updateProgressUI();
@@ -1710,24 +1709,24 @@ document.addEventListener("DOMContentLoaded", () => {
     const percentEl = document.getElementById("progress-percentage-text");
     const countEl = document.getElementById("progress-chapter-count");
     if (!fillEl || !percentEl || !countEl) return;
-    const completedCount = completedLaws.size;
+    const completedCount = completedChapters.size;
     const percent =
-      TOTAL_LAWS > 0
-        ? Math.min(100, Math.round((completedCount / TOTAL_LAWS) * 100))
+      TOTAL_CHAPTERS > 0
+        ? Math.min(100, Math.round((completedCount / TOTAL_CHAPTERS) * 100))
         : 0;
     fillEl.style.width = `${percent}%`;
     percentEl.textContent = `${percent}%`;
     countEl.textContent =
       currentLang === "en"
-        ? `${completedCount} of ${TOTAL_LAWS} chapters`
-        : `${completedCount}/${TOTAL_LAWS} ምዕራፍ`;
+        ? `${completedCount} of ${TOTAL_CHAPTERS} chapters`
+        : `${completedCount}/${TOTAL_CHAPTERS} ምዕራፍ`;
     if (trackEl) {
       trackEl.setAttribute("aria-valuenow", String(completedCount));
       trackEl.setAttribute(
         "aria-valuetext",
         currentLang === "en"
-          ? `${completedCount} of ${TOTAL_LAWS} chapters, ${percent}% complete`
-          : `${TOTAL_LAWS} ምዕራፎች ውስጥ ${completedCount}, ${percent}% ተጠናቋል`,
+          ? `${completedCount} of ${TOTAL_CHAPTERS} chapters, ${percent}% complete`
+          : `${TOTAL_CHAPTERS} ምዕራፎች ውስጥ ${completedCount}, ${percent}% ተጠናቋል`,
       );
     }
   }
@@ -1735,7 +1734,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function syncSidebarCompletion() {
     document.querySelectorAll(".sidebar-link").forEach((link) => {
       const linkId = parseInt(link.getAttribute("data-id"), 10);
-      link.classList.toggle("completed", completedLaws.has(linkId));
+      link.classList.toggle("completed", completedChapters.has(linkId));
     });
     updatePager();
   }
@@ -1836,11 +1835,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const progressResponse = await fetch(`/api/books/${bookSlug}/progress`);
         if (progressResponse.ok) {
           const progressData = await progressResponse.json();
-          completedLaws = new Set(
-            progressData.completed_chapters ||
-              progressData.completed_laws ||
-              [],
-          );
+          completedChapters = new Set(progressData.completed_chapters || []);
         }
         renderUserProgressContainer();
         refreshCurrentLawLikes();
@@ -1877,7 +1872,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!response.ok) throw new Error(data.error || "Registration failed.");
         isLoggedIn = true;
         username = data.username;
-        completedLaws = new Set();
+        completedChapters = new Set();
         renderUserProgressContainer();
         refreshCurrentLawLikes();
         closeAuthModal();
@@ -1895,7 +1890,7 @@ document.addEventListener("DOMContentLoaded", () => {
   async function refreshCurrentLawLikes() {
     try {
       const response = await fetch(
-        `/api/books/${bookSlug}/chapters/${currentLawId}?lang=${currentLang}`,
+        `/api/books/${bookSlug}/chapters/${currentChapterId}?lang=${currentLang}`,
       );
       if (response.ok) {
         const data = await response.json();
@@ -1910,7 +1905,7 @@ document.addEventListener("DOMContentLoaded", () => {
       await fetch("/api/auth/logout", { method: "POST" });
       isLoggedIn = false;
       username = "";
-      completedLaws = new Set();
+      completedChapters = new Set();
       likeBtn.classList.remove("liked");
       renderUserProgressContainer();
       showToast("ወጥተዋል! (Logged out)");
@@ -1924,7 +1919,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!container) return;
     container.setAttribute(
       "data-completed",
-      JSON.stringify([...completedLaws]),
+      JSON.stringify([...completedChapters]),
     );
 
     if (isLoggedIn) {
@@ -1937,8 +1932,8 @@ document.addEventListener("DOMContentLoaded", () => {
         currentLang === "en" ? "Reading progress" : "የንባብ እድገት";
       const chapterCount =
         currentLang === "en"
-          ? `${completedLaws.size} of ${TOTAL_LAWS} chapters`
-          : `${completedLaws.size}/${TOTAL_LAWS} ምዕራፍ`;
+          ? `${completedChapters.size} of ${TOTAL_CHAPTERS} chapters`
+          : `${completedChapters.size}/${TOTAL_CHAPTERS} ምዕራፍ`;
       const progressAriaLabel =
         currentLang === "en" ? "Reading progress" : "የንባብ እድገት";
       container.innerHTML = `
@@ -1959,7 +1954,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 <span class="progress-chapter-count" id="progress-chapter-count">${chapterCount}</span>
               </div>
             </div>
-            <div class="progress-bar-tube" id="progress-bar-track" role="progressbar" aria-label="${progressAriaLabel}" aria-valuemin="0" aria-valuemax="${TOTAL_LAWS}" aria-valuenow="${completedLaws.size}">
+            <div class="progress-bar-tube" id="progress-bar-track" role="progressbar" aria-label="${progressAriaLabel}" aria-valuemin="0" aria-valuemax="${TOTAL_CHAPTERS}" aria-valuenow="${completedChapters.size}">
               <div class="progress-bar-fill" id="progress-bar-fill" style="width: 0%;"></div>
             </div>
           </div>
@@ -2021,13 +2016,13 @@ document.addEventListener("DOMContentLoaded", () => {
     initialChapter &&
     readerViewport.dataset.renderedLanguage === currentLang
   ) {
-    currentLawId = Number(initialChapter.dataset.chapterId);
+    currentChapterId = Number(initialChapter.dataset.chapterId);
     if (window.requestIdleCallback) {
       window.requestIdleCallback(() => appendNextChapters(), { timeout: 1200 });
     } else {
       window.setTimeout(() => appendNextChapters(), 250);
     }
   } else {
-    loadLaw(currentLawId, false);
+    loadChapter(currentChapterId, false);
   }
 });

@@ -43,9 +43,9 @@ The diagram shows the principal foreign-key relationships. A book slug is also u
 | `mobile_install_usage` | Hashed installation ID (`SHA-256`), `first_seen`, `last_seen`, and `launch_count` for release mobile launch metrics (migration `v10_mobile_install_usage`). | `installation_hash` |
 | `site_settings` | Key/value settings managed by administrators, including mobile announcement fields (migration `v11_admin_site_settings`). | `setting_key` |
 | `user_entitlements` | Named user plans/features with grantor and timestamp; `pro` grants the Pro feature bundle (migration `v13_user_entitlements`). | `(username, entitlement_code)` |
-| `schema_migrations` | Names of one-time data/schema upgrades applied by `app/services/db/migrations.py` (`v2`–`v13`). | `name` |
+| `schema_migrations` | Names of one-time data/schema upgrades applied by `app/services/db/migrations.py` (`v2` through `v14`). | `name` |
 
-The database also creates legacy tables (`section_likes`, `user_likes`, `visitor_likes`, `user_progress`) for compatibility and performs a one-time backfill into the multi-book tables. New feature code should use the multi-book tables.
+Migration `v2_multibook_backfill` copies retained legacy likes and progress into the multi-book tables when those source tables exist. Migration `v14_remove_legacy_progress_tables` then drops `section_likes`, `user_likes`, `visitor_likes`, and `user_progress`. New databases do not create these tables.
 
 ## Relationships and lifecycle
 

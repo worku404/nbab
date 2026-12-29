@@ -41,7 +41,7 @@ The app scans `books/` for folders with `book.json`. The manifests checked into 
 
 | Slug | Format | Languages | Manifest chapter totals |
 |---|---|---|---|
-| `the-48-laws-of-power` | `sections_json` | `am`, `en` | English 48; Amharic 40 populated (the manifest also contains IDs through 48) |
+| `the-48-laws-of-power` | `markdown` | `am`, `en` | English 48; Amharic 40 populated |
 | `how-to-win-friends-and-influence-people` | `markdown` | `am` | 30 |
 | `rich-dad-poor-dad` | `markdown` | `am` | 9 |
 | `how-to-develop-self-confidence` | `markdown` | `am` | 12 |

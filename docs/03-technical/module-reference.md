@@ -56,7 +56,6 @@ Provides the three-step PDF upload API: create upload slot, refresh a still-vali
 | Service | Purpose | Important behavior |
 |---|---|---|
 | `DatabaseService` (`app/services/db/`) | Connection lifecycle, schema, and migrations | `connection.py` manages PostgreSQL/SQLite; `schema.py` holds base DDL; `migrations.py` tracks idempotent upgrades (`v2`–`v12`). |
-| `ContentService` | Flagship JSON content | Loads Amharic/English section JSON and resolves section IDs. |
 | `BookService` | Common catalog/chapter facade | Discovers filesystem books, merges visible DB books, loads chapter content, renders/caches filesystem Markdown. |
 | `BookAccessPolicy` (`app/services/book_access.py`) | Book authorization & statuses | Centralized visibility/edit policy, `BookStatus`, and repository error hierarchy. |
 | `DatabaseBookRepository` | Uploaded book storage | Validates book/chapter data, saves Markdown + sanitized HTML, recalculates totals, and handles moderation. |

@@ -1,9 +1,6 @@
 import os
 from werkzeug.security import generate_password_hash, check_password_hash
 
-DEFAULT_BOOK_SLUG = "the-48-laws-of-power"
-
-
 class UserService:
     def __init__(self, db_service=None, db_path=None, admin_usernames=None):
         if db_service is None:
@@ -236,7 +233,7 @@ class UserService:
             for row in rows
         }
 
-    def get_progress(self, username: str, book_slug: str = DEFAULT_BOOK_SLUG) -> list[int]:
+    def get_progress(self, username: str, book_slug: str) -> list[int]:
         """Fetches the list of completed chapter IDs for the user in a book."""
         if not username:
             return []
@@ -251,9 +248,9 @@ class UserService:
     def save_progress(
         self,
         username: str,
-        law_id: int,
+        chapter_id: int,
+        book_slug: str,
         completed: bool = True,
-        book_slug: str = DEFAULT_BOOK_SLUG
     ) -> bool:
         """Saves chapter progress and records/refreshes book enrollment activity."""
         if not username:
@@ -267,14 +264,14 @@ class UserService:
                     VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
                     ON CONFLICT (username, book_slug, chapter_id)
                     DO UPDATE SET completed = EXCLUDED.completed, updated_at = CURRENT_TIMESTAMP
-                """, (uname, book_slug, law_id, completed_val))
+                """, (uname, book_slug, chapter_id, completed_val))
             else:
                 cursor = self.db_service.execute("""
                     INSERT INTO chapter_progress (username, book_slug, chapter_id, completed, updated_at)
                     VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
                     ON CONFLICT (username, book_slug, chapter_id)
                     DO UPDATE SET completed = ?, updated_at = CURRENT_TIMESTAMP
-                """, (uname, book_slug, law_id, completed_val, completed_val))
+                """, (uname, book_slug, chapter_id, completed_val, completed_val))
             cursor.close()
 
             # Ensure enrollment exists and updates recency timestamp + last_chapter_id
@@ -284,14 +281,14 @@ class UserService:
                     VALUES (?, ?, ?, CURRENT_TIMESTAMP)
                     ON CONFLICT (username, book_slug)
                     DO UPDATE SET last_chapter_id = EXCLUDED.last_chapter_id, last_read_at = CURRENT_TIMESTAMP
-                """, (uname, book_slug, law_id))
+                """, (uname, book_slug, chapter_id))
             else:
                 cur_enr = self.db_service.execute("""
                     INSERT INTO book_enrollments (username, book_slug, last_chapter_id, last_read_at)
                     VALUES (?, ?, ?, CURRENT_TIMESTAMP)
                     ON CONFLICT (username, book_slug)
                     DO UPDATE SET last_chapter_id = ?, last_read_at = CURRENT_TIMESTAMP
-                """, (uname, book_slug, law_id, law_id))
+                """, (uname, book_slug, chapter_id, chapter_id))
             cur_enr.close()
 
             self.db_service.commit()

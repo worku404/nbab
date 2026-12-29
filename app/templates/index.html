@@ -138,7 +138,7 @@
                         class="user-progress-container"
                         id="user-progress-container"
                         data-logged-in="{% if username %}true{% else %}false{% endif %}"
-                        data-completed="{{ completed_laws | tojson | safe if completed_laws else '[]' }}"
+                        data-completed="{{ completed_chapters | tojson | safe if completed_chapters else '[]' }}"
                         data-db-available="{{ 'true' if db_available else 'false' }}"
                     >
                         {% if username %}
@@ -715,7 +715,7 @@
                     class="reader-viewport"
                     id="reader-viewport"
                     tabindex="-1"
-                    data-law-id="{{ active_section.id }}"
+                    data-chapter-id="{{ active_section.id }}"
                     data-rendered-language="{{ ui_lang }}"
                     data-book-slug="{{ book.slug }}"
                     data-book-format="{{ book.format }}"
@@ -966,7 +966,7 @@
                         </div>
 
                         {% set pager_chapter_label = book.chapter_label_en if ui_lang == 'en' else book.chapter_label_am %}
-                        {% set active_chapter_completed = active_section.id in completed_laws %}
+                        {% set active_chapter_completed = active_section.id in completed_chapters %}
                         <nav
                             class="law-pager"
                             id="law-pager"

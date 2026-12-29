@@ -25,11 +25,11 @@ Missing input returns `400`; login with a bad password returns `401`; unknown us
 
 | Method and path | Auth | Purpose / response |
 |---|---|---|
-| `GET /` | Public | Home page; recent and recommended books when account/database data is available. Legacy `?law=<id>` links redirect to The 48 Laws reader. |
+| `GET /` | Public | Home page; recent and recommended books when account/database data is available. |
 | `GET /books?page=<n>` | Public | Paginated catalog, 12 books per page. |
 | `GET /books/<slug>` | Public if visible | Book overview. Non-public database books are only visible to their owner/admin. |
 | `POST /books/<slug>/enroll` | Optional session | Enrolls signed-in user if available and redirects to the reader. Guests can still read public books without saved enrollment. |
-| `GET /books/<slug>/read?chapter=<id>&lang=<am\|en>` | Public if visible | Reader page. `law` is accepted as a legacy chapter query parameter. |
+| `GET /books/<slug>/read?chapter=<id>&lang=<am\|en>` | Public if visible | Reader page; chapter selection uses `chapter` only. |
 | `GET /books/<slug>/cover?size=display\|thumb` | Public if visible | Book cover; private book access is checked before serving/redirecting. |
 | `GET /api/books/<slug>/chapters/<chapter_id>?lang=<am\|en>` | Public if visible | Chapter JSON: `id`, `book_slug`, `label`, `title`, `body`, optional `body_html`, `format`, `language`, `exact_language`, `available_languages`, `likes`, `liked`, `reading_seconds`. Supports ETag/conditional requests. |
 | `GET /api/books/<slug>/assets/<filename>` | Public if visible | Protected uploaded-book image/asset route. |
@@ -42,10 +42,8 @@ If a requested chapter or language is missing, chapter APIs return `404`; `/api/
 |---|---|---|---|
 | `POST /api/books/<slug>/like` | Required | Toggle current user's book like | `{ "likes": <count>, "liked": <bool> }` |
 | `POST /api/books/<slug>/chapters/<chapter_id>/like` | Required | Toggle current user's chapter like | Same response shape |
-| `GET /api/books/<slug>/progress` | Required | Get completed chapter IDs for a book | `completed_chapters`, legacy alias `completed_laws`, and `book_slug` |
-| `GET /api/progress` | Required | Legacy progress alias for The 48 Laws of Power | Same response shape |
+| `GET /api/books/<slug>/progress` | Required | Get completed chapter IDs for a book | `completed_chapters` and `book_slug` |
 | `POST /api/books/<slug>/progress/complete` | Required | JSON: `{ "chapter_id": 3 }` marks a chapter complete | Updated completed IDs and `book_slug` |
-| `POST /api/progress/complete` | Required | Legacy route; JSON accepts `chapter_id` or `law_id`, optionally `book_slug` | Same response shape |
 
 Likes require a signed-in user and an available database (`401`/`503` otherwise). Progress APIs also require authentication. The reader marks a chapter complete when the signed-in reader scrolls past the end of that chapter's content.
 

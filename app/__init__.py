@@ -3,7 +3,6 @@ import uuid
 from datetime import timedelta
 from flask import Flask, request, g
 from app.services.background_music import BACKGROUND_MUSIC_FILENAME
-from app.services.content import ContentService
 from app.services.books import BookService
 from app.services.book_repository import DatabaseBookRepository
 from app.services.draft_editor import DraftEditorService
@@ -53,8 +52,6 @@ def create_app(test_config=None):
         BACKGROUND_MUSIC_PATH=os.path.join(
             app.root_path, '..', 'audio', BACKGROUND_MUSIC_FILENAME
         ),
-        CONTENT_JSON_PATH=os.path.join(app.root_path, '..', 'data', 'sections.json'),
-        CONTENT_EN_JSON_PATH=os.path.join(app.root_path, '..', 'data', 'sections_en.json'),
         BOOKS_DIR=os.path.join(app.root_path, '..', 'books'),
         SEND_FILE_MAX_AGE_DEFAULT=31536000,
         SECRET_KEY=secret_key or 'dev-key-placeholder-for-session-fallback',
@@ -82,15 +79,10 @@ def create_app(test_config=None):
         db_path=app.config['DATABASE_PATH'],
         database_url=app.config.get('DATABASE_URL')
     )
-    content_service = ContentService(
-        data_path=app.config['CONTENT_JSON_PATH'],
-        data_path_en=app.config.get('CONTENT_EN_JSON_PATH')
-    )
     book_repository = DatabaseBookRepository(db_service=db_service)
     pdf_job_repository = PdfJobRepository(db_service=db_service)
     book_service = BookService(
         books_dir=app.config['BOOKS_DIR'],
-        content_service=content_service,
         book_repository=book_repository
     )
     likes_service = LikesService(db_service=db_service)
@@ -105,7 +97,6 @@ def create_app(test_config=None):
     
     # Store services on the app object for easy retrieval in blueprints/routes
     app.db_service = db_service
-    app.content_service = content_service
     app.book_repository = book_repository
     app.pdf_job_repository = pdf_job_repository
     app.storage_service = storage_service
