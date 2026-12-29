@@ -174,10 +174,12 @@ def create_app(test_config=None):
 
     # Register blueprints and routes
     from app.web import bp as main_bp
+    from app.admin import bp as admin_bp
     from app.mobile.routes import bp as mobile_bp
     from app.mobile.uploads import bp as mobile_uploads_bp
 
     app.register_blueprint(main_bp)
+    app.register_blueprint(admin_bp)
     app.register_blueprint(mobile_bp)
     app.register_blueprint(mobile_uploads_bp)
 
