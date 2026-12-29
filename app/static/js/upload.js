@@ -55,6 +55,7 @@
         const fileNameEl = document.getElementById('pdf-file-name');
         const fileMetaEl = document.getElementById('pdf-file-meta');
         const submitBtn = document.getElementById('upload-submit-btn');
+        const alternateModeBtn = document.getElementById('upload-alternate-mode-btn');
         const clearBtn = document.getElementById('upload-clear-btn');
         const errorBox = document.getElementById('upload-error-box');
         const progressWrap = document.getElementById('upload-progress-wrap');
@@ -70,6 +71,13 @@
         const isBlocked = form.dataset.blocked === 'true';
         let selectedFile = null;
 
+        function updateActionButtons(hasValidFile) {
+            submitBtn.disabled = !hasValidFile || isBlocked;
+            if (!alternateModeBtn) return;
+            alternateModeBtn.classList.toggle('hidden', !hasValidFile);
+            alternateModeBtn.disabled = !hasValidFile || isBlocked;
+        }
+
         function showError(msg) {
             errorBox.textContent = msg;
             errorBox.classList.remove('hidden');
@@ -83,7 +91,7 @@
         function resetSelection() {
             selectedFile = null;
             fileInput.value = '';
-            submitBtn.disabled = true;
+            updateActionButtons(false);
             dropzone.classList.remove('has-file');
             if (fileNameEl) fileNameEl.textContent = defaultName;
             if (fileMetaEl) fileMetaEl.textContent = defaultMeta;
@@ -101,7 +109,7 @@
         async function handleFileSelection(file) {
             clearError();
             selectedFile = null;
-            submitBtn.disabled = true;
+            updateActionButtons(false);
             dropzone.classList.remove('has-file');
 
             if (!file) return;
@@ -134,7 +142,7 @@
             fileNameEl.textContent = file.name;
             fileMetaEl.textContent = formatBytes(file.size) + ' · Verified PDF · Ready to upload';
             if (clearBtn) clearBtn.classList.remove('hidden');
-            submitBtn.disabled = isBlocked;
+            updateActionButtons(true);
         }
 
         fileInput.addEventListener('change', function () {
@@ -166,6 +174,29 @@
             }
         }
 
+        function setActionBusy(btn) {
+            btn.dataset.originalActionHtml = btn.innerHTML;
+            btn.classList.add('is-loading');
+            btn.setAttribute('aria-busy', 'true');
+            btn.disabled = true;
+            const language = document.documentElement.lang === 'am' ? 'Am' : 'En';
+            btn.textContent = btn.dataset['busy' + language] || 'Preparing...';
+            submitBtn.disabled = true;
+            if (alternateModeBtn) alternateModeBtn.disabled = true;
+            if (clearBtn) clearBtn.disabled = true;
+        }
+
+        function restoreActionButtons(btn) {
+            if (btn.dataset.originalActionHtml) {
+                btn.innerHTML = btn.dataset.originalActionHtml;
+                delete btn.dataset.originalActionHtml;
+            }
+            btn.classList.remove('is-loading');
+            btn.removeAttribute('aria-busy');
+            updateActionButtons(Boolean(selectedFile));
+            if (clearBtn) clearBtn.disabled = false;
+        }
+
         document.querySelectorAll('.js-cancel-job').forEach(function (btn) {
             btn.addEventListener('click', async function () {
                 const jid = btn.dataset.jobId;
@@ -190,9 +221,11 @@
             evt.preventDefault();
             if (!selectedFile || isBlocked) return;
 
+            const actionButton = evt.submitter || submitBtn;
+            const requestedMode = actionButton.dataset.processingMode || processingMode;
+
             clearError();
-            setBusy(submitBtn, true, 'Uploading...');
-            if (clearBtn) clearBtn.disabled = true;
+            setActionBusy(actionButton);
             setProgress('Requesting upload slot...', 5);
 
             try {
@@ -204,7 +237,7 @@
                         file_size_bytes: selectedFile.size,
                         content_type: 'application/pdf',
                         source_language: sourceLanguageSelect ? sourceLanguageSelect.value : 'auto',
-                        processing_mode: processingMode,
+                        processing_mode: requestedMode,
                     }),
                 });
                 const presignData = await presignResp.json();
@@ -230,8 +263,7 @@
                 window.location.href = startData.status_url || ('/jobs/' + presignData.job_id);
             } catch (err) {
                 showError(err.message || 'Upload failed.');
-                setBusy(submitBtn, false);
-                if (clearBtn) clearBtn.disabled = false;
+                restoreActionButtons(actionButton);
             }
         });
     }

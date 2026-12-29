@@ -136,11 +136,15 @@ def test_upload_and_summarize_routes_and_presign_api(tmp_path, monkeypatch):
 
     upload_html = client.get("/upload?lang=en").data.decode("utf-8")
     assert 'data-processing-mode="standard"' in upload_html
-    assert 'href="/summarize"' in upload_html
+    assert 'id="upload-alternate-mode-btn"' in upload_html
+    assert 'data-processing-mode="summarize"' in upload_html
+    assert 'href="/summarize"' not in upload_html
 
     summarize_html = client.get("/summarize?lang=en").data.decode("utf-8")
     assert 'data-processing-mode="summarize"' in summarize_html
-    assert 'href="/upload"' in summarize_html
+    assert 'id="upload-alternate-mode-btn"' in summarize_html
+    assert 'data-processing-mode="standard"' in summarize_html
+    assert 'href="/upload"' not in summarize_html
 
     bad_resp = client.post(
         "/api/uploads/presign",

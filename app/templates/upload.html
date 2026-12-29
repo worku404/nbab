@@ -14,16 +14,6 @@ endblock %} {% block content %}
             >
                 {{ 'Nebab condenses each chapter into focused takeaways while keeping every chapter separate.' if ui_lang == 'en' else 'ንባብ እያንዳንዱን ምዕራፍ ወደ ዋና ዋና ነጥቦች በተናጥል ያጠቃልላል።' }}
             </p>
-            <div class="upload-mode-switch" style="margin-top: 1rem;">
-                <a
-                    href="{{ url_for('main.upload_page') }}"
-                    class="btn-outline"
-                    data-am="ወደ መደበኛ መስቀያ ተመለስ"
-                    data-en="Switch to full upload"
-                >
-                    {{ 'Switch to full upload' if ui_lang == 'en' else 'ወደ መደበኛ መስቀያ ተመለስ' }}
-                </a>
-            </div>
             {% else %}
             <h1 class="upload-title" data-am="PDF ይስቀሉ" data-en="Upload a PDF">
                 {{ 'Upload a PDF' if ui_lang == 'en' else 'PDF ይስቀሉ' }}
@@ -37,16 +27,6 @@ endblock %} {% block content %}
                 draft.' if ui_lang == 'en' else 'ንባብ ጽሑፉን ያጸዳና ምዕራፎቹን ለግምገማ
                 ያደራጃል።' }}
             </p>
-            <div class="upload-mode-switch" style="margin-top: 1rem;">
-                <a
-                    href="{{ url_for('main.summarize_page') }}"
-                    class="btn-outline"
-                    data-am="በምትኩ መጽሐፍ ያጠቃልሉ"
-                    data-en="Summarize book instead"
-                >
-                    {{ 'Summarize book instead' if ui_lang == 'en' else 'በምትኩ መጽሐፍ ያጠቃልሉ' }}
-                </a>
-            </div>
             {% endif %}
         </div>
         <ul class="upload-promises" aria-label="Upload details">
@@ -220,7 +200,8 @@ endblock %} {% block content %}
                     data-en="Book language"
                     >{{ 'Book language' if ui_lang == 'en' else 'የመጽሐፉ ቋንቋ' }}</label
                 >
-                <select id="pdf-source-language" name="source_language">
+                <div class="upload-select-wrap">
+                    <select id="pdf-source-language" name="source_language">
                     <option value="auto" data-am="በራስ-ሰር ይለይ" data-en="Detect automatically">
                         {{ 'Detect automatically' if ui_lang == 'en' else 'በራስ-ሰር ይለይ' }}
                     </option>
@@ -230,7 +211,9 @@ endblock %} {% block content %}
                     <option value="am" data-am="አማርኛ — በአማርኛው አጽዳ" data-en="Amharic — clean the original">
                         {{ 'Amharic — clean the original' if ui_lang == 'en' else 'አማርኛ — በአማርኛው አጽዳ' }}
                     </option>
-                </select>
+                    </select>
+                    <svg class="upload-select-caret" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                </div>
             </div>
             <label
                 for="pdf-file-input"
@@ -321,22 +304,39 @@ endblock %} {% block content %}
                     type="submit"
                     class="btn-lapis upload-submit-btn"
                     id="upload-submit-btn"
+                    data-processing-mode="{{ processing_mode }}"
                     disabled
-                    data-am="ጫን እና አዘጋጅ"
-                    data-en="Upload & Process PDF"
                 >
-                    {{ 'Upload & Process PDF' if ui_lang == 'en' else 'ጫን እና
-                    አዘጋጅ' }}
+                    {% if processing_mode == 'summarize' %}
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.75h7l4.25 4.3v12.2H7a2 2 0 0 1-2-2V5.75a2 2 0 0 1 2-2Z" /><path d="M14 3.75v4.5h4.25M9 12h6M9 15.5h6" /></svg>
+                    <span data-am="PDF &#x12A0;&#x1320;&#x1243;&#x120D;&#x120D;" data-en="Summarize PDF">{{ 'Summarize PDF' if ui_lang == 'en' else '&#x12A0;&#x1320;&#x1243;&#x120D;&#x120D;'|safe }}</span>
+                    {% else %}
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.75A2.25 2.25 0 0 1 7.25 2.5H19v17H7.25A2.25 2.25 0 0 0 5 21.75v-17Z" /><path d="M5 18.25A2.25 2.25 0 0 1 7.25 16H19M9 7h6M9 10h6" /></svg>
+                    <span data-am="&#x12E8;&#x1295;&#x1263;&#x1265; &#x1228;&#x1242;&#x1245; &#x134D;&#x1320;&#x122D;" data-en="Extract &amp; organize PDF">{{ 'Extract & organize PDF' if ui_lang == 'en' else '&#x12E8;&#x1295;&#x1263;&#x1265; &#x1228;&#x1242;&#x1245; &#x134D;&#x1320;&#x122D;'|safe }}</span>
+                    {% endif %}
+                </button>
+                <button
+                    type="submit"
+                    class="btn-outline upload-submit-btn upload-alternate-btn hidden"
+                    id="upload-alternate-mode-btn"
+                    data-processing-mode="{{ 'standard' if processing_mode == 'summarize' else 'summarize' }}"
+                    disabled
+                >
+                    {% if processing_mode == 'summarize' %}
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.75A2.25 2.25 0 0 1 7.25 2.5H19v17H7.25A2.25 2.25 0 0 0 5 21.75v-17Z" /><path d="M5 18.25A2.25 2.25 0 0 1 7.25 16H19M9 7h6M9 10h6" /></svg>
+                    <span data-am="&#x12E8;&#x1295;&#x1263;&#x1265; &#x1228;&#x1242;&#x1245; &#x134D;&#x1320;&#x122D;" data-en="Extract &amp; organize PDF">{{ 'Extract & organize PDF' if ui_lang == 'en' else '&#x12E8;&#x1295;&#x1263;&#x1265; &#x1228;&#x1242;&#x1245; &#x134D;&#x1320;&#x122D;'|safe }}</span>
+                    {% else %}
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.75h7l4.25 4.3v12.2H7a2 2 0 0 1-2-2V5.75a2 2 0 0 1 2-2Z" /><path d="M14 3.75v4.5h4.25M9 12h6M9 15.5h6" /></svg>
+                    <span data-am="PDF &#x12A0;&#x1320;&#x1243;&#x120D;&#x120D;" data-en="Summarize PDF">{{ 'Summarize PDF' if ui_lang == 'en' else '&#x12A0;&#x1320;&#x1243;&#x120D;&#x120D;'|safe }}</span>
+                    {% endif %}
                 </button>
                 <button
                     type="button"
                     class="btn-outline hidden"
                     id="upload-clear-btn"
-                    data-am="አጽዳ"
+                    data-am="&#x12A0;&#x133D;&#x12F3;"
                     data-en="Clear"
-                >
-                    Clear
-                </button>
+                >{{ 'Clear' if ui_lang == 'en' else '&#x12A0;&#x133D;&#x12F3;'|safe }}</button>
             </div>
         </form>
     </div>
