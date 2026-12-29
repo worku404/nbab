@@ -7,10 +7,11 @@
   const themeFiles = {
     light: null,
     dark: "ink.css",
-    sakura: "sakura.css",
-    anime: "anime.css",
     twilight: "twilight.css",
-    galaxy: "galaxy.css",
+    aurora: "aurora.css",
+    ember: "ember.css",
+    camellia: "camellia.css",
+    midnight: "midnight.css",
   };
   const READER_THEME_STORAGE_KEY = "nebab_reader_theme";
   let activeThemeStylesheet = null;

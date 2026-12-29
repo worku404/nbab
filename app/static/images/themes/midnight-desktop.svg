@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1200" viewBox="0 0 2400 1200" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="midnight-desktop-base" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000000"/><stop offset="0.43" stop-color="#02040a"/>
+      <stop offset="0.68" stop-color="#080f23"/><stop offset="1" stop-color="#16296c"/>
+    </linearGradient>
+    <radialGradient id="midnight-desktop-left" gradientUnits="userSpaceOnUse" cx="120" cy="1180" r="1050">
+      <stop offset="0" stop-color="#13245d" stop-opacity="0.88"/><stop offset="1" stop-color="#13245d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="midnight-desktop-right" gradientUnits="userSpaceOnUse" cx="2320" cy="1120" r="1000">
+      <stop offset="0" stop-color="#0c1840" stop-opacity="0.96"/><stop offset="1" stop-color="#0c1840" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="2400" height="1200" fill="url(#midnight-desktop-base)"/>
+  <rect width="2400" height="1200" fill="url(#midnight-desktop-left)"/>
+  <rect width="2400" height="1200" fill="url(#midnight-desktop-right)"/>
+</svg>

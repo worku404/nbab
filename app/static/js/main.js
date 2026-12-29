@@ -508,10 +508,11 @@ document.addEventListener("DOMContentLoaded", () => {
       paper: "Paper surface",
       linen: "Linen",
       ink: "Ink",
-      sakura: "Sakura",
-      anime: "Anime",
       twilight: "Twilight",
-      galaxy: "Galaxy",
+      aurora: "Aurora",
+      ember: "Ember",
+      camellia: "Camellia",
+      midnight: "Midnight",
       font: "Typeface",
       serif: "Serif",
       sans: "Sans-serif",
@@ -522,23 +523,24 @@ document.addEventListener("DOMContentLoaded", () => {
       previousNext: "Prev / Next",
     },
     am: {
-      toggle: "የንባብ ገጽታ",
-      settings: "የንባብ ቅንብሮች",
-      paper: "የወረቀት ገጽታ",
-      linen: "ሊነን",
-      ink: "ቀለም",
-      sakura: "ሳኩራ",
-      anime: "አኒሜ",
-      twilight: "ትዊላይት",
-      galaxy: "ጋላክሲ",
-      font: "የፊደል ቅርጽ",
-      serif: "ሰሪፍ",
-      sans: "ሳንስ-ሰሪፍ",
-      textSize: "የጽሑፍ መጠን",
-      decreaseSize: "የጽሑፍ መጠን ቀንስ",
-      increaseSize: "የጽሑፍ መጠን ጨምር",
-      reset: "የገጽታ ቅንብሮችን ወደ ነባሪ መመለስ",
-      previousNext: "ቀዳሚ / ቀጣይ",
+      toggle: "\u12e8\u1295\u1263\u1265 \u1308\u132d\u1273",
+      settings: "\u12e8\u1295\u1263\u1265 \u1265\u1245\u1265\u122e\u127d",
+      paper: "\u12e8\u12c8\u1228\u1240\u1275 \u1308\u132d\u1273",
+      linen: "\u120a\u1290\u1295",
+      ink: "\u1240\u1208\u121d",
+      twilight: "\u1275\u12cb\u120b\u12ed\u1275",
+      aurora: "\u12a0\u12cd\u122e\u122b",
+      ember: "\u12a5\u121d\u1260\u122d",
+      camellia: "\u12ab\u121c\u120a\u12eb",
+      midnight: "\u121a\u12f5\u1293\u12ed\u1275",
+      font: "\u12e8\u134a\u12f0\u120d \u1265\u122d\u132d",
+      serif: "\u1230\u122a\u134d",
+      sans: "\u1233\u1295\u1235-\u1230\u122a\u134d",
+      textSize: "\u12e8\u132d\u1241\u134d \u1218\u1320\u1295",
+      decreaseSize: "\u12e8\u132d\u1241\u134d \u1218\u1320\u1295 \u1240\u1295\u1235",
+      increaseSize: "\u12e8\u132d\u1241\u134d \u1218\u1320\u1295 \u1328\u121d\u122d",
+      reset: "\u12e8\u1308\u132d\u1273 \u1245\u1295\u1265\u122e\u127d\u1295 \u12c8\u12f0 \u1290\u1263\u122a \u1218\u1218\u1208\u1235",
+      previousNext: "\u1240\u12f3\u121a / \u1240\u1323\u12ed",
     },
   };
   const appearanceValues = {};
@@ -1351,7 +1353,21 @@ document.addEventListener("DOMContentLoaded", () => {
       if (revision !== streamRevision) return;
       const currentFirstChapter = readerChapters.querySelector(".reader-chapter");
       if (!currentFirstChapter) return;
-      readerChapters.insertBefore(createChapterCard(data), currentFirstChapter);
+      const firstChapterTop = currentFirstChapter.getBoundingClientRect().top;
+      const transition = createChapterTransition(previousId, {
+        id: firstId,
+        title: currentFirstChapter.dataset.title,
+      });
+      readerChapters.insertBefore(transition, currentFirstChapter);
+      readerChapters.insertBefore(createChapterCard(data), transition);
+      const anchoredTop = currentFirstChapter.getBoundingClientRect().top;
+      const anchorOffset = anchoredTop - firstChapterTop;
+      if (Math.abs(anchorOffset) > 0.5) {
+        const previousScrollBehavior = readerViewport.style.scrollBehavior;
+        readerViewport.style.scrollBehavior = "auto";
+        readerViewport.scrollTop += anchorOffset;
+        readerViewport.style.scrollBehavior = previousScrollBehavior;
+      }
       failedPrependBeforeChapter = null;
       updateActiveChapterFromScroll(false);
       updateReadProgress();
@@ -1449,6 +1465,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       updateReadProgress();
       await appendNextChapters();
+      await prependPreviousChapter();
     } catch (error) {
       if (revision === streamRevision) {
         if (transitionTargetChapterId === chapterId)
@@ -1652,7 +1669,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!cards.length) return;
     const viewportRect = readerViewport.getBoundingClientRect();
     const activationLine =
-      viewportRect.top + Math.min(readerViewport.clientHeight * 0.3, 220);
+      viewportRect.top + Math.min(readerViewport.clientHeight * 0.5, 360);
     let active = cards.find((chapter) => {
       const rect = chapter.getBoundingClientRect();
       return rect.top <= activationLine && rect.bottom > activationLine;
@@ -2122,6 +2139,7 @@ document.addEventListener("DOMContentLoaded", () => {
     readerViewport.dataset.renderedLanguage === currentLang
   ) {
     currentChapterId = Number(initialChapter.dataset.chapterId);
+    prependPreviousChapter();
     if (window.requestIdleCallback) {
       window.requestIdleCallback(() => appendNextChapters(), { timeout: 1200 });
     } else {

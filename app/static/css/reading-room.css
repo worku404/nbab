@@ -2464,28 +2464,34 @@ html[lang="am"] .upload-eyebrow {
     --preview-heading: #f5d7b5;
     --preview-rule: rgba(255, 255, 255, 0.2);
 }
-[data-preview-theme="sakura"] {
-    --preview-paper: #fff5f7;
-    --preview-ink: #1d1d2f;
-    --preview-heading: #a64757;
-}
-[data-preview-theme="anime"] {
-    --preview-paper: #11151f;
-    --preview-ink: #f2f4fa;
-    --preview-heading: #e8c67a;
-    --preview-rule: rgba(255, 255, 255, 0.2);
-}
 [data-preview-theme="twilight"] {
     --preview-paper: #1e202b;
     --preview-ink: #eae6f3;
     --preview-heading: #f5eedb;
     --preview-rule: rgba(255, 255, 255, 0.2);
 }
-[data-preview-theme="galaxy"] {
-    --preview-paper: #080d1e;
-    --preview-ink: #f3f5ff;
-    --preview-heading: #f4d78e;
-    --preview-rule: rgba(255, 255, 255, 0.2);
+[data-preview-theme="aurora"] {
+    --preview-paper: #121b2d;
+    --preview-ink: #dce8f2;
+    --preview-heading: #5eead4;
+    --preview-rule: rgba(125, 211, 252, 0.32);
+}
+[data-preview-theme="ember"] {
+    --preview-paper: #21161f;
+    --preview-ink: #efe2dc;
+    --preview-heading: #f7a96c;
+    --preview-rule: rgba(247, 169, 108, 0.32);
+}
+[data-preview-theme="camellia"] {
+    --preview-paper: #faf7f2;
+    --preview-ink: #4c4654;
+    --preview-heading: #4f6ec4;
+}
+[data-preview-theme="midnight"] {
+    --preview-paper: #0a1120;
+    --preview-ink: #dce6f2;
+    --preview-heading: #a5b4fc;
+    --preview-rule: rgba(142, 169, 255, 0.3);
 }
 
 .theme-name {

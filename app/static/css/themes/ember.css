@@ -1,0 +1,92 @@
+:root[data-theme="ember"] {
+    color-scheme: dark;
+    --paper: #170f16; --paper-raised: #21161f; --paper-sunk: #2c1d28; --paper-tint: #261923; --spine: #120b11;
+    --ink: #efe2dc; --ink-soft: #d6c3bc; --ink-faint: #e2d3cd; --ink-muted: #ccb7af; --ink-heading: #fce9cc; --ink-bold: #fce9cc; --ink-italic: #ecd4cb;
+    --rule: #422b38; --rule-strong: #664354; --lapis: #f7a96c; --lapis-strong: #fbbe8a; --on-lapis: #29130c; --lapis-wash: rgba(247, 169, 108, 0.16); --lapis-ring: rgba(247, 169, 108, 0.34);
+    --gilt: #f5c26b; --gilt-wash: rgba(245, 194, 107, 0.15); --on-gilt: #291709; --sage: #98c9a3; --sage-wash: rgba(152, 201, 163, 0.14); --heart: #f47b96; --heart-wash: rgba(244, 123, 150, 0.16); --danger: #f88379; --danger-wash: rgba(248, 131, 121, 0.15);
+    --reader-link: #fab57a; --reader-code-bg: #241721; --reader-code-ink: #efe2dc; --reader-code-border: #543646; --reader-quote-bg: #3d1e2b; --reader-quote-text: #f2e5df; --reader-quote-rule: #6e3649;
+    --scrim: rgba(0, 0, 0, 0.72); --shadow-card: 0 4px 16px -6px rgba(0, 0, 0, 0.52); --shadow-float: 0 22px 48px -16px rgba(0, 0, 0, 0.76), 0 4px 14px rgba(0, 0, 0, 0.44); --shadow-book: 8px 14px 28px -8px rgba(0, 0, 0, 0.68); --shadow-press: 0 1px 2px rgba(0, 0, 0, 0.48);
+}
+
+:root[data-theme="ember"] body.reader-page .main-content {
+    line-height: 1.75;
+    letter-spacing: 0.005em;
+    text-rendering: optimizeLegibility;
+}
+
+:root[data-theme="ember"] {
+    --reader-bg-desktop: url("/static/images/themes/ember-desktop.svg");
+    --reader-bg-mobile: url("/static/images/themes/ember-mobile.svg");
+    --reader-background-image: var(--reader-bg-desktop);
+}
+
+@media (max-width: 767px), (max-aspect-ratio: 4 / 3) {
+    :root[data-theme="ember"] { --reader-background-image: var(--reader-bg-mobile); }
+}
+
+:root[data-theme="ember"] body.reader-page .main-content {
+    background-color: var(--paper);
+    background-image: var(--reader-background-image);
+    background-position: center center;
+    background-repeat: no-repeat;
+    background-size: cover;
+}
+
+:root[data-theme="ember"] .reader-controls .control-btn {
+    background: color-mix(in srgb, var(--paper-raised) 90%, transparent);
+    color: var(--ink-soft);
+    border: 1px solid var(--rule-strong);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+}
+
+:root[data-theme="ember"] .reader-controls .control-btn:hover:not(:disabled) {
+    background: var(--lapis-wash);
+    color: var(--ink-heading);
+}
+
+:root[data-theme="ember"] .reader-controls .control-btn:focus-visible {
+    outline: 2px solid var(--lapis);
+    outline-offset: 2px;
+}
+
+:root[data-theme="ember"] .reader-controls .control-btn:disabled { opacity: 0.45; }
+
+:root[data-theme="ember"] .reader-controls .control-btn.liked {
+    color: var(--heart);
+    border-color: var(--heart);
+    background: var(--heart-wash);
+}
+
+:root[data-theme="ember"] .top-bar .icon-btn,
+:root[data-theme="ember"] .top-bar .logo-text,
+:root[data-theme="ember"] .lang-opt { color: var(--ink-soft); }
+
+:root[data-theme="ember"] .top-bar .icon-btn:hover { color: var(--ink-heading); }
+
+:root[data-theme="ember"] .lang-header-btn {
+    border-color: var(--rule-strong);
+    background: var(--paper-raised);
+}
+
+html[lang="am"][data-theme="ember"] .lang-opt[data-lang="am"],
+html[lang="en"][data-theme="ember"] .lang-opt[data-lang="en"] {
+    background: var(--lapis);
+    color: var(--on-lapis);
+}
+
+@media (max-width: 767px) {
+    :root[data-theme="ember"] .reader-controls {
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+    :root[data-theme="ember"] .reader-controls .control-btn {
+        background: var(--paper-raised);
+        box-shadow: none;
+    }
+}

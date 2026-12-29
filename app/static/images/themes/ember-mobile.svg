@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2340" viewBox="0 0 1080 2340">
+  <defs>
+    <linearGradient id="t2m-base" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#050205"/>
+      <stop offset="0.427" stop-color="#080308"/>
+      <stop offset="0.513" stop-color="#11060f"/>
+      <stop offset="0.598" stop-color="#200c19"/>
+      <stop offset="0.662" stop-color="#2f1020"/>
+      <stop offset="0.726" stop-color="#421527"/>
+      <stop offset="0.791" stop-color="#5a1d2d"/>
+      <stop offset="0.855" stop-color="#70242f"/>
+      <stop offset="0.919" stop-color="#852e2d"/>
+      <stop offset="1" stop-color="#96392c"/>
+    </linearGradient>
+    <radialGradient id="t2m-leftGlow" gradientUnits="userSpaceOnUse" cx="0" cy="2100" r="600">
+      <stop offset="0" stop-color="#d97706" stop-opacity="0.76"/>
+      <stop offset="1" stop-color="#d97706" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="t2m-rightShade" gradientUnits="userSpaceOnUse" cx="1080" cy="2250" r="600">
+      <stop offset="0" stop-color="#9f1239" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#9f1239" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1080" height="2340" fill="url(#t2m-base)"/>
+  <rect width="1080" height="2340" fill="url(#t2m-leftGlow)"/>
+  <rect width="1080" height="2340" fill="url(#t2m-rightShade)"/>
+</svg>
