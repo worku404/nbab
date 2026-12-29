@@ -14,7 +14,7 @@ import sys
 from typing import Any, Callable, Optional
 
 from app.services.pdf_jobs import JobStatus, PdfJobError, PdfJobRepository
-from worker.formatter_protocol import TextFormatter
+from worker.formatters.formatter_protocol import TextFormatter
 from worker.language_detection import (
     LANGUAGE_AMHARIC,
     LANGUAGE_ENGLISH,
@@ -125,7 +125,7 @@ def _extract_pdf_page_batch(
 
 
 class PyMuPdfExtractor(PdfExtractor):
-    """Uses examples/pdf_extractor.py + PyMuPDF + Pillow to extract PDFs."""
+    """Uses worker/pdf_extraction/pdf_extractor.py + PyMuPDF + Pillow to extract PDFs."""
 
     def __init__(
         self,
@@ -154,16 +154,16 @@ class PyMuPdfExtractor(PdfExtractor):
     @staticmethod
     def _load_extractor_module():
         repo_root = Path(__file__).resolve().parent.parent.parent
-        module_path = repo_root / "examples" / "pdf_extractor.py"
+        module_path = repo_root / "worker" / "pdf_extraction" / "pdf_extractor.py"
         if not module_path.exists():
             raise PdfExtractionError(f"Extractor script not found: {module_path}")
-        if "examples_pdf_extractor" in sys.modules:
-            return sys.modules["examples_pdf_extractor"]
-        spec = importlib.util.spec_from_file_location("examples_pdf_extractor", module_path)
+        if "worker_pdf_extractor" in sys.modules:
+            return sys.modules["worker_pdf_extractor"]
+        spec = importlib.util.spec_from_file_location("worker_pdf_extractor", module_path)
         if spec is None or spec.loader is None:
-            raise PdfExtractionError("Could not load examples/pdf_extractor.py")
+            raise PdfExtractionError("Could not load worker/pdf_extraction/pdf_extractor.py")
         mod = importlib.util.module_from_spec(spec)
-        sys.modules["examples_pdf_extractor"] = mod
+        sys.modules["worker_pdf_extractor"] = mod
         spec.loader.exec_module(mod)
         return mod
 
