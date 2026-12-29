@@ -10,11 +10,11 @@ from typing import Any, Optional, cast
 from app.services.book_repository import DatabaseBookRepository
 from app.services.pdf_jobs import JobStatus, PdfJobError, PdfJobRepository
 from app.services.storage import ObjectStorage
-from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter
-from worker.chapter_builder import ChapterBuilder
-from worker.chapter_contract import ChapterPart, calculate_source_hash
-from worker.formatter_factory import create_formatter
-from worker.formatter_protocol import MetadataFormatter, TextFormatter, TranslationFormatter
+from worker.chapters.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter
+from worker.chapters.chapter_builder import ChapterBuilder
+from worker.chapters.chapter_contract import ChapterPart, calculate_source_hash
+from worker.formatters.formatter_factory import create_formatter
+from worker.formatters.formatter_protocol import MetadataFormatter, TextFormatter, TranslationFormatter
 from worker.pdf_job_artifacts import PersistedPdfArtifacts, PersistedPdfExtraction
 from worker.stages.s3_extract_pdf import (
     ENGLISH_ONLY_TRANSLATION_ERROR,
