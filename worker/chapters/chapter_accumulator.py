@@ -7,14 +7,14 @@ import logging
 import re
 from typing import Any, Optional, Sequence
 
-from worker.chapter_page_mapping import (
+from worker.chapters.chapter_page_mapping import (
     PageMappedSegment,
     chunk_page_range,
     map_segments_to_pages,
     strip_page_markers,
 )
-from worker.chapter_response_validation import ValidatedSegment
-from worker.formatter_settings import DEFAULT_LOOKAHEAD, PAGE_HINT_SLACK_PAGES
+from worker.chapters.chapter_response_validation import ValidatedSegment
+from worker.formatters.formatter_settings import DEFAULT_LOOKAHEAD, PAGE_HINT_SLACK_PAGES
 from worker.toc_detector import TocEntry
 
 
