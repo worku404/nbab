@@ -444,7 +444,6 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                           ],
                                         ],
                                       ),
-                                    ),
                                     if (done)
                                       Icon(
                                         Icons.check_circle,

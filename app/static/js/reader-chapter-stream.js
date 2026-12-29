@@ -166,12 +166,23 @@
       const key = `${direction}:${anchorId}`;
       if (boundaryRequests.has(key)) return boundaryRequests.get(key);
       const targetId = getAdjacentChapterId(anchorId, direction === "next" ? 1 : -1);
-      if (targetId === null || findChapter(targetId)) return null;
+      if (targetId === null) return null;
 
       const currentRevision = revision;
       const existing = container.querySelector(
         `.chapter-transition[data-direction="${direction}"][data-anchor-chapter-id="${anchorId}"]`,
       );
+      if (findChapter(targetId)) {
+        if (!existing) {
+          const data = chapterCache.get(targetId) || {
+            id: targetId,
+            title: getChapterTitle(targetId),
+          };
+          makeBoundary(direction, anchorId, targetId, "ready", data);
+          updateBoundaryProgress();
+        }
+        return null;
+      }
       if (existing && existing.dataset.state === "error" && !retry) return null;
       const boundary =
         existing || makeBoundary(direction, anchorId, targetId, "loading");
@@ -264,7 +275,18 @@
         .querySelectorAll(
           `.chapter-transition[data-target-chapter-id="${chapterId}"]`,
         )
-        .forEach((boundary) => boundary.remove());
+        .forEach((boundary) => {
+          const indicator = boundary.querySelector(
+            ".chapter-transition-indicator",
+          );
+          indicator.style.setProperty("--transition-progress", "360deg");
+          boundary.classList.add("is-complete");
+          window.setTimeout(() => {
+            if (!boundary.isConnected) return;
+            boundary.classList.add("is-exiting");
+            window.setTimeout(() => boundary.remove(), 280);
+          }, 180);
+        });
     }
 
     function reset() {

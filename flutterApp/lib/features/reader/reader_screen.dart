@@ -3,7 +3,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter/material.dart' as legacy;
+import 'package:flutter/rendering.dart' show RenderBox;
+import 'package:flutter/widgets.dart' show ValueListenableBuilder;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:just_audio/just_audio.dart';
@@ -72,6 +75,8 @@ class _ReaderScreenState extends State<ReaderScreen>
   static const _readerThemeKey = 'nebab_reader_theme';
   static const _readerFontSizeKey = 'nebab_reader_font_size';
   static const _readerFontFamilyKey = 'nebab_reader_font_family';
+  static const _chapterPrefetchThreshold = 0.75;
+  static const _chapterBoundaryRange = 1 - _chapterPrefetchThreshold;
   static const _readerThemeNames = [
     'light',
     'dark',
@@ -87,11 +92,16 @@ class _ReaderScreenState extends State<ReaderScreen>
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late final AudioPlayer _backgroundMusicPlayer;
   final TextEditingController _sidebarFilter = TextEditingController();
+  final GlobalKey _readerViewportKey = GlobalKey();
   late final BookRepository _repository;
   late final ScrollController _scrollController;
   late Map<String, dynamic> _chapterEntry;
   late String _readingLanguage;
   Map<String, dynamic>? _content;
+  final List<_ReaderStreamChapter> _streamChapters = [];
+  final Map<int, _ReaderStreamChapter> _streamChaptersById = {};
+  final Map<String, _ReaderChapterBoundary> _chapterBoundaries = {};
+  final Map<int, Future<Map<String, dynamic>>> _chapterRequests = {};
   String? _error;
   bool _loading = true;
   bool _downloading = false;
@@ -109,6 +119,8 @@ class _ReaderScreenState extends State<ReaderScreen>
   final Set<String> _inlineAssetRetries = {};
   Set<int> _completedChapters = {};
   int _chapterLoadGeneration = 0;
+  int _streamGeneration = 0;
+  double _lastScrollOffset = 0;
 
   double get _fontScale => _fontScaleValues[_fontSizeIndex];
 
@@ -163,6 +175,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _saveTimer?.cancel();
+    _disposeChapterBoundaries();
     unawaited(_persistProgress());
     unawaited(_backgroundMusicPlayer.dispose());
     _sidebarFilter
@@ -310,8 +323,52 @@ class _ReaderScreenState extends State<ReaderScreen>
     );
   }
 
+  void _disposeChapterBoundaries() {
+    for (final boundary in _chapterBoundaries.values) {
+      boundary.progress.dispose();
+    }
+    _chapterBoundaries.clear();
+  }
+
+  void _resetChapterStream() {
+    _streamGeneration++;
+    _disposeChapterBoundaries();
+    _streamChapters.clear();
+    _streamChaptersById.clear();
+    _chapterRequests.clear();
+    _lastScrollOffset = 0;
+  }
+
+  _ReaderStreamChapter _upsertStreamChapter(
+    Map<String, dynamic> entry,
+    Map<String, dynamic> content,
+  ) {
+    final chapterId = entry['id'] as int;
+    final existing = _streamChaptersById[chapterId];
+    if (existing != null) {
+      existing.content = content;
+      existing.entry = entry;
+      return existing;
+    }
+
+    final chapter = _ReaderStreamChapter(entry: entry, content: content);
+    _streamChaptersById[chapterId] = chapter;
+    _streamChapters.add(chapter);
+    _streamChapters.sort((left, right) {
+      final leftIndex = _visibleChapters.indexWhere(
+        (item) => item['id'] == left.entry['id'],
+      );
+      final rightIndex = _visibleChapters.indexWhere(
+        (item) => item['id'] == right.entry['id'],
+      );
+      return leftIndex.compareTo(rightIndex);
+    });
+    return chapter;
+  }
+
   Future<void> _loadChapter() async {
     final requestId = ++_chapterLoadGeneration;
+    _resetChapterStream();
     final entry = _chapterEntry;
     setState(() {
       _loading = true;
@@ -345,6 +402,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       setState(() {
         _content = cached;
         _loading = false;
+        _upsertStreamChapter(entry, cached);
       });
       _restoreScrollPosition(requestId);
       if (widget.api.isConfigured) unawaited(_refreshChapter(requestId));
@@ -379,6 +437,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         _content = content;
         _loading = false;
         _error = null;
+        _upsertStreamChapter(_chapterEntry, content);
       });
       _restoreScrollPosition(requestId);
     } on Exception catch (error) {
@@ -408,14 +467,574 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   void _onScroll() {
+    _handleChapterStreamScroll();
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 700), _persistProgress);
+  }
+
+  RenderBox? _renderBox(GlobalKey key) {
+    final renderObject = key.currentContext?.findRenderObject();
+    return renderObject is RenderBox && renderObject.hasSize
+        ? renderObject
+        : null;
+  }
+
+  double _chapterProgress(_ReaderStreamChapter chapter) {
+    if (!_scrollController.hasClients) return 0;
+    final viewport = _renderBox(_readerViewportKey);
+    final chapterBox = _renderBox(chapter.key);
+    if (viewport == null || chapterBox == null) return 0;
+    final viewportTop = viewport.localToGlobal(Offset.zero).dy;
+    final chapterTop =
+        _scrollController.offset +
+        chapterBox.localToGlobal(Offset.zero).dy -
+        viewportTop;
+    final viewportHeight = _scrollController.position.viewportDimension;
+    final scrollableHeight = chapterBox.size.height - viewportHeight;
+    if (scrollableHeight <= 0) {
+      final visibleTravel =
+          viewportHeight - (chapterBox.localToGlobal(Offset.zero).dy - viewportTop);
+      return (visibleTravel / (chapterBox.size.height + viewportHeight))
+          .clamp(0.0, 1.0)
+          .toDouble();
+    }
+    return ((_scrollController.offset - chapterTop) / scrollableHeight)
+        .clamp(0.0, 1.0)
+        .toDouble();
+  }
+
+  _ReaderStreamChapter? _activeChapterAtScrollPosition() {
+    final viewport = _renderBox(_readerViewportKey);
+    if (viewport == null) return null;
+    final viewportTop = viewport.localToGlobal(Offset.zero).dy;
+    final activationLine =
+        viewportTop + (_scrollController.position.viewportDimension * 0.5).clamp(0, 360);
+    _ReaderStreamChapter? nearest;
+    var nearestDistance = double.infinity;
+    for (final chapter in _streamChapters) {
+      final box = _renderBox(chapter.key);
+      if (box == null) continue;
+      final top = box.localToGlobal(Offset.zero).dy;
+      final bottom = top + box.size.height;
+      if (top <= activationLine && bottom > activationLine) return chapter;
+      final distance = (top - activationLine).abs();
+      if (distance < nearestDistance) {
+        nearest = chapter;
+        nearestDistance = distance;
+      }
+    }
+    return nearest;
+  }
+
+  void _handleChapterStreamScroll() {
+    if (!_scrollController.hasClients || _streamChapters.isEmpty) return;
+    final offset = _scrollController.offset;
+    final scrollingUp = offset < _lastScrollOffset;
+    _lastScrollOffset = offset;
+
+    final activeChapter = _activeChapterAtScrollPosition();
+    if (activeChapter == null) return;
+    final activeId = activeChapter.entry['id'] as int;
+    if (_chapterEntry['id'] != activeId) {
+      _chapterLoadGeneration++;
+      setState(() {
+        _chapterEntry = activeChapter.entry;
+        _content = activeChapter.content;
+        _error = null;
+        _languageUnavailable = false;
+      });
+      _finishBoundaryForChapter(activeId);
+      _saveTimer?.cancel();
+      unawaited(_persistProgress());
+    }
+
+    final progress = _chapterProgress(activeChapter);
+    if (scrollingUp && progress <= _chapterBoundaryRange) {
+      unawaited(_loadAdjacentChapter(activeChapter, previous: true));
+    } else if (!scrollingUp && progress >= _chapterPrefetchThreshold) {
+      unawaited(_loadAdjacentChapter(activeChapter, previous: false));
+    }
+    _updateChapterBoundaryProgress();
+  }
+
+  String _boundaryKey(int anchorId, {required bool previous}) =>
+      '$anchorId:${previous ? 'previous' : 'next'}';
+
+  Map<String, dynamic>? _adjacentChapterEntry(
+    _ReaderStreamChapter anchor, {
+    required bool previous,
+  }) {
+    final chapters = _visibleChapters;
+    final index = chapters.indexWhere((item) => item['id'] == anchor.entry['id']);
+    final targetIndex = index + (previous ? -1 : 1);
+    if (index < 0 || targetIndex < 0 || targetIndex >= chapters.length) {
+      return null;
+    }
+    return chapters[targetIndex];
+  }
+
+  Future<Map<String, dynamic>> _fetchAdjacentChapter(
+    Map<String, dynamic> entry,
+  ) async {
+    final chapterId = entry['id'] as int;
+    final pending = _chapterRequests[chapterId];
+    if (pending != null) return pending;
+
+    final request = () async {
+      final cached = await widget.database.getChapter(
+        widget.accountId,
+        widget.bookSlug,
+        chapterId,
+        entry['language'] as String,
+      );
+      if (cached != null) return cached;
+      if (!widget.api.isConfigured) {
+        throw const ApiException('This chapter is not saved for offline reading.');
+      }
+      return _repository.refreshChapter(
+        accountId: widget.accountId,
+        slug: widget.bookSlug,
+        chapter: entry,
+      );
+    }();
+    _chapterRequests[chapterId] = request;
+    try {
+      return await request;
+    } finally {
+      if (identical(_chapterRequests[chapterId], request)) {
+        _chapterRequests.remove(chapterId);
+      }
+    }
+  }
+
+  Future<void> _loadAdjacentChapter(
+    _ReaderStreamChapter anchor, {
+    required bool previous,
+    bool retry = false,
+  }) async {
+    final target = _adjacentChapterEntry(anchor, previous: previous);
+    if (target == null) return;
+    final anchorId = anchor.entry['id'] as int;
+    final targetId = target['id'] as int;
+    final key = _boundaryKey(anchorId, previous: previous);
+    var boundary = _chapterBoundaries[key];
+    if (boundary?.isLoading == true) return;
+    if (boundary?.error != null && !retry) return;
+
+    final targetAlreadyLoaded = _streamChaptersById[targetId];
+    final anchorTop = previous ? _renderBox(anchor.key)?.localToGlobal(Offset.zero).dy : null;
+    if (targetAlreadyLoaded != null && boundary != null && !boundary.isExiting) {
+      boundary.progress.value = _boundaryProgress(anchor, previous: previous);
+      return;
+    }
+    if (boundary == null) {
+      boundary = _ReaderChapterBoundary(
+        anchorId: anchorId,
+        targetId: targetId,
+        previous: previous,
+      );
+      _chapterBoundaries[key] = boundary;
+    }
+    boundary.completionGeneration++;
+    boundary
+      ..isLoading = targetAlreadyLoaded == null
+      ..error = null
+      ..isExiting = false;
+    if (targetAlreadyLoaded != null) {
+      boundary.progress.value = _boundaryProgress(
+        anchor,
+        previous: previous,
+      );
+      if (mounted) setState(() {});
+      return;
+    }
+    if (mounted) setState(() {});
+    if (previous && anchorTop != null) {
+      _preserveStreamAnchor(anchor, anchorTop);
+    }
+
+    final generation = _streamGeneration;
+    try {
+      final content = await _fetchAdjacentChapter(target);
+      if (!mounted || generation != _streamGeneration) return;
+      final beforeTop = previous
+          ? _renderBox(anchor.key)?.localToGlobal(Offset.zero).dy
+          : null;
+      setState(() {
+        _upsertStreamChapter(target, content);
+        boundary!
+          ..isLoading = false
+          ..error = null;
+      });
+      if (previous && beforeTop != null) {
+        _preserveStreamAnchor(anchor, beforeTop);
+      }
+      boundary.progress.value = _boundaryProgress(anchor, previous: previous);
+    } on Exception catch (error) {
+      if (!mounted || generation != _streamGeneration) return;
+      setState(() {
+        boundary!
+          ..isLoading = false
+          ..error = friendlyApiError(error, widget.language);
+      });
+    }
+  }
+
+  void _preserveStreamAnchor(_ReaderStreamChapter anchor, double previousTop) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final nextTop = _renderBox(anchor.key)?.localToGlobal(Offset.zero).dy;
+      if (nextTop == null) return;
+      final shift = nextTop - previousTop;
+      if (shift.abs() > 0.5) {
+        _scrollController.jumpTo(
+          (_scrollController.offset + shift)
+              .clamp(0.0, _scrollController.position.maxScrollExtent)
+              .toDouble(),
+        );
+      }
+    });
+  }
+
+  double _boundaryProgress(
+    _ReaderStreamChapter anchor, {
+    required bool previous,
+  }) {
+    final progress = _chapterProgress(anchor);
+    return previous
+        ? ((_chapterBoundaryRange - progress) / _chapterBoundaryRange)
+              .clamp(0.0, 1.0)
+              .toDouble()
+        : ((progress - _chapterPrefetchThreshold) / _chapterBoundaryRange)
+              .clamp(0.0, 1.0)
+              .toDouble();
+  }
+
+  void _updateChapterBoundaryProgress() {
+    for (final boundary in _chapterBoundaries.values) {
+      if (boundary.error != null || boundary.isExiting) {
+        continue;
+      }
+      final anchor = _streamChaptersById[boundary.anchorId];
+      if (anchor != null) {
+        final progress = _boundaryProgress(
+          anchor,
+          previous: boundary.previous,
+        );
+        boundary.progress.value = boundary.isLoading
+            ? progress.clamp(0.0, 0.94).toDouble()
+            : progress;
+      }
+    }
+  }
+
+  void _finishBoundaryForChapter(int chapterId) {
+    for (final boundary in _chapterBoundaries.values) {
+      if (boundary.targetId != chapterId || boundary.isLoading) continue;
+      final generation = ++boundary.completionGeneration;
+      boundary
+        ..progress.value = 1;
+      Future<void>.delayed(const Duration(milliseconds: 180), () {
+        if (!mounted ||
+            boundary.completionGeneration != generation ||
+            _chapterEntry['id'] != chapterId) {
+          return;
+        }
+        setState(() => boundary.isExiting = true);
+      });
+    }
+  }
+
+  List<Widget> _buildChapterStream(
+    BuildContext readerContext,
+    ReaderPalette palette,
+  ) {
+    final children = <Widget>[];
+    for (final chapter in _streamChapters) {
+      final chapterId = chapter.entry['id'] as int;
+      final previousBoundary = _chapterBoundaries[
+        _boundaryKey(chapterId, previous: true)
+      ];
+      if (previousBoundary != null) {
+        children.add(_buildChapterBoundary(previousBoundary, palette));
+      }
+      children.add(_buildChapterStreamCard(readerContext, chapter, palette));
+      final nextBoundary = _chapterBoundaries[
+        _boundaryKey(chapterId, previous: false)
+      ];
+      if (nextBoundary != null) {
+        children.add(_buildChapterBoundary(nextBoundary, palette));
+      }
+    }
+    return children;
+  }
+
+  Widget _buildChapterStreamCard(
+    BuildContext readerContext,
+    _ReaderStreamChapter chapter,
+    ReaderPalette palette,
+  ) {
+    final theme = Theme.of(readerContext);
+    final colors = theme.colorScheme;
+    final chapterId = chapter.entry['id'] as int;
+    final isActive = chapterId == _chapterEntry['id'];
+    final isAmharic = _readingLanguage == 'am';
+    final title =
+        (chapter.content['title'] as String? ??
+                chapter.entry['title'] as String? ??
+                '')
+            .trim();
+    final body = chapter.content['body_markdown'] as String? ?? '';
+    final styleSheet = MarkdownStyleSheet.fromTheme(
+      legacy.Theme.of(readerContext),
+    ).copyWith(
+      p: TextStyle(
+        color: colors.onSurface,
+        fontFamily: _sansFont ? 'sans-serif' : 'serif',
+        fontSize: 18 * _fontScale,
+        height: 1.75,
+      ),
+      h1: TextStyle(
+        color: palette.heading,
+        fontFamily: 'serif',
+        fontSize: 30 * _fontScale,
+        height: 1.25,
+      ),
+      h2: TextStyle(
+        color: palette.heading,
+        fontFamily: 'serif',
+        fontSize: 25 * _fontScale,
+        height: 1.3,
+      ),
+      h3: TextStyle(
+        color: palette.heading,
+        fontFamily: 'serif',
+        fontSize: 21 * _fontScale,
+        height: 1.35,
+      ),
+      strong: TextStyle(color: palette.inkBold, fontWeight: FontWeight.w700),
+      blockquote: TextStyle(
+        color: palette.quoteText,
+        fontFamily: _sansFont ? 'sans-serif' : 'serif',
+        fontSize: 18 * _fontScale,
+        height: 1.75,
+      ),
+      blockquotePadding: const EdgeInsets.fromLTRB(18, 9, 18, 9),
+      blockquoteDecoration: BoxDecoration(
+        color: palette.quoteBackground,
+        border: Border(left: BorderSide(color: palette.gilt, width: 3)),
+        borderRadius: const BorderRadius.horizontal(right: Radius.circular(8)),
+      ),
+      a: TextStyle(color: palette.link),
+      listBullet: TextStyle(color: palette.inkSoft, fontSize: 18 * _fontScale),
+      code: TextStyle(
+        color: palette.codeInk,
+        fontFamily: 'monospace',
+        fontSize: 15 * _fontScale,
+        height: 1.45,
+        backgroundColor: palette.codeBackground,
+      ),
+      codeblockPadding: const EdgeInsets.all(14),
+      codeblockDecoration: BoxDecoration(
+        color: palette.codeBackground,
+        border: Border.all(color: palette.codeBorder),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      tableHead: TextStyle(
+        color: palette.inkBold,
+        fontFamily: _sansFont ? 'sans-serif' : 'serif',
+        fontSize: 15 * _fontScale,
+        fontWeight: FontWeight.w700,
+        height: 1.45,
+      ),
+      tableBody: TextStyle(
+        color: palette.ink,
+        fontFamily: _sansFont ? 'sans-serif' : 'serif',
+        fontSize: 15 * _fontScale,
+        height: 1.45,
+      ),
+      tableBorder: TableBorder.all(color: palette.ruleStrong, width: 0.8),
+      tableCellsPadding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 9,
+      ),
+    );
+
+    return Column(
+      key: chapter.key,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+          Row(
+            children: [
+              Text(
+                '${localized(widget.language, 'CHAPTER', 'ምዕራፍ')} $chapterId',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: colors.primary,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: isAmharic ? 0 : 1.2,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Container(width: 42, height: 1.5, color: colors.secondary),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Text(
+            title.isEmpty ? 'Chapter $chapterId' : title,
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontFamily: 'serif',
+              fontSize: 36,
+              height: isAmharic ? 1.32 : 1.12,
+              letterSpacing: isAmharic ? 0 : -0.8,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 22),
+            child: Divider(height: 1, color: colors.outline),
+          ),
+          legacy.Material(
+            type: legacy.MaterialType.transparency,
+            child: _markdownSections(readerContext, body, styleSheet, palette),
+          ),
+          if (isActive && _error != null && !_loading) ...[
+            const SizedBox(height: 16),
+            Text(
+              localized(
+                widget.language,
+                'Showing the saved copy. Could not check for updates.',
+                'የተቀመጠውን ቅጂ እያሳየ ነው። ዝመና ማረጋገጥ አልተቻለም።',
+              ),
+              style: theme.textTheme.labelMedium,
+            ),
+          ],
+      ],
+    );
+  }
+
+  Widget _buildChapterBoundary(
+    _ReaderChapterBoundary boundary,
+    ReaderPalette palette,
+  ) {
+    final target = _visibleChapters.firstWhere(
+      (item) => item['id'] == boundary.targetId,
+    );
+    final targetTitle =
+        (target['title'] as String? ?? '').trim().isEmpty
+        ? localized(
+            widget.language,
+            'Chapter ${boundary.targetId}',
+            'ምዕራፍ ${boundary.targetId}',
+          )
+        : (target['title'] as String).trim();
+    final colors = Theme.of(context).colorScheme;
+    final exiting = boundary.isExiting;
+
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeInOutCubic,
+      alignment: Alignment.topCenter,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: exiting ? 12 : 24),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeInOutCubic,
+          height: exiting ? 0 : 82,
+          padding: exiting ? EdgeInsets.zero : const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: exiting ? Colors.transparent : palette.raised.withValues(alpha: 0.92),
+            border: Border.all(
+              color: exiting
+                  ? Colors.transparent
+                  : boundary.error != null
+                  ? colors.error.withValues(alpha: 0.65)
+                  : colors.outline,
+            ),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          clipBehavior: Clip.hardEdge,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 180),
+            opacity: exiting ? 0 : 1,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        boundary.error != null
+                            ? boundary.error!
+                            : localized(
+                                widget.language,
+                                boundary.previous
+                                    ? 'Previous chapter'
+                                    : 'Next chapter',
+                                boundary.previous ? 'ቀዳሚ ምዕራፍ' : 'ቀጣይ ምዕራፍ',
+                              ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: boundary.error != null
+                              ? colors.error
+                              : colors.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        targetTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontFamily: 'serif',
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 14),
+                if (boundary.error != null)
+                  TextButton(
+                    onPressed: () {
+                      final anchor = _streamChaptersById[boundary.anchorId];
+                      if (anchor != null) {
+                        unawaited(
+                          _loadAdjacentChapter(
+                            anchor,
+                            previous: boundary.previous,
+                            retry: true,
+                          ),
+                        );
+                      }
+                    },
+                    child: Text(localized(widget.language, 'Retry', 'እንደገና')),
+                  )
+                else
+                  _ChapterBoundaryIndicator(
+                    progress: boundary.progress,
+                    previous: boundary.previous,
+                    color: colors.primary,
+                    trackColor: colors.outline,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _persistProgress() async {
     if (!_scrollController.hasClients) return;
     final maxExtent = _scrollController.position.maxScrollExtent;
-    final fraction = maxExtent <= 0
+    final id = _chapterEntry['id'] as int;
+    final activeChapter = _streamChaptersById[id];
+    final fraction = activeChapter != null
+        ? _chapterProgress(activeChapter)
+        : maxExtent <= 0
         ? 0.0
         : (_scrollController.offset / maxExtent).clamp(0.0, 1.0).toDouble();
     final language = _chapterEntry['language'] as String;
@@ -427,7 +1046,6 @@ class _ReaderScreenState extends State<ReaderScreen>
     final completed = previous?['completed_chapters'] is Set<int>
         ? Set<int>.from(previous!['completed_chapters'] as Set<int>)
         : <int>{};
-    final id = _chapterEntry['id'] as int;
     if (fraction >= 0.98) completed.add(id);
     await widget.database.saveProgress(
       accountId: widget.accountId,
@@ -497,6 +1115,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (!mounted) return;
     final nextLanguage = chapter['language'] as String? ?? _readingLanguage;
     final languageChanged = nextLanguage != _readingLanguage;
+    _resetChapterStream();
     setState(() {
       _chapterEntry = chapter;
       _readingLanguage = nextLanguage;
@@ -508,12 +1127,6 @@ class _ReaderScreenState extends State<ReaderScreen>
     });
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
     await _loadChapter();
-  }
-
-  Future<void> _changeChapter(int index) async {
-    final chapters = _visibleChapters;
-    if (index < 0 || index >= chapters.length) return;
-    await _selectChapter(chapters[index]);
   }
 
   Future<void> _switchLanguage(String language) async {
@@ -548,6 +1161,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       final completed = progress?['completed_chapters'];
       final missingChapter = Map<String, dynamic>.from(_chapterEntry)
         ..['language'] = language;
+      _resetChapterStream();
       setState(() {
         _chapterEntry = missingChapter;
         _readingLanguage = language;
@@ -1634,12 +2248,8 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   @override
   Widget build(BuildContext context) {
-    final index = _chapterIndex;
-    final chapters = _visibleChapters;
-    final body = _content?['body_markdown'] as String? ?? '';
     final readerTheme = ReaderThemes.themeData(_activeReaderTheme);
     final readerPalette = ReaderThemes.of(_activeReaderTheme);
-    final isAmharic = _readingLanguage == 'am';
 
     return Theme(
       data: readerTheme,
@@ -1786,362 +2396,31 @@ class _ReaderScreenState extends State<ReaderScreen>
                               )
                             : Stack(
                                 children: [
-                                  Scrollbar(
-                                    controller: _scrollController,
-                                    child: SingleChildScrollView(
+                                  SizedBox.expand(
+                                    key: _readerViewportKey,
+                                    child: Scrollbar(
                                       controller: _scrollController,
-                                      padding: const EdgeInsets.fromLTRB(
-                                        22,
-                                        42,
-                                        22,
-                                        112,
-                                      ),
-                                      child: Center(
-                                        child: ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            maxWidth: 672,
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.stretch,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  Text(
-                                                    '${localized(widget.language, 'CHAPTER', 'ምዕራፍ')} ${_chapterEntry['id']}',
-                                                    style: readerTheme
-                                                        .textTheme
-                                                        .labelLarge
-                                                        ?.copyWith(
-                                                          color: colors.primary,
-                                                          fontWeight:
-                                                              FontWeight.w800,
-                                                          letterSpacing:
-                                                              isAmharic
-                                                              ? 0
-                                                              : 1.2,
-                                                        ),
-                                                  ),
-                                                  const SizedBox(width: 12),
-                                                  Container(
-                                                    width: 42,
-                                                    height: 1.5,
-                                                    color: colors.secondary,
-                                                  ),
-                                                ],
+                                      child: SingleChildScrollView(
+                                        controller: _scrollController,
+                                        padding: const EdgeInsets.fromLTRB(
+                                          22,
+                                          42,
+                                          22,
+                                          112,
+                                        ),
+                                        child: Center(
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              maxWidth: 672,
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: _buildChapterStream(
+                                                readerContext,
+                                                readerPalette,
                                               ),
-                                              const SizedBox(height: 18),
-                                              Text(
-                                                _chapterTitle,
-                                                style: readerTheme
-                                                    .textTheme
-                                                    .headlineSmall
-                                                    ?.copyWith(
-                                                      fontFamily: 'serif',
-                                                      fontSize: 36,
-                                                      height: isAmharic
-                                                          ? 1.32
-                                                          : 1.12,
-                                                      letterSpacing: isAmharic
-                                                          ? 0
-                                                          : -0.8,
-                                                      fontWeight:
-                                                          FontWeight.w500,
-                                                    ),
-                                              ),
-                                              Padding(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      vertical: 22,
-                                                    ),
-                                                child: Divider(
-                                                  height: 1,
-                                                  color: colors.outline,
-                                                ),
-                                              ),
-                                              if (_loading)
-                                                const LinearProgressIndicator(
-                                                  minHeight: 2,
-                                                ),
-                                              legacy.Material(
-                                                type: legacy
-                                                    .MaterialType
-                                                    .transparency,
-                                                child: _markdownSections(
-                                                  readerContext,
-                                                  body,
-                                                  MarkdownStyleSheet.fromTheme(
-                                                    legacy.Theme.of(
-                                                      readerContext,
-                                                    ),
-                                                  ).copyWith(
-                                                    p: TextStyle(
-                                                      color: colors.onSurface,
-                                                      fontFamily: _sansFont
-                                                          ? 'sans-serif'
-                                                          : 'serif',
-                                                      fontSize: 18 * _fontScale,
-                                                      height: 1.75,
-                                                    ),
-                                                    h1: TextStyle(
-                                                      color:
-                                                          readerPalette.heading,
-                                                      fontFamily: 'serif',
-                                                      fontSize: 30 * _fontScale,
-                                                      height: 1.25,
-                                                    ),
-                                                    h2: TextStyle(
-                                                      color:
-                                                          readerPalette.heading,
-                                                      fontFamily: 'serif',
-                                                      fontSize: 25 * _fontScale,
-                                                      height: 1.3,
-                                                    ),
-                                                    h3: TextStyle(
-                                                      color:
-                                                          readerPalette.heading,
-                                                      fontFamily: 'serif',
-                                                      fontSize: 21 * _fontScale,
-                                                      height: 1.35,
-                                                    ),
-                                                    strong: TextStyle(
-                                                      color:
-                                                          readerPalette.inkBold,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                    ),
-                                                    h4: TextStyle(
-                                                      color:
-                                                          readerPalette.heading,
-                                                      fontFamily: 'serif',
-                                                      fontSize: 19 * _fontScale,
-                                                      height: 1.4,
-                                                    ),
-                                                    h5: TextStyle(
-                                                      color:
-                                                          readerPalette.heading,
-                                                      fontFamily: 'serif',
-                                                      fontSize: 18 * _fontScale,
-                                                      height: 1.4,
-                                                    ),
-                                                    h6: TextStyle(
-                                                      color:
-                                                          readerPalette.heading,
-                                                      fontFamily: 'serif',
-                                                      fontSize: 17 * _fontScale,
-                                                      height: 1.4,
-                                                    ),
-                                                    em: TextStyle(
-                                                      color: readerPalette
-                                                          .inkItalic,
-                                                      fontStyle:
-                                                          FontStyle.italic,
-                                                    ),
-                                                    del: TextStyle(
-                                                      color:
-                                                          readerPalette.inkSoft,
-                                                      decoration: TextDecoration
-                                                          .lineThrough,
-                                                    ),
-                                                    blockquote: TextStyle(
-                                                      color: readerPalette
-                                                          .quoteText,
-                                                      fontFamily: _sansFont
-                                                          ? 'sans-serif'
-                                                          : 'serif',
-                                                      fontSize: 18 * _fontScale,
-                                                      height: 1.75,
-                                                    ),
-                                                    blockquotePadding:
-                                                        const EdgeInsets.fromLTRB(
-                                                          18,
-                                                          9,
-                                                          18,
-                                                          9,
-                                                        ),
-                                                    blockquoteDecoration: BoxDecoration(
-                                                      color: readerPalette
-                                                          .quoteBackground,
-                                                      border: Border(
-                                                        left: BorderSide(
-                                                          color: readerPalette
-                                                              .gilt,
-                                                          width: 3,
-                                                        ),
-                                                      ),
-                                                      borderRadius:
-                                                          const BorderRadius.horizontal(
-                                                            right:
-                                                                Radius.circular(
-                                                                  8,
-                                                                ),
-                                                          ),
-                                                    ),
-                                                    a: TextStyle(
-                                                      color: readerPalette.link,
-                                                    ),
-                                                    listBullet: TextStyle(
-                                                      color:
-                                                          readerPalette.inkSoft,
-                                                      fontSize: 18 * _fontScale,
-                                                    ),
-                                                    code: TextStyle(
-                                                      color:
-                                                          readerPalette.codeInk,
-                                                      fontFamily: 'monospace',
-                                                      fontSize: 15 * _fontScale,
-                                                      height: 1.45,
-                                                      backgroundColor:
-                                                          readerPalette
-                                                              .codeBackground,
-                                                    ),
-                                                    codeblockPadding:
-                                                        const EdgeInsets.all(
-                                                          14,
-                                                        ),
-                                                    codeblockDecoration:
-                                                        BoxDecoration(
-                                                          color: readerPalette
-                                                              .codeBackground,
-                                                          border: Border.all(
-                                                            color: readerPalette
-                                                                .codeBorder,
-                                                          ),
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                8,
-                                                              ),
-                                                        ),
-                                                    horizontalRuleDecoration:
-                                                        BoxDecoration(
-                                                          border: Border(
-                                                            top: BorderSide(
-                                                              color: readerPalette
-                                                                  .ruleStrong,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                    tableHead: TextStyle(
-                                                      color:
-                                                          readerPalette.inkBold,
-                                                      fontFamily: _sansFont
-                                                          ? 'sans-serif'
-                                                          : 'serif',
-                                                      fontSize: 15 * _fontScale,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      height: 1.45,
-                                                    ),
-                                                    tableBody: TextStyle(
-                                                      color: readerPalette.ink,
-                                                      fontFamily: _sansFont
-                                                          ? 'sans-serif'
-                                                          : 'serif',
-                                                      fontSize: 15 * _fontScale,
-                                                      height: 1.45,
-                                                    ),
-                                                    tableHeadAlign:
-                                                        TextAlign.start,
-                                                    tablePadding:
-                                                        const EdgeInsets.only(
-                                                          bottom: 10,
-                                                        ),
-                                                    tableBorder:
-                                                        TableBorder.all(
-                                                          color: readerPalette
-                                                              .ruleStrong,
-                                                          width: 0.8,
-                                                        ),
-                                                    tableColumnWidth:
-                                                        const IntrinsicColumnWidth(),
-                                                    tableScrollbarThumbVisibility:
-                                                        true,
-                                                    tableCellsPadding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 12,
-                                                          vertical: 9,
-                                                        ),
-                                                    tableHeadCellsDecoration:
-                                                        BoxDecoration(
-                                                          color: readerPalette
-                                                              .sunk,
-                                                        ),
-                                                    tableCellsDecoration:
-                                                        BoxDecoration(
-                                                          color: readerPalette
-                                                              .raised,
-                                                        ),
-                                                  ),
-                                                  readerPalette,
-                                                ),
-                                              ),
-                                              if (_error != null &&
-                                                  !_loading) ...[
-                                                const SizedBox(height: 16),
-                                                Text(
-                                                  localized(
-                                                    widget.language,
-                                                    'Showing the saved copy. Could not check for updates.',
-                                                    'የተቀመጠውን ቅጂ እያሳየ ነው። ዝመና ማረጋገጥ አልተቻለም።',
-                                                  ),
-                                                  style: readerTheme
-                                                      .textTheme
-                                                      .labelMedium,
-                                                ),
-                                              ],
-                                              const SizedBox(height: 28),
-                                              Row(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment
-                                                        .spaceBetween,
-                                                children: [
-                                                  TextButton.icon(
-                                                    onPressed: index > 0
-                                                        ? () => _changeChapter(
-                                                            index - 1,
-                                                          )
-                                                        : null,
-                                                    icon: const Icon(
-                                                      Icons.arrow_back,
-                                                    ),
-                                                    label: Text(
-                                                      localized(
-                                                        widget.language,
-                                                        'Previous',
-                                                        'ቀዳሚ',
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  Text(
-                                                    '${index < 0 ? 0 : index + 1} / ${chapters.length}',
-                                                    style: readerTheme
-                                                        .textTheme
-                                                        .labelMedium,
-                                                  ),
-                                                  TextButton.icon(
-                                                    onPressed:
-                                                        index >= 0 &&
-                                                            index <
-                                                                chapters.length -
-                                                                    1
-                                                        ? () => _changeChapter(
-                                                            index + 1,
-                                                          )
-                                                        : null,
-                                                    icon: const Icon(
-                                                      Icons.arrow_forward,
-                                                    ),
-                                                    label: Text(
-                                                      localized(
-                                                        widget.language,
-                                                        'Next',
-                                                        'ቀጣይ',
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -2198,6 +2477,74 @@ class _AppearanceGroupLabel extends StatelessWidget {
       fontWeight: FontWeight.w700,
     ),
   );
+}
+
+class _ReaderStreamChapter {
+  _ReaderStreamChapter({required this.entry, required this.content});
+
+  Map<String, dynamic> entry;
+  Map<String, dynamic> content;
+  final GlobalKey key = GlobalKey();
+}
+
+class _ReaderChapterBoundary {
+  _ReaderChapterBoundary({
+    required this.anchorId,
+    required this.targetId,
+    required this.previous,
+  });
+
+  final int anchorId;
+  final int targetId;
+  final bool previous;
+  final ValueNotifier<double> progress = ValueNotifier(0);
+  bool isLoading = true;
+  String? error;
+  bool isExiting = false;
+  int completionGeneration = 0;
+}
+
+class _ChapterBoundaryIndicator extends StatelessWidget {
+  const _ChapterBoundaryIndicator({
+    required this.progress,
+    required this.previous,
+    required this.color,
+    required this.trackColor,
+  });
+
+  final ValueListenable<double> progress;
+  final bool previous;
+  final Color color;
+  final Color trackColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final arrow = previous ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded;
+    return ValueListenableBuilder<double>(
+      valueListenable: progress,
+      builder: (context, value, _) => TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: value),
+        duration: const Duration(milliseconds: 90),
+        curve: Curves.easeOut,
+        builder: (context, animatedProgress, _) => SizedBox(
+          width: 48,
+          height: 48,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              CircularProgressIndicator(
+                value: animatedProgress,
+                strokeWidth: 3,
+                color: color,
+                backgroundColor: trackColor.withValues(alpha: 0.5),
+              ),
+              Icon(arrow, size: 18, color: color),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _ReaderThemeOption extends StatelessWidget {

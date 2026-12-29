@@ -1130,7 +1130,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function createChapterCard(data, headingTag = "h2") {
     const chapter = document.createElement("section");
-    chapter.className = "reader-chapter";
+    chapter.className =
+      headingTag === "h1"
+        ? "reader-chapter"
+        : "reader-chapter reader-chapter--continued";
     chapter.dataset.chapterId = String(data.id);
     chapter.dataset.title = data.title;
     chapter.dataset.languageMissing = String(

@@ -2273,18 +2273,25 @@ html[lang="am"] .upload-eyebrow {
 
 /* --- Continuous Reader Stream + Background Music --- */
 .reader-stream {
+    --reader-stream-gap: clamp(2.5rem, 6vw, 4.5rem);
     display: flex;
     flex-direction: column;
-    gap: clamp(2.5rem, 6vw, 4.5rem);
+    gap: var(--reader-stream-gap);
 }
 
 .reader-chapter {
     scroll-margin-block: 1.5rem;
 }
 
-.reader-chapter + .reader-chapter {
+.reader-chapter--continued {
     padding-top: clamp(1.5rem, 4vw, 2.5rem);
     border-top: 1px solid var(--rule);
+}
+
+@property --transition-progress {
+    syntax: "<angle>";
+    inherits: false;
+    initial-value: 0deg;
 }
 
 .chapter-transition {
@@ -2294,6 +2301,7 @@ html[lang="am"] .upload-eyebrow {
     gap: 1rem;
     width: min(100%, 38rem);
     min-height: 92px;
+    max-height: 180px;
     margin-inline: auto;
     padding: 1rem 1.25rem;
     border: 1px solid var(--rule);
@@ -2301,6 +2309,15 @@ html[lang="am"] .upload-eyebrow {
     background: color-mix(in srgb, var(--paper-raised) 88%, transparent);
     box-shadow: var(--shadow-card);
     text-align: start;
+    overflow: hidden;
+    opacity: 1;
+    transition:
+        max-height 260ms ease,
+        min-height 260ms ease,
+        padding-block 260ms ease,
+        border-width 260ms ease,
+        margin-block-start 260ms ease,
+        opacity 180ms ease;
 }
 
 .chapter-transition-copy {
@@ -2323,6 +2340,7 @@ html[lang="am"] .upload-eyebrow {
 }
 
 .chapter-transition-indicator {
+    --transition-progress: 0deg;
     position: relative;
     display: grid;
     flex: 0 0 54px;
@@ -2332,9 +2350,10 @@ html[lang="am"] .upload-eyebrow {
     border-radius: 50%;
     background: conic-gradient(
         from -90deg,
-        var(--lapis) 0deg var(--transition-progress, 0deg),
-        var(--rule) var(--transition-progress, 0deg) 360deg
+        var(--lapis) 0deg var(--transition-progress),
+        var(--rule) var(--transition-progress) 360deg
     );
+    transition: --transition-progress 120ms linear;
 }
 
 .chapter-transition-indicator::before {
@@ -2361,6 +2380,10 @@ html[lang="am"] .upload-eyebrow {
     animation: chapter-boundary-loading 900ms linear infinite;
 }
 
+.chapter-transition.is-complete .chapter-transition-indicator {
+    transition-duration: 180ms;
+}
+
 @keyframes chapter-boundary-loading {
     to { transform: rotate(360deg); }
 }
@@ -2379,6 +2402,26 @@ html[lang="am"] .upload-eyebrow {
     width: auto;
     aspect-ratio: auto;
     background: transparent;
+}
+
+.chapter-transition.is-exiting {
+    min-height: 0;
+    max-height: 0;
+    margin-block-start: calc(0px - var(--reader-stream-gap));
+    margin-block-end: 0;
+    padding-block: 0;
+    border-width: 0;
+    opacity: 0;
+}
+
+.chapter-transition.is-exiting .chapter-transition-copy,
+.chapter-transition.is-exiting .chapter-transition-indicator {
+    opacity: 0;
+}
+
+.chapter-transition.is-exiting .chapter-transition-copy,
+.chapter-transition.is-exiting .chapter-transition-indicator {
+    transition: opacity 140ms ease;
 }
 
 .chapter-transition-retry {
