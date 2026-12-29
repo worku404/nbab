@@ -155,7 +155,6 @@ def book_overview(slug):
         'cover_url': _book_cover_url(book, 'display'),
         'cover_thumb_url': _book_cover_url(book, 'thumb'),
         'languages': book.get('languages', []),
-        'has_audio': bool(book.get('has_audio', False)),
         'enrolled_count': enrolled_count,
         'likes_count': likes_count,
         'user_liked': user_liked,

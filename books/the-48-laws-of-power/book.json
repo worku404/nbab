@@ -11,7 +11,6 @@
   "format": "sections_json",
   "data_path_am": "data/sections.json",
   "data_path_en": "data/sections_en.json",
-  "has_audio": true,
   "languages": [
     "am",
     "en"

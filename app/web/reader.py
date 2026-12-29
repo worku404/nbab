@@ -1,20 +1,13 @@
-"""Reader page, chapter JSON APIs, legacy section APIs, and audio endpoints."""
+"""Reader pages and book chapter APIs."""
 
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 
-from flask import abort, current_app, jsonify, make_response, render_template, request, send_file, url_for
+from flask import abort, current_app, jsonify, make_response, render_template, request
 
 from app.request_context import viewer_context as _viewer_context
-from app.services.background_music import (
-    BACKGROUND_MUSIC_CONTENT_TYPE,
-    BACKGROUND_MUSIC_OBJECT_KEY,
-)
-from app.services.books import DEFAULT_BOOK_SLUG
-from app.services.storage import StorageConfigurationError, StorageOperationError
 from app.web import _get_ui_lang, bp
 
 
@@ -107,7 +100,6 @@ def read_book(slug):
         'title_en': book['title_en'],
         'title_am': book['title_am'],
         'format': book['format'],
-        'has_audio': bool(book.get('has_audio', False)),
         'languages': book.get('languages', []),
         'chapter_label_en': book.get('chapter_label_en', 'Chapter'),
         'chapter_label_am': book.get('chapter_label_am', 'ምዕራፍ'),
@@ -194,90 +186,3 @@ def _chapter_json_payload(slug: str, chapter_id: int, lang: str):
 def get_book_chapter_api(slug, chapter_id):
     lang = request.args.get('lang', 'am')
     return _chapter_json_payload(slug, chapter_id, lang)
-
-
-@bp.route('/api/reader/background-music')
-def background_music_url():
-    if current_app.config['PDF_RUNTIME'] == 'local':
-        asset_path = current_app.config['BACKGROUND_MUSIC_PATH']
-        if not os.path.isfile(asset_path):
-            return jsonify({
-                'error': 'Background music file is missing from the local audio directory.',
-                'code': 'BACKGROUND_MUSIC_MISSING',
-            }), 503
-        return jsonify({'url': url_for('main.background_music_file')}), 200
-
-    try:
-        if not current_app.storage_service.object_exists(BACKGROUND_MUSIC_OBJECT_KEY):
-            return jsonify({
-                'error': 'Background music is not uploaded to B2. Run `python -m worker.upload_background_music` after configuring B2 credentials.',
-                'code': 'BACKGROUND_MUSIC_MISSING',
-            }), 503
-        signed_url = current_app.storage_service.create_presigned_download_url(
-            BACKGROUND_MUSIC_OBJECT_KEY, expires_in=3600
-        )
-    except (StorageConfigurationError, StorageOperationError) as exc:
-        return jsonify({'error': str(exc), 'code': exc.code}), 503
-    return jsonify({'url': signed_url}), 200
-
-
-@bp.route('/api/reader/background-music/file')
-def background_music_file():
-    if current_app.config['PDF_RUNTIME'] != 'local':
-        return jsonify({'error': 'Local background music route is unavailable in remote runtime.'}), 404
-    asset_path = current_app.config['BACKGROUND_MUSIC_PATH']
-    if not os.path.isfile(asset_path):
-        return jsonify({
-            'error': 'Background music file is missing from the local audio directory.',
-            'code': 'BACKGROUND_MUSIC_MISSING',
-        }), 503
-    response = send_file(
-        asset_path,
-        mimetype=BACKGROUND_MUSIC_CONTENT_TYPE,
-        conditional=True,
-        max_age=3600,
-    )
-    response.headers['Accept-Ranges'] = 'bytes'
-    return response
-
-
-@bp.route('/api/sections/<int:section_id>')
-def get_section_api(section_id):
-    lang = request.args.get('lang', 'am')
-    return _chapter_json_payload(DEFAULT_BOOK_SLUG, section_id, lang)
-
-
-@bp.route('/api/sections/<int:section_id>/audio')
-def get_section_audio_api(section_id):
-    lang = request.args.get('lang', 'am')
-    section = current_app.content_service.get_section(section_id, lang=lang)
-    if not section:
-        return jsonify({'error': 'Section not found'}), 404
-
-    body_text = section.get('body', '').strip()
-    if not body_text:
-        return jsonify({'error': 'Cannot play audio for empty content'}), 400
-
-    audio_path = current_app.tts_service.get_audio_path(body_text, lang=lang)
-    if audio_path and os.path.exists(audio_path):
-        mimetype = 'audio/mpeg' if audio_path.endswith('.mp3') else 'audio/wav'
-        response = send_file(
-            audio_path,
-            mimetype=mimetype,
-            as_attachment=False,
-            max_age=31536000,
-            conditional=True
-        )
-        response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
-        response.headers['Accept-Ranges'] = 'bytes'
-        return response
-
-    error_msg = (
-        'English audio for this law has not been generated yet.'
-        if lang == 'en'
-        else 'የዚህ ሕግ ድምጽ ገና አልተዘጋጀም። በቅርቡ ይደርሳል! (Audio for this law has not been generated yet.)'
-    )
-    return jsonify({
-        'error': error_msg,
-        'details': 'AUDIO_NOT_READY'
-    }), 503

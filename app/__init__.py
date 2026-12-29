@@ -13,7 +13,6 @@ from app.services.local_storage import LocalFileStorage
 from app.services.dispatcher import GitHubActionsDispatcher, LocalProcessDispatcher
 from app.services.runtime_config import RuntimeConfig, RuntimeConfigurationError
 from app.services.likes import LikesService
-from app.services.tts import TTSService
 from app.services.user import UserService
 from app.pro import ProService
 from app.services.db import DatabaseService
@@ -27,8 +26,6 @@ def create_app(test_config=None):
     is_vercel = bool(os.environ.get('VERCEL'))
     default_db_dir = '/tmp' if is_vercel else app.instance_path
     default_db_path = os.path.join(default_db_dir, 'likes.sqlite3')
-    default_cache_dir = os.path.join(app.instance_path, 'audio_cache')
-    default_cache_dir_en = os.path.join(app.instance_path, 'audio_cache_en')
 
     if runtime.mode == 'local':
         if runtime.database_path is None or runtime.storage_root is None:
@@ -36,8 +33,6 @@ def create_app(test_config=None):
                 "Local runtime requires LOCAL_DATABASE_PATH and LOCAL_STORAGE_ROOT."
             )
         database_path = str(runtime.database_path)
-        default_cache_dir = str(runtime.database_path.parent / 'local_audio_cache')
-        default_cache_dir_en = str(runtime.database_path.parent / 'local_audio_cache_en')
         storage_service = LocalFileStorage(runtime.storage_root)
         job_dispatcher = LocalProcessDispatcher(os.path.dirname(app.root_path))
     else:
@@ -55,8 +50,6 @@ def create_app(test_config=None):
     # Configure default settings
     app.config.from_mapping(
         DATABASE_PATH=database_path,
-        AUDIO_CACHE_DIR=default_cache_dir,
-        AUDIO_CACHE_DIR_EN=default_cache_dir_en,
         BACKGROUND_MUSIC_PATH=os.path.join(
             app.root_path, '..', 'audio', BACKGROUND_MUSIC_FILENAME
         ),
@@ -84,13 +77,6 @@ def create_app(test_config=None):
     if test_config:
         app.config.from_mapping(test_config)
 
-    # Ensure cache folders exist
-    try:
-        os.makedirs(app.config['AUDIO_CACHE_DIR'], exist_ok=True)
-        os.makedirs(app.config['AUDIO_CACHE_DIR_EN'], exist_ok=True)
-    except OSError:
-        pass
-
     # Initialize Services and attach to app context or app config
     db_service = DatabaseService(
         db_path=app.config['DATABASE_PATH'],
@@ -108,10 +94,6 @@ def create_app(test_config=None):
         book_repository=book_repository
     )
     likes_service = LikesService(db_service=db_service)
-    tts_service = TTSService(
-        cache_dir=app.config['AUDIO_CACHE_DIR'],
-        cache_dir_en=app.config.get('AUDIO_CACHE_DIR_EN')
-    )
     user_service = UserService(db_service=db_service)
     pro_service = ProService(db_service=db_service)
     draft_editor_service = DraftEditorService(
@@ -130,7 +112,6 @@ def create_app(test_config=None):
     app.job_dispatcher = job_dispatcher
     app.book_service = book_service
     app.likes_service = likes_service
-    app.tts_service = tts_service
     app.user_service = user_service
     app.pro_service = pro_service
     app.draft_editor_service = draft_editor_service

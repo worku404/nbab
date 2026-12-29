@@ -25,7 +25,7 @@ books/
       01-First Chapter.md
 ```
 
-The manifest must include non-empty `slug`, `title_en`, `title_am`, `format`, and `languages`. For Markdown books set `format` to `markdown`. Common optional fields include authors, descriptions, a cover filename/static cover URL, chapter labels, `has_audio`, and cached `stats`/chapter metadata. See existing manifests in `books/*/book.json` for the exact shape in use.
+The manifest must include non-empty `slug`, `title_en`, `title_am`, `format`, and `languages`. For Markdown books set `format` to `markdown`. Common optional fields include authors, descriptions, a cover filename/static cover URL, chapter labels, and cached `stats`/chapter metadata. See existing manifests in `books/*/book.json` for the exact shape in use.
 
 Rules enforced by `BookService`:
 

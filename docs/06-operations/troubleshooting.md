@@ -43,12 +43,6 @@
 
 ## Audio and background music
 
-### Chapter audio reports not ready
-
-- The reader only serves an existing hashed file in `AUDIO_CACHE_DIR` or `AUDIO_CACHE_DIR_EN`.
-- Compare the expected content hash with the source text; editing text changes its hash and requires a matching audio file.
-- No request-time TTS generation occurs, and no audio-generation GitHub workflow is checked in.
-
 ### Background music returns `503`
 
 - Local mode: check that `audio/audio1.opus` exists.

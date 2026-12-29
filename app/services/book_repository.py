@@ -103,7 +103,6 @@ class DatabaseBookRepository:
             "cover_key": cover_key,
             "cover_static": f"/books/{slug}/cover" if cover_key else None,
             "format": "markdown",
-            "has_audio": False,
             "languages": languages,
             "chapter_label_en": row["chapter_label_en"],
             "chapter_label_am": row["chapter_label_am"],

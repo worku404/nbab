@@ -7,7 +7,7 @@
 ### `app/__init__.py` — Flask application factory
 
 - Creates the Flask app and reads runtime configuration.
-- Constructs database, content, book, PDF job, storage, dispatcher, likes, TTS, and user services.
+- Constructs database, content, book, PDF job, storage, dispatcher, likes, and user services.
 - Stores those services on the app object for route use.
 - Registers a visitor ID cookie hook and cache policy for static assets.
 - Registers `main`, `admin`, `mobile`, and `mobile_uploads` blueprints.
@@ -26,7 +26,8 @@ Splits server-rendered pages and web APIs by feature while preserving all `main.
 - `helpers.py`: shared book-card, cover-URL, and asset-cache helpers.
 - `catalog.py`: `/`, `/books`, `/books/<slug>`, `/books/<slug>/enroll`.
 - `assets.py`: `/books/<slug>/cover`, `/favicon.ico`, `/api/books/<slug>/assets/<filename>`.
-- `reader.py`: `/books/<slug>/read`, chapter JSON APIs, legacy section/audio APIs, background music.
+- `reader.py`: `/books/<slug>/read` and book-scoped chapter JSON APIs.
+- `background_music_routes.py`: reader background music URLs and local file delivery.
 - `auth.py`: `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`.
 - `engagement.py`: chapter/book likes and reading progress endpoints.
 - `uploads.py`: `/upload`, `/summarize`, `/api/local-storage/upload`, `/jobs/<job_id>`, `/api/jobs/*`.
@@ -67,7 +68,6 @@ Provides the three-step PDF upload API: create upload slot, refresh a still-vali
 | `LocalFileStorage` | Local object adapter | Writes object keys below a fixed root and prevents path traversal. |
 | `GitHubActionsDispatcher` | Remote worker dispatch | Calls GitHub `workflow_dispatch` and locates/cancels associated runs. |
 | `LocalProcessDispatcher` | Local worker dispatch | Starts/stops `worker.run_job` child processes. |
-| `TTSService` | Audio lookup | Hashes text and returns a pre-existing cached file; does not synthesize. |
 | `render_markdown` | Safe Markdown rendering | Converts supported Markdown to HTML and sanitizes it with Bleach. |
 
 ## PDF worker layer

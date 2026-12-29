@@ -29,7 +29,7 @@ python -m pytest tests/test_routes.py -k progress -v
 | PDF upload and worker architecture | `test_phase2_uploads.py`, `test_phase3_worker.py`, `test_bilingual_worker.py`, `test_book_translation.py` |
 | Moderation/editor flow | `test_phase4_editor_moderation.py` |
 | PDF extraction/chapter formatting | `test_chapter_split.py`, `test_back_matter.py`, `test_gemini_retry_cycle.py` |
-| Background music and audio lookup | `test_background_music.py`, `test_tts.py` |
+| Background music | `test_background_music.py` |
 | Content import script | `test_import_ethiopian_orthodox_book.py` |
 
 Test file names evolve; use `tests/` as the source of truth.

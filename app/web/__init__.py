@@ -27,6 +27,7 @@ def inject_viewer_flags():
 
 # Import feature route modules so their @bp.route decorators bind to `bp`.
 from app.web import assets as _assets  # noqa: E402, F401
+from app.web import background_music_routes as _background_music_routes  # noqa: E402, F401
 from app.web import auth as _auth  # noqa: E402, F401
 from app.web import catalog as _catalog  # noqa: E402, F401
 from app.web import editor as _editor  # noqa: E402, F401

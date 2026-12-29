@@ -71,7 +71,7 @@ api/                 Vercel WSGI entry point
 app/                 Flask app factory, templates, static assets
 app/web/             Feature-scoped `main` blueprint modules (catalog, reader, auth, engagement, uploads, editor, admin, assets, helpers)
 app/mobile/          Versioned JSON routes, announcements/telemetry, and upload API routes
-app/services/        Books, access policy, draft editor, auth, storage, PDF jobs, likes, TTS, and `db/` (connection, schema, migrations)
+app/services/        Books, access policy, draft editor, auth, storage, PDF jobs, likes, and `db/` (connection, schema, migrations)
 books/               Filesystem book manifests and Markdown chapters
 data/                Legacy/flagship bilingual section JSON
 worker/              PDF worker entry point, `stages/` (`s1`–`s8`), `prompts/`, `providers/`, and provider clients

@@ -33,7 +33,6 @@ Missing input returns `400`; login with a bad password returns `401`; unknown us
 | `GET /books/<slug>/cover?size=display\|thumb` | Public if visible | Book cover; private book access is checked before serving/redirecting. |
 | `GET /api/books/<slug>/chapters/<chapter_id>?lang=<am\|en>` | Public if visible | Chapter JSON: `id`, `book_slug`, `label`, `title`, `body`, optional `body_html`, `format`, `language`, `exact_language`, `available_languages`, `likes`, `liked`, `reading_seconds`. Supports ETag/conditional requests. |
 | `GET /api/books/<slug>/assets/<filename>` | Public if visible | Protected uploaded-book image/asset route. |
-| `GET /api/sections/<section_id>?lang=<am\|en>` | Public | Legacy chapter endpoint scoped to The 48 Laws of Power; returns the common chapter payload. |
 
 If a requested chapter or language is missing, chapter APIs return `404`; `/api/books/...` may include `LANGUAGE_UNAVAILABLE` or `CHAPTER_NOT_FOUND`.
 
@@ -43,7 +42,6 @@ If a requested chapter or language is missing, chapter APIs return `404`; `/api/
 |---|---|---|---|
 | `POST /api/books/<slug>/like` | Required | Toggle current user's book like | `{ "likes": <count>, "liked": <bool> }` |
 | `POST /api/books/<slug>/chapters/<chapter_id>/like` | Required | Toggle current user's chapter like | Same response shape |
-| `POST /api/sections/<section_id>/like` | Required | Legacy alias for flagship chapter like | Same response shape |
 | `GET /api/books/<slug>/progress` | Required | Get completed chapter IDs for a book | `completed_chapters`, legacy alias `completed_laws`, and `book_slug` |
 | `GET /api/progress` | Required | Legacy progress alias for The 48 Laws of Power | Same response shape |
 | `POST /api/books/<slug>/progress/complete` | Required | JSON: `{ "chapter_id": 3 }` marks a chapter complete | Updated completed IDs and `book_slug` |
@@ -51,11 +49,10 @@ If a requested chapter or language is missing, chapter APIs return `404`; `/api/
 
 Likes require a signed-in user and an available database (`401`/`503` otherwise). Progress APIs also require authentication. The reader marks a chapter complete when the signed-in reader scrolls past the end of that chapter's content.
 
-## Audio and background music
+## Background music
 
 | Method and path | Auth | Purpose / response |
 |---|---|---|
-| `GET /api/sections/<section_id>/audio?lang=<am\|en>` | Public | Serves a matching pre-generated MP3 cache file with byte-range support, or returns `503` if audio is not ready. No runtime TTS call is made. |
 | `GET /api/reader/background-music` | Public | Returns a playback URL. Remote mode returns a short-lived signed object URL; local mode returns the local file route. Missing/unconfigured audio returns `503`. |
 | `GET /api/reader/background-music/file` | Local runtime only | Streams the configured local `audio/audio1.opus` file with range support. Not available in remote mode. |
 

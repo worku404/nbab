@@ -29,7 +29,6 @@ def _book_summary(
         'languages': list(book.get('languages') or []),
         'status': str(book.get('status') or 'public'),
         'source': str(book.get('source') or 'filesystem'),
-        'has_audio': bool(book.get('has_audio', False)),
         'stats': book.get('stats') or {},
         'chapter_label_en': str(book.get('chapter_label_en') or 'Chapter'),
         'chapter_label_am': str(book.get('chapter_label_am') or 'ምዕራፍ'),

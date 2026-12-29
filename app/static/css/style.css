@@ -1347,24 +1347,6 @@ html[lang="am"] .law-title {
     opacity: 0.5;
 }
 
-.control-btn--primary {
-    padding: 0 1.35rem 0 1.1rem;
-    border-color: var(--lapis);
-    background: var(--lapis);
-    color: var(--on-lapis);
-}
-
-.control-btn--primary:hover:not(:disabled) {
-    border-color: var(--lapis-strong);
-    background: var(--lapis-strong);
-    color: var(--on-lapis);
-}
-
-.control-btn--primary.playing,
-.control-btn--primary.paused {
-    box-shadow: 0 0 0 4px var(--lapis-wash);
-}
-
 .control-btn.liked {
     border-color: var(--heart);
     background: var(--heart-wash);

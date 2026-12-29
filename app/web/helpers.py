@@ -118,7 +118,6 @@ def _build_book_card(
         'cover_url': cover_url,
         'cover_thumb_url': cover_thumb_url,
         'languages': languages,
-        'has_audio': bool(book.get('has_audio', False)),
         'enrolled_count': enrolled_counts.get(slug, 0),
         'likes_count': book_likes.get(slug, 0),
         'user_liked': slug in user_liked_slugs,

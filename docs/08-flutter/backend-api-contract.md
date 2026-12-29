@@ -54,4 +54,4 @@ For uploads, the client sends bytes to the exact `upload_url` returned by Flask 
 
 ## Routes intentionally not used by the Flutter app
 
-The current client stores reading progress locally and does not call the website progress-write endpoints. It also does not call the website's per-section generated audio route. The presence of those web APIs does not imply mobile sync or offline narration support.
+The current client stores reading progress locally and does not call the website progress-write endpoints. The retired per-section narration route is not part of the current API contract.

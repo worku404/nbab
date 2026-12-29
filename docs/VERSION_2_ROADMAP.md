@@ -6,8 +6,6 @@ This document records roadmap items from the uploaded-book and audio plans. Stat
 |---|---|
 | Bilingual database chapter schema | **Implemented**: schema upgrade `v7_bilingual_book_chapters` includes language in the chapter primary key; repository reads/writes language variants. |
 | Scheduled translation of existing English database books | **Not implemented as a scheduled job**. The PDF upload worker has an English-source Amharic translation path, which is a different workflow. |
-| Scheduled TTS for database-backed books | **Not implemented**. The reader serves pre-generated audio caches for supported flagship sections and has no database-book audio key workflow. |
-| Per-book audio URL/runtime resolution endpoint | **Not implemented**. `/api/sections/<id>/audio` is the flagship JSON-book endpoint; there is no `/api/books/<slug>/tts` route in the current route set. |
 
 ## 1. Bilingual chapter schema — implemented
 
@@ -21,15 +19,9 @@ The previously proposed scheduled worker would query stored English chapter rows
 
 The current PDF pipeline can produce Amharic translations for eligible English-source uploads as part of processing a PDF job. It is not a background backfill for existing books.
 
-## 3. Scheduled Amharic AI voice worker — not implemented
+## 3. Book narration
 
-The proposed worker would generate and upload audio for database chapters and persist an audio object key. The current database schema has no `audio_key` field on `book_chapters`, and the database book repository reports `has_audio` as false.
-
-`TTSService` only looks up pre-generated hash-named files for section text. It does not generate audio during reader requests. `generate_audio_gemini.py` is a standalone utility; there is no checked-in scheduled audio-generation workflow.
-
-## 4. Book audio URL resolution — not implemented
-
-The proposed `/api/books/<slug>/tts` endpoint is not present. Current chapter audio uses the flagship `/api/sections/<section_id>/audio?lang=...` route. Background music is exposed through `/api/reader/background-music` and is separate from chapter narration.
+The old cached section narration route and its reader controls have been removed. Background music remains a separate reader feature. A future book narration system needs its own design and implementation plan.
 
 ## Updating this document
 

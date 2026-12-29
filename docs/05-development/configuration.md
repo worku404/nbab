@@ -68,10 +68,6 @@ The checked-in GitHub workflow also sets model and retry environment variables s
 
 Use separate credentials for local development and production. Avoid logging complete provider request payloads; uploaded document content is user data.
 
-## Audio utilities
-
-`TTSService` only locates already-generated audio in `instance/audio_cache/` and `instance/audio_cache_en/`. It does not require an API key for serving cached audio. `generate_audio_gemini.py` is a separate manual utility that calls Gemini TTS and uses `ffmpeg` when available; it is not part of the web request path or a checked-in GitHub Actions workflow. Check its own imports/dependencies before running it.
-
 ## Secret handling checklist
 
 - Use a random, stable `SECRET_KEY`; changing it invalidates existing signed sessions.

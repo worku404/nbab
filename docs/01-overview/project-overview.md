@@ -26,8 +26,7 @@ The system has a Python/Flask website/backend and a native Flutter Android clien
 
 ### Audio and assets
 
-- Reader audio routes look up a pre-generated audio file using a SHA-256 hash of the section body. A missing cache entry returns an unavailable response; a web request does not call a TTS provider.
-- Remote background music and protected book assets are served through object-storage URLs. The local PDF runtime uses local storage instead.
+- Reader background music is served through a dedicated route. Remote mode uses an object-storage URL; local mode streams the configured local asset.
 
 ### Flutter Android client
 

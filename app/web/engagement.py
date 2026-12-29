@@ -57,11 +57,6 @@ def like_book_api(slug):
     })
 
 
-@bp.route('/api/sections/<int:section_id>/like', methods=['POST'])
-def like_section_api(section_id):
-    return like_book_chapter_api(DEFAULT_BOOK_SLUG, section_id)
-
-
 @bp.route('/api/progress')
 @bp.route('/api/books/<slug>/progress')
 def get_progress(slug=DEFAULT_BOOK_SLUG):

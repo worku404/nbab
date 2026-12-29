@@ -13,16 +13,6 @@ def temp_db_file():
         os.unlink(db_path)
 
 @pytest.fixture
-def temp_cache_dir():
-    import gc
-    import shutil
-    db_dir = tempfile.mkdtemp()
-    yield db_dir
-    # Force GC to release file locks on Windows
-    gc.collect()
-    shutil.rmtree(db_dir, ignore_errors=True)
-
-@pytest.fixture
 def mock_sections_file():
     # Helper to generate a mock sections file containing 48 elements for testing
     sections = []
@@ -95,13 +85,11 @@ def mock_sections_en_file():
         os.unlink(path)
 
 @pytest.fixture
-def app(temp_db_file, temp_cache_dir, mock_sections_file, mock_sections_en_file):
+def app(temp_db_file, mock_sections_file, mock_sections_en_file):
     # Initialize the app with test configs overriding standard instance folders
     app = create_app({
         'TESTING': True,
         'DATABASE_PATH': temp_db_file,
-        'AUDIO_CACHE_DIR': temp_cache_dir,
-        'AUDIO_CACHE_DIR_EN': temp_cache_dir,
         'CONTENT_JSON_PATH': mock_sections_file,
         'CONTENT_EN_JSON_PATH': mock_sections_en_file,
         'SECRET_KEY': 'test-secret-key'

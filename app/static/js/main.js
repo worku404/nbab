@@ -183,9 +183,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const UI = {
     en: {
       label: (n) => `${chapterLabelEn} ${n}`,
-      listen: "Listen",
-      pause: "Pause",
-      resume: "Resume",
       generating: "Preparing audio…",
       share: "Share",
       prev: "Previous",
@@ -226,13 +223,6 @@ document.addEventListener("DOMContentLoaded", () => {
     },
   };
 
-  const ICONS = {
-    speaker: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>`,
-    pause: `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="none"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>`,
-    play: `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="none"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"></path></svg>`,
-    spinner: `<svg class="loading-spinner" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3"><circle cx="12" cy="12" r="9" stroke-dasharray="40 18" stroke-linecap="round"></circle></svg>`,
-  };
-
   const appContainer = document.querySelector(".app-container");
   const sidebarEl = document.getElementById("sidebar");
   const sidebarLinks = document.querySelectorAll(".sidebar-link");
@@ -249,10 +239,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const likesCountEl = document.getElementById("likes-count");
   const shareBtn = document.getElementById("share-btn");
   const shareBtnText = document.getElementById("share-btn-text");
-  const audioBtn = document.getElementById("audio-btn");
-  const audioBtnText = document.getElementById("audio-btn-text");
-  const audioIconContainer = document.getElementById("audio-icon-container");
-  const audioPlayer = document.getElementById("tts-audio-player");
   const toast = document.getElementById("toast-notification");
   let langFallbackNotice = document.getElementById("lang-fallback-notice");
   const readProgressFill = document.getElementById("read-progress-fill");
@@ -279,9 +265,6 @@ document.addEventListener("DOMContentLoaded", () => {
     getLawIdFromUrl() ||
     parseInt(readerViewport ? readerViewport.dataset.lawId : "", 10) ||
     1;
-  let isPlaying = false;
-  let audioIsPaused = false;
-  let isLoadingAudio = false;
   let isBackgroundMusicPlaying = false;
   let isLoadingBackgroundMusic = false;
   let streamRevision = 0;
@@ -799,9 +782,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (libraryLink) libraryLink.textContent = s.allBooks;
     if (shareBtnText) shareBtnText.textContent = s.share;
     if (sidebarClose) sidebarClose.setAttribute("aria-label", s.closeMenu);
-    if (audioBtnText && !isPlaying && !audioIsPaused && !isLoadingAudio) {
-      audioBtnText.textContent = s.listen;
-    }
     updateBackgroundMusicUI();
     document
       .querySelectorAll("[data-reader-am][data-reader-en]")
@@ -1222,7 +1202,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!Number.isInteger(chapterId))
       throw new Error("Active reader chapter has an invalid chapter id.");
     const changed = chapterId !== currentLawId;
-    if (changed && (isPlaying || isLoadingAudio || audioIsPaused)) stopAudio();
     currentLawId = chapterId;
     readerChapters
       .querySelectorAll(
@@ -1259,15 +1238,6 @@ document.addEventListener("DOMContentLoaded", () => {
       likesCountEl.textContent = chapter.dataset.likes;
     if (chapter.dataset.liked !== undefined)
       likeBtn.classList.toggle("liked", chapter.dataset.liked === "true");
-    if (audioBtn) {
-      const available = chapter.dataset.hasBody === "true" && !missing;
-      audioBtn.disabled = !available;
-      audioBtn.title = available
-        ? currentLang === "en"
-          ? "Listen aloud in English"
-          : "Listen aloud in Amharic"
-        : "Audio reader unavailable for this chapter";
-    }
     updatePager();
     updateReadProgress();
     if (replaceHistory && changed) {
@@ -1405,8 +1375,6 @@ document.addEventListener("DOMContentLoaded", () => {
         `Chapter id ${lawId} is not present in the reader navigation.`,
       );
     }
-    if (isPlaying || isLoadingAudio || audioIsPaused) stopAudio();
-    audioIsPaused = false;
     streamRevision += 1;
     const revision = streamRevision;
     isAppendingChapter = false;
@@ -1494,80 +1462,6 @@ document.addEventListener("DOMContentLoaded", () => {
       );
     }
   });
-
-  // --- Audio Playback ---
-  if (audioBtn && audioPlayer) {
-    audioBtn.addEventListener("click", () => {
-      if (isPlaying) pauseAudio();
-      else if (audioIsPaused) resumeAudio();
-      else if (!isLoadingAudio) playAudio();
-    });
-    audioPlayer.addEventListener("ended", stopAudio);
-  }
-
-  async function playAudio() {
-    if (!audioBtn || !audioPlayer) return;
-    isLoadingAudio = true;
-    audioBtn.classList.add("playing");
-    audioBtn.setAttribute("aria-busy", "true");
-    audioBtnText.textContent = strings().generating;
-    audioIconContainer.innerHTML = ICONS.spinner;
-    try {
-      const audioSrc = `/api/sections/${currentLawId}/audio?lang=${currentLang}`;
-      if (!audioPlayer.src.endsWith(audioSrc)) audioPlayer.src = audioSrc;
-      await audioPlayer.play();
-      isLoadingAudio = false;
-      isPlaying = true;
-      audioIsPaused = false;
-      audioBtn.removeAttribute("aria-busy");
-      audioBtnText.textContent = strings().pause;
-      audioIconContainer.innerHTML = ICONS.pause;
-    } catch (error) {
-      stopAudio();
-      showToast(
-        currentLang === "en" ? "Audio is not available yet" : "ድምጽ ገና አልተዘጋጀም",
-      );
-    }
-  }
-
-  function pauseAudio() {
-    if (!audioBtn || !audioPlayer) return;
-    audioPlayer.pause();
-    isPlaying = false;
-    audioIsPaused = true;
-    audioBtn.classList.remove("playing");
-    audioBtn.classList.add("paused");
-    audioBtnText.textContent = strings().resume;
-    audioIconContainer.innerHTML = ICONS.play;
-  }
-
-  async function resumeAudio() {
-    if (!audioBtn || !audioPlayer) return;
-    isPlaying = true;
-    audioIsPaused = false;
-    audioBtn.classList.add("playing");
-    audioBtn.classList.remove("paused");
-    audioBtnText.textContent = strings().pause;
-    audioIconContainer.innerHTML = ICONS.pause;
-    try {
-      await audioPlayer.play();
-    } catch (_) {
-      stopAudio();
-    }
-  }
-
-  function stopAudio() {
-    if (!audioBtn || !audioPlayer) return;
-    audioPlayer.pause();
-    audioPlayer.currentTime = 0;
-    isPlaying = false;
-    audioIsPaused = false;
-    isLoadingAudio = false;
-    audioBtn.classList.remove("playing", "paused");
-    audioBtn.removeAttribute("aria-busy");
-    audioBtnText.textContent = strings().listen;
-    audioIconContainer.innerHTML = ICONS.speaker;
-  }
 
   if (backgroundMusicBtn && backgroundMusicPlayer) {
     backgroundMusicBtn.addEventListener("click", toggleBackgroundMusic);

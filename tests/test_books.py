@@ -238,7 +238,6 @@ def test_markdown_book_reader_and_explicit_language_notice(client):
     assert 'callout callout-note' in html
     assert '<details' in html
     assert 'reader-home-btn' in html
-    assert 'tts-audio-player' not in html
 
     # An unavailable language is reported explicitly instead of silently substituted.
     api_en = client.get('/api/books/how-to-win-friends-and-influence-people/chapters/1?lang=en')
