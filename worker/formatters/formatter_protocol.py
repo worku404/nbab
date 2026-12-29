@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional, Protocol, Sequence, r
 if TYPE_CHECKING:
     from worker.toc_detector import TocEntry
 
-from worker.chapter_contract import ChapterPart
+from worker.chapters.chapter_contract import ChapterPart
 
 
 @runtime_checkable
