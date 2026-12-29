@@ -6,7 +6,7 @@ import json
 from typing import Any, Optional, Sequence
 
 from app.services.pdf_jobs import ProcessingMode
-from worker.chapter_contract import ChapterPart
+from worker.chapters.chapter_contract import ChapterPart
 from worker.language_detection import LANGUAGE_AMHARIC
 from worker.prompts.policies import (
     _amharic_output_contract,
