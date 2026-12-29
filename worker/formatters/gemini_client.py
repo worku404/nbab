@@ -16,17 +16,17 @@ from urllib.request import Request, urlopen
 if TYPE_CHECKING:
     from worker.toc_detector import TocEntry
 
-from worker.formatter_errors import (
+from worker.formatters.formatter_errors import (
     FormatterError,
     FormatterMalformedResponseError,
     FormatterTruncatedResponseError,
 )
-from worker.formatter_settings import (
+from worker.formatters.formatter_settings import (
     DEFAULT_API_TIMEOUT_SECONDS,
     PAGE_HINT_SLACK_PAGES,
 )
 from worker.language_detection import LANGUAGE_MIXED, SUPPORTED_LANGUAGE_MODES
-from worker.chapter_contract import ChapterPart
+from worker.chapters.chapter_contract import ChapterPart
 from worker.providers.json_utils import (
     parse_json_payload,
     safe_log_text as _safe_log_text,
