@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 2400 1200" width="2400" height="1200" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="t3p-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fcfaf6"/><stop offset="1" stop-color="#f4f0e8"/></linearGradient>
+    <radialGradient id="t3p-g1"><stop offset="0" stop-color="#fca5a5" stop-opacity="0.36"/><stop offset="1" stop-color="#fca5a5" stop-opacity="0"/></radialGradient>
+    <radialGradient id="t3p-g2"><stop offset="0" stop-color="#93c5fd" stop-opacity="0.34"/><stop offset="1" stop-color="#93c5fd" stop-opacity="0"/></radialGradient>
+    <radialGradient id="t3p-tn" cx=".5" cy=".62" r=".62"><stop offset="0" stop-color="#fff3ec"/><stop offset=".5" stop-color="#f9a89d"/><stop offset="1" stop-color="#d96b83"/></radialGradient>
+    <radialGradient id="t3p-tf" cx=".5" cy=".62" r=".62"><stop offset="0" stop-color="#c7d7ff"/><stop offset="1" stop-color="#7a97de"/></radialGradient>
+    <path id="t3p-pt" vector-effect="non-scaling-stroke" d="M0,-18C14,-14 16,10 0,18C-10,12 -14,-12 0,-18Z" fill="#f8a5ad" stroke="#fdd8cf" stroke-width="1"/>
+    <path id="t3p-fnp" d="M0,0C-13,-8 -17,-30 -7,-40L0,-34L7,-40C17,-30 13,-8 0,0Z" fill="url(#t3p-tn)" stroke="#ffe2d8" stroke-width="1.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <g id="t3p-fn"><use xlink:href="#t3p-fnp" transform="rotate(0)"/><use xlink:href="#t3p-fnp" transform="rotate(72)"/><use xlink:href="#t3p-fnp" transform="rotate(144)"/><use xlink:href="#t3p-fnp" transform="rotate(216)"/><use xlink:href="#t3p-fnp" transform="rotate(288)"/><g stroke="#eab308" fill="#eab308" stroke-width="1.2" stroke-linecap="round"><path d="M0,0L8.2,-11.3"/><circle cx="8.2" cy="-11.3" r="1.7" stroke="none"/><path d="M0,0L13.3,4.3"/><circle cx="13.3" cy="4.3" r="1.7" stroke="none"/><path d="M0,0L0,14"/><circle cx="0" cy="14" r="1.7" stroke="none"/><path d="M0,0L-13.3,4.3"/><circle cx="-13.3" cy="4.3" r="1.7" stroke="none"/><path d="M0,0L-8.2,-11.3"/><circle cx="-8.2" cy="-11.3" r="1.7" stroke="none"/><circle r="3.2" stroke="none"/></g></g>
+    <path id="t3p-ffp" d="M0,0C-13,-8 -17,-30 -7,-40L0,-34L7,-40C17,-30 13,-8 0,0Z" fill="url(#t3p-tf)" stroke="#9cb4eb" stroke-width="1.1" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <g id="t3p-ff"><use xlink:href="#t3p-ffp" transform="rotate(0)"/><use xlink:href="#t3p-ffp" transform="rotate(72)"/><use xlink:href="#t3p-ffp" transform="rotate(144)"/><use xlink:href="#t3p-ffp" transform="rotate(216)"/><use xlink:href="#t3p-ffp" transform="rotate(288)"/></g>
+    <filter id="t3p-tb" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="t3p-eb" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
+  </defs>
+  <rect width="2400" height="1200" fill="url(#t3p-bg)"/>
+  <ellipse cx="2000" cy="140" rx="900" ry="560" fill="url(#t3p-g1)"/><ellipse cx="160" cy="1120" rx="640" ry="420" fill="url(#t3p-g2)"/>
+  <g fill="none" stroke="#7a8c84" stroke-linecap="round" opacity=".72"><path d="M2450,80C2300,50 2170,100 2020,52S1810,22 1690,72" stroke-width="7"/><path d="M2180,82C2160,150 2100,175 2050,160" stroke-width="4"/><path d="M2330,62C2320,120 2360,160 2335,215" stroke-width="4"/><path d="M1900,40C1880,100 1830,120 1790,110" stroke-width="3.5"/></g>
+  <g opacity=".48"><use xlink:href="#t3p-ff" transform="translate(2200 170) rotate(0) scale(2.6)"/><use xlink:href="#t3p-ff" transform="translate(1760 86) rotate(20) scale(2)"/><use xlink:href="#t3p-ff" transform="translate(2400 10) rotate(10) scale(3)"/><use xlink:href="#t3p-ff" transform="translate(1950 135) rotate(15) scale(1.6)"/></g>
+  <g filter="url(#t3p-tb)" opacity=".42"><use xlink:href="#t3p-fn" transform="translate(2290 70) rotate(12) scale(3.2)"/><use xlink:href="#t3p-fn" transform="translate(2130 105) rotate(-18) scale(2.7)"/><use xlink:href="#t3p-fn" transform="translate(2010 52) rotate(30) scale(3)"/><use xlink:href="#t3p-fn" transform="translate(1860 36) rotate(8) scale(2.4)"/><use xlink:href="#t3p-fn" transform="translate(2350 190) rotate(-8) scale(2.2)"/><use xlink:href="#t3p-fn" transform="translate(2060 180) rotate(40) scale(1.8)"/></g>
+  <g opacity=".82"><use xlink:href="#t3p-fn" transform="translate(2290 70) rotate(12) scale(3.2)"/><use xlink:href="#t3p-fn" transform="translate(2130 105) rotate(-18) scale(2.7)"/><use xlink:href="#t3p-fn" transform="translate(2010 52) rotate(30) scale(3)"/><use xlink:href="#t3p-fn" transform="translate(1860 36) rotate(8) scale(2.4)"/><use xlink:href="#t3p-fn" transform="translate(2350 190) rotate(-8) scale(2.2)"/><use xlink:href="#t3p-fn" transform="translate(2060 180) rotate(40) scale(1.8)"/></g>
+  <g opacity=".5"><use xlink:href="#t3p-ff" transform="translate(110 1090) rotate(-10) scale(2.8)"/><use xlink:href="#t3p-ff" transform="translate(40 990) rotate(20) scale(2.2)"/><use xlink:href="#t3p-ff" transform="translate(210 1170) rotate(30) scale(2)"/></g>
+  <use xlink:href="#t3p-fn" transform="translate(145 1050) rotate(15) scale(1.7)" opacity="0.45"/>
+  <use xlink:href="#t3p-pt" transform="translate(2075.5 104) rotate(80.4) scale(0.64)" opacity="0.54"/>
+  <use xlink:href="#t3p-pt" transform="translate(2109 589.6) rotate(151.9) scale(0.54)" opacity="0.34"/>
+  <use xlink:href="#t3p-pt" transform="translate(1696.8 373) rotate(71.6) scale(0.51)" opacity="0.5"/>
+  <use xlink:href="#t3p-pt" transform="translate(1990.4 213.4) rotate(291.4) scale(0.79)" opacity="0.32"/>
+  <use xlink:href="#t3p-pt" transform="translate(2225.2 481) rotate(56) scale(0.67)" opacity="0.58"/>
+  <use xlink:href="#t3p-pt" transform="translate(1802.9 141.9) rotate(305.1) scale(0.55)" opacity="0.48"/>
+  <use xlink:href="#t3p-pt" transform="translate(2226.4 498.6) rotate(350.3) scale(0.77)" opacity="0.44"/>
+  <use xlink:href="#t3p-pt" transform="translate(1996.8 554.5) rotate(310.2) scale(0.81)" opacity="0.48"/>
+  <use xlink:href="#t3p-pt" transform="translate(2134.1 115.7) rotate(104.2) scale(0.61)" opacity="0.36"/>
+  <use xlink:href="#t3p-pt" transform="translate(1709.5 146.6) rotate(228.8) scale(0.64)" opacity="0.45"/>
+  <use xlink:href="#t3p-pt" transform="translate(1833.2 207.3) rotate(337.2) scale(0.63)" opacity="0.52"/>
+  <use xlink:href="#t3p-pt" transform="translate(2048.2 185.8) rotate(58.8) scale(0.86)" opacity="0.42"/>
+  <use xlink:href="#t3p-pt" transform="translate(712.5 1027.2) rotate(246.5) scale(0.72)" opacity="0.44"/>
+  <use xlink:href="#t3p-pt" transform="translate(558.7 829.9) rotate(113.6) scale(0.51)" opacity="0.3"/>
+  <use xlink:href="#t3p-pt" transform="translate(151.9 1172.6) rotate(113.3) scale(0.85)" opacity="0.4"/>
+  <use xlink:href="#t3p-pt" transform="translate(284.9 1159) rotate(95.4) scale(0.68)" opacity="0.3"/>
+  <use xlink:href="#t3p-pt" transform="translate(404.2 846.1) rotate(323.2) scale(0.73)" opacity="0.34"/>
+  <use xlink:href="#t3p-pt" transform="translate(157.9 1198.8) rotate(32.7) scale(0.7)" opacity="0.25"/>
+  <g fill="#f59e0b"><g filter="url(#t3p-eb)" opacity=".45"><circle cx="1438.4" cy="429" r="3"/><circle cx="2175.4" cy="301.7" r="3"/><circle cx="1388.6" cy="276.6" r="3"/><circle cx="2395.8" cy="368.1" r="3"/><circle cx="2368.8" cy="573.7" r="3"/><circle cx="1332.4" cy="486.8" r="3"/><circle cx="2056.2" cy="372.9" r="3"/><circle cx="1608.2" cy="437.4" r="3"/><circle cx="1440.5" cy="309.6" r="3"/><circle cx="272.2" cy="1186.1" r="3"/><circle cx="525.5" cy="979" r="3"/><circle cx="300.4" cy="953.6" r="3"/><circle cx="547.6" cy="1161.2" r="3"/></g><circle cx="1438.4" cy="429" r="1.37" opacity=".6"/><circle cx="2175.4" cy="301.7" r="1.68" opacity=".6"/><circle cx="1388.6" cy="276.6" r="1.65" opacity=".6"/><circle cx="2395.8" cy="368.1" r="1.24" opacity=".6"/><circle cx="2368.8" cy="573.7" r="1.79" opacity=".6"/><circle cx="1332.4" cy="486.8" r="1.59" opacity=".6"/><circle cx="2056.2" cy="372.9" r="1.8" opacity=".6"/><circle cx="1608.2" cy="437.4" r="1.58" opacity=".6"/><circle cx="1440.5" cy="309.6" r="1.1" opacity=".6"/><circle cx="272.2" cy="1186.1" r="1.39" opacity=".6"/><circle cx="525.5" cy="979" r="1.12" opacity=".6"/><circle cx="300.4" cy="953.6" r="1.94" opacity=".6"/><circle cx="547.6" cy="1161.2" r="1.89" opacity=".6"/></g>
+</svg>

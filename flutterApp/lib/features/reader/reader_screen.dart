@@ -75,10 +75,11 @@ class _ReaderScreenState extends State<ReaderScreen>
   static const _readerThemeNames = [
     'light',
     'dark',
-    'sakura',
-    'anime',
     'twilight',
-    'galaxy',
+    'aurora',
+    'ember',
+    'camellia',
+    'midnight',
   ];
   static const _fontScaleValues = [0.86, 0.93, 1.0, 1.09, 1.19];
   static const _websiteFontSizes = [0.98, 1.06, 1.14, 1.24, 1.36];
@@ -213,24 +214,16 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _loadReaderThemePreference() async {
-    var savedTheme = await widget.database.getSetting(_readerThemeKey);
-    if (savedTheme != 'system' && !_readerThemeNames.contains(savedTheme)) {
-      final legacyTheme = await widget.database.getSetting('theme');
-      final migratedTheme = switch (legacyTheme) {
-        'sepia' => 'light',
-        'dawn' => 'anime',
-        _ => legacyTheme,
-      };
-      if (migratedTheme == 'system' ||
-          _readerThemeNames.contains(migratedTheme)) {
-        savedTheme = migratedTheme;
-        await widget.database.saveSetting(_readerThemeKey, migratedTheme!);
-      } else {
-        savedTheme = 'system';
-      }
+    final savedTheme = await widget.database.getSetting(_readerThemeKey);
+    final theme =
+        savedTheme == 'system' || _readerThemeNames.contains(savedTheme)
+        ? savedTheme ?? 'system'
+        : 'system';
+    if (savedTheme != theme) {
+      await widget.database.saveSetting(_readerThemeKey, theme);
     }
     if (!mounted) return;
-    setState(() => _readerTheme = savedTheme ?? 'system');
+    setState(() => _readerTheme = theme);
   }
 
   Future<void> _setReaderTheme(String theme) async {
@@ -868,12 +861,33 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   String _readerThemeLabel(String theme) => switch (theme) {
-    'light' => localized(widget.language, 'Linen', 'ሊነን'),
-    'dark' => localized(widget.language, 'Ink', 'ቀለም'),
-    'sakura' => localized(widget.language, 'Sakura', 'ሳኩራ'),
-    'anime' => localized(widget.language, 'Anime', 'አኒሜ'),
-    'twilight' => localized(widget.language, 'Twilight', 'ትዊላይት'),
-    'galaxy' => localized(widget.language, 'Galaxy', 'ጋላክሲ'),
+    'light' => localized(widget.language, 'Linen', '\u120a\u1290\u1295'),
+    'dark' => localized(widget.language, 'Ink', '\u1240\u1208\u121d'),
+    'twilight' => localized(
+      widget.language,
+      'Twilight',
+      '\u1275\u12cb\u120b\u12ed\u1275',
+    ),
+    'aurora' => localized(
+      widget.language,
+      'Aurora',
+      '\u12a0\u12cd\u122e\u122b',
+    ),
+    'ember' => localized(
+      widget.language,
+      'Ember',
+      '\u12a5\u121d\u1260\u122d',
+    ),
+    'camellia' => localized(
+      widget.language,
+      'Camellia',
+      '\u12ab\u121c\u120a\u12eb',
+    ),
+    'midnight' => localized(
+      widget.language,
+      'Midnight',
+      '\u121a\u12f5\u1293\u12ed\u1275',
+    ),
     _ => theme,
   };
 
