@@ -4,8 +4,8 @@ import pytest
 
 from app import create_app
 from app.services.pdf_jobs import JobStatus, PdfJobValidationError
-from worker.formatter_errors import FormatterMalformedResponseError
-from worker.gemini_client import GeminiConfig, GeminiFormatter
+from worker.formatters.formatter_errors import FormatterMalformedResponseError
+from worker.formatters.gemini_client import GeminiConfig, GeminiFormatter
 from worker.pdf_job_artifacts import PersistedPdfArtifacts, build_archive, read_archive
 from worker.pdf_pipeline import (
     ENGLISH_ONLY_TRANSLATION_ERROR,
