@@ -10,7 +10,7 @@
 - Constructs database, content, book, PDF job, storage, dispatcher, likes, TTS, and user services.
 - Stores those services on the app object for route use.
 - Registers a visitor ID cookie hook and cache policy for static assets.
-- Registers `main`, `mobile`, and `mobile_uploads` blueprints.
+- Registers `main`, `admin`, `mobile`, and `mobile_uploads` blueprints.
 
 ### `api/index.py` — hosted WSGI adapter
 
@@ -31,13 +31,20 @@ Splits server-rendered pages and web APIs by feature while preserving all `main.
 - `engagement.py`: chapter/book likes and reading progress endpoints.
 - `uploads.py`: `/upload`, `/summarize`, `/api/local-storage/upload`, `/jobs/<job_id>`, `/api/jobs/*`.
 - `editor.py`: `/books/<slug>/edit` and thin HTTP handlers delegating to `DraftEditorService`.
-- `admin.py`: `/admin`, `/admin/moderation`, `/admin/books`, `/api/admin/books/<slug>/moderate`.
+
+### `app/admin/` (the `admin` blueprint)
+
+- `pages.py`: dashboard, moderation queue, and book-management pages.
+- `books.py`: approve/reject public book submissions.
+- `entitlements.py`: grant and revoke Pro access.
+- `mobile.py`: mobile usage metrics and announcement management APIs.
+- `templates/admin/` and `static/admin/`: admin pages and their dedicated CSS/JavaScript.
 
 Routes call services/repositories through `current_app`; DB-backed operations generally check database availability and session authorization before changing state.
 
 ### `app/mobile/routes.py`
 
-Provides versioned read-only catalog and book-manifest JSON views. It reuses `BookService` visibility rules and gives manifests a revision hash and ETag.
+Provides mobile catalog, book-manifest, public app configuration, and install telemetry APIs. Administrator-only mobile usage and announcement controls live in `app/admin/mobile.py`.
 
 ### `app/mobile/uploads.py`
 
@@ -70,7 +77,7 @@ Provides the three-step PDF upload API: create upload slot, refresh a still-vali
 - `worker/stages/`: `events.py`, `s1_validate_download.py`, `s2_job_mode.py`, `s3_extract_pdf.py`, `s4_detect_toc.py`, `s5_prepare_chunks.py`, `s6_format_chunks.py`, `s7_translate_chapters.py`, `s8_persist_book.py`.
 - `worker/prompts/`: `schemas.py`, `policies.py`, `summarization.py`, `builders.py`.
 - `worker/providers/`: `key_pool.py` (shared `RoundRobinKeyPool` and `CooldownKeyPool`), `json_utils.py` (shared JSON fence stripping, parsing, and secret-safe log redaction).
-- Provider clients: `worker/groq_client.py` and `worker/gemini_client.py`.
+- Provider clients: `worker/formatters/groq_client.py` and `worker/formatters/gemini_client.py`.
 
 The worker does not run in the Flask request body. Remote mode starts it through GitHub Actions; local mode starts a child process.
 
@@ -80,7 +87,8 @@ The worker does not run in the Flask request body. Remote mode starts it through
 - `platform.js`: site-wide language/theme, auth UI, likes, notifications, and catalog controls.
 - `upload.js`: file validation, direct upload, job start, and cancel action.
 - `job-status.js`: polling, stage/event rendering, retry/cancel UI.
-- `editor.js` and `admin_books.js`: database-backed draft/admin interfaces.
+- `editor.js`: database-backed book draft editing.
+- `app/static/admin/js/`: dashboard, book management, and moderation interactions.
 - Templates are under `app/templates/`; styles and images are under `app/static/`.
 
 ## Change boundaries
