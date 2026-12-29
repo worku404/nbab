@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from worker.back_matter import trim_back_matter_markdown
+from worker.chapters.back_matter import trim_back_matter_markdown
 from worker.pdf_job_resume import _trim_and_report_back_matter
 from worker.toc_detector import PdfExtractionError, TocEntry, apply_skip_filter
 
