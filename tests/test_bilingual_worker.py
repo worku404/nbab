@@ -10,22 +10,22 @@ from typing import Any, cast
 import pytest
 
 from app.services.pdf_jobs import JobStatus, PdfJobError
-from worker.chapter_accumulator import (
+from worker.chapters.chapter_accumulator import (
     ChapterContinuationAccumulator,
     ClosedChapter,
 )
-from worker.chapter_contract import ChapterPart, calculate_source_hash
-from worker.chapter_errors import ChunkValidationError
-from worker.chapter_response_validation import ValidatedSegment
-from worker.chapter_validation import validate_translation_response
-from worker.formatter_errors import (
+from worker.chapters.chapter_contract import ChapterPart, calculate_source_hash
+from worker.chapters.chapter_errors import ChunkValidationError
+from worker.chapters.chapter_response_validation import ValidatedSegment
+from worker.chapters.chapter_validation import validate_translation_response
+from worker.formatters.formatter_errors import (
     FormatterAlignmentError,
     FormatterRecoverableRequestError,
     FormatterRequestTooLargeError,
 )
-from worker.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
-from worker.gemini_client import GeminiConfig
-from worker.groq_client import (
+from worker.formatters.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
+from worker.formatters.gemini_client import GeminiConfig
+from worker.formatters.groq_client import (
     DEFAULT_MAX_RETRY_WINDOW_SECONDS,
     GroqConfig,
     GroqConfigError,
@@ -38,7 +38,7 @@ from worker.groq_client import (
     GroqStructuredOutputError,
     _retry_after_seconds,
 )
-from worker.groq_token_budget import estimate_prompt_tokens
+from worker.formatters.groq_token_budget import estimate_prompt_tokens
 from worker.pdf_job_resume import (
     _mark_translation_source_for_review,
     _process_chunk_with_recovery,
