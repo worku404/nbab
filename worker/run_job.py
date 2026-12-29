@@ -10,8 +10,8 @@ from typing import Any, cast
 
 from app import create_app
 from app.services.pdf_jobs import JobStatus, PdfJobRepository
-from worker.formatter_factory import create_formatter, create_gemini_formatter
-from worker.formatter_protocol import MetadataFormatter, TranslationFormatter
+from worker.formatters.formatter_factory import create_formatter, create_gemini_formatter
+from worker.formatters.formatter_protocol import MetadataFormatter, TranslationFormatter
 from worker.pdf_pipeline import PdfJobProcessor, PyMuPdfExtractor
 
 
