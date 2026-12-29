@@ -1,0 +1,172 @@
+{% extends "base_platform.html" %}
+
+{% block title %}{{ 'Nebab Pro — Compare plans' if ui_lang == 'en' else 'Nebab Pro — ዕቅዶችን ያነጻጽሩ' }}{% endblock %}
+{% block meta_desc %}{{ 'Compare Nebab Standard and Pro. See current upload limits and planned reading features.' if ui_lang == 'en' else 'የNebab Standard እና Pro ዕቅዶችን ያነጻጽሩ።' }}{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pro-comparison.css', v='1.0.0') }}" />
+{% endblock %}
+
+{% block content %}
+<main id="platform-main" class="pro-comparison-page">
+    <section class="pro-hero" aria-labelledby="pro-page-title">
+        <div class="pro-hero-copy">
+            <span class="pro-eyebrow" data-am="ለተሻለ የንባብ ልምድ" data-en="A better way to read">{{ 'A better way to read' if ui_lang == 'en' else 'ለተሻለ የንባብ ልምድ' }}</span>
+            <h1 id="pro-page-title" data-am="በጥልቀት ያንብቡ። አስፈላጊውን ያስቀምጡ።" data-en="Read deeper. Keep what matters.">{{ 'Read deeper. Keep what matters.' if ui_lang == 'en' else 'በጥልቀት ያንብቡ። አስፈላጊውን ያስቀምጡ።' }}</h1>
+            <p data-am="Pro የበለጠ የPDF ነፃነትን እና ለንባብ የተዘጋጁ ተጨማሪ መሣሪያዎችን ያቀርባል።" data-en="Pro gives you more room for PDFs, with thoughtful tools for keeping and returning to what you read.">{{ 'Pro gives you more room for PDFs, with thoughtful tools for keeping and returning to what you read.' if ui_lang == 'en' else 'Pro የበለጠ የPDF ነፃነትን እና ለንባብ የተዘጋጁ ተጨማሪ መሣሪያዎችን ያቀርባል።' }}</p>
+            <div class="pro-hero-actions">
+                <a class="btn-lapis pro-primary-link" href="{{ url_for('main.upload_page') }}" data-am="PDF ይስቀሉ" data-en="Go to PDF upload">{{ 'Go to PDF upload' if ui_lang == 'en' else 'PDF ይስቀሉ' }}</a>
+                <a class="pro-text-link" href="#plan-comparison" data-am="ዕቅዶቹን ያነጻጽሩ ↓" data-en="Compare plans ↓">{{ 'Compare plans ↓' if ui_lang == 'en' else 'ዕቅዶቹን ያነጻጽሩ ↓' }}</a>
+            </div>
+        </div>
+        <div class="pro-hero-art" aria-hidden="true">
+            <span class="pro-orbit pro-orbit-one"></span>
+            <span class="pro-orbit pro-orbit-two"></span>
+            <span class="pro-monogram">P</span>
+            <span class="pro-art-caption">READ · SAVE · RETURN</span>
+        </div>
+    </section>
+
+    <aside class="pro-launch-note" aria-live="polite">
+        <span class="pro-note-icon" aria-hidden="true">i</span>
+        <p data-am="የክፍያ ዋጋ እና checkout ገና አልተጀመሩም። ከታች ያሉት የወደፊት ባህሪያት እስካሁን አይገኙም።" data-en="Pricing and checkout are not available yet. Features marked as planned below are not available today.">{{ 'Pricing and checkout are not available yet. Features marked as planned below are not available today.' if ui_lang == 'en' else 'የክፍያ ዋጋ እና checkout ገና አልተጀመሩም። ከታች ያሉት የወደፊት ባህሪያት እስካሁን አይገኙም።' }}</p>
+    </aside>
+
+    <section class="pro-current" aria-labelledby="pro-current-title">
+        <div class="pro-section-heading">
+            <div>
+                <span class="pro-eyebrow" data-am="ዛሬ የሚገኝ" data-en="Available today">{{ 'Available today' if ui_lang == 'en' else 'ዛሬ የሚገኝ' }}</span>
+                <h2 id="pro-current-title" data-am="በPro ያልተገደበ PDF ጭነት" data-en="More room for every PDF">{{ 'More room for every PDF' if ui_lang == 'en' else 'በPro ያልተገደበ PDF ጭነት' }}</h2>
+            </div>
+            <span class="pro-available-badge"><span aria-hidden="true">✓</span> {{ 'Available' if ui_lang == 'en' else 'ይገኛል' }}</span>
+        </div>
+        <p class="pro-section-intro" data-am="ይህ በአሁኑ ጊዜ የሚሰራው የPro ጥቅም ነው።" data-en="This is the Pro benefit that is active now.">{{ 'This is the Pro benefit that is active now.' if ui_lang == 'en' else 'ይህ በአሁኑ ጊዜ የሚሰራው የPro ጥቅም ነው።' }}</p>
+        <div class="pro-current-grid">
+            <article class="pro-current-item">
+                <span class="pro-current-icon" aria-hidden="true">↗</span>
+                <div><strong data-am="የቀን ጭነት ገደብ የለም" data-en="No daily upload cap">{{ 'No daily upload cap' if ui_lang == 'en' else 'የቀን ጭነት ገደብ የለም' }}</strong><span data-am="ብዙ PDF ፋይሎችን ይስቀሉ" data-en="Upload as many PDFs as you need">{{ 'Upload as many PDFs as you need' if ui_lang == 'en' else 'ብዙ PDF ፋይሎችን ይስቀሉ' }}</span></div>
+            </article>
+            <article class="pro-current-item">
+                <span class="pro-current-icon" aria-hidden="true">↗</span>
+                <div><strong data-am="የፋይል መጠን ገደብ የለም" data-en="No file-size cap">{{ 'No file-size cap' if ui_lang == 'en' else 'የፋይል መጠን ገደብ የለም' }}</strong><span data-am="የመደበኛ ዕቅድ 25 MB ገደብ አይተገበርም" data-en="The Standard plan's 25 MB cap does not apply">{{ "The Standard plan's 25 MB cap does not apply" if ui_lang == 'en' else 'የመደበኛ ዕቅድ 25 MB ገደብ አይተገበርም' }}</span></div>
+            </article>
+            <article class="pro-current-item">
+                <span class="pro-current-icon" aria-hidden="true">↗</span>
+                <div><strong data-am="የገጽ ብዛት ገደብ የለም" data-en="No page-count cap">{{ 'No page-count cap' if ui_lang == 'en' else 'የገጽ ብዛት ገደብ የለም' }}</strong><span data-am="ረጅም መጻሕፍትንም ያደራጁ" data-en="Process longer books too">{{ 'Process longer books too' if ui_lang == 'en' else 'ረጅም መጻሕፍትንም ያደራጁ' }}</span></div>
+            </article>
+        </div>
+    </section>
+
+    <section id="plan-comparison" class="pro-comparison" aria-labelledby="comparison-title">
+        <div class="pro-section-heading">
+            <div>
+                <span class="pro-eyebrow" data-am="ዕቅዶቹን ያነጻጽሩ" data-en="The plan comparison">{{ 'The plan comparison' if ui_lang == 'en' else 'ዕቅዶቹን ያነጻጽሩ' }}</span>
+                <h2 id="comparison-title" data-am="Standard እና Pro" data-en="Standard and Pro">{{ 'Standard and Pro' if ui_lang == 'en' else 'Standard እና Pro' }}</h2>
+            </div>
+            <span class="pro-price-note" data-am="ዋጋ በኋላ ይገለጻል" data-en="Pricing announced later">{{ 'Pricing announced later' if ui_lang == 'en' else 'ዋጋ በኋላ ይገለጻል' }}</span>
+        </div>
+        <div class="pro-table-wrap">
+            <table class="pro-plan-table">
+                <thead><tr><th scope="col">{{ 'Feature' if ui_lang == 'en' else 'ባህሪ' }}</th><th scope="col">Standard</th><th scope="col" class="pro-column-head">Pro <span>{{ 'Current upload benefit' if ui_lang == 'en' else 'አሁን የሚገኝ ጥቅም' }}</span></th></tr></thead>
+                <tbody>
+                    <tr><th scope="row" data-am="የቀን PDF ጭነት" data-en="PDF uploads per day">{{ 'PDF uploads per day' if ui_lang == 'en' else 'የቀን PDF ጭነት' }}</th><td>{{ daily_limit }}</td><td class="pro-value">{{ 'Unlimited' if ui_lang == 'en' else 'ያልተገደበ' }}</td></tr>
+                    <tr><th scope="row" data-am="የPDF ፋይል መጠን" data-en="PDF file size">{{ 'PDF file size' if ui_lang == 'en' else 'የPDF ፋይል መጠን' }}</th><td>{{ max_size_mb }} MB</td><td class="pro-value">{{ 'Unlimited' if ui_lang == 'en' else 'ያልተገደበ' }}</td></tr>
+                    <tr><th scope="row" data-am="ገጾች በአንድ PDF" data-en="Pages per PDF">{{ 'Pages per PDF' if ui_lang == 'en' else 'ገጾች በአንድ PDF' }}</th><td>{{ max_pages }}</td><td class="pro-value">{{ 'Unlimited' if ui_lang == 'en' else 'ያልተገደበ' }}</td></tr>
+                    <tr><th scope="row" data-am="መጻሕፍትን ማንበብ እና የንባብ እድገት" data-en="Book reading and progress">{{ 'Book reading and progress' if ui_lang == 'en' else 'መጻሕፍትን ማንበብ እና የንባብ እድገት' }}</th><td>{{ 'Included' if ui_lang == 'en' else 'አለ' }}</td><td>{{ 'Included' if ui_lang == 'en' else 'አለ' }}</td></tr>
+                    <tr><th scope="row" data-am="የወደፊት የንባብ መሣሪያዎች" data-en="Upcoming reading tools">{{ 'Upcoming reading tools' if ui_lang == 'en' else 'የወደፊት የንባብ መሣሪያዎች' }}</th><td>{{ 'Not included' if ui_lang == 'en' else 'አይካተትም' }}</td><td>{{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="pro-roadmap" aria-labelledby="pro-roadmap-title">
+        <div class="pro-section-heading">
+            <div>
+                <span class="pro-eyebrow" data-am="ቀጣይ የሚገነቡ" data-en="Designed for what comes next">{{ 'Designed for what comes next' if ui_lang == 'en' else 'ቀጣይ የሚገነቡ' }}</span>
+                <h2 id="pro-roadmap-title" data-am="ተጨማሪ የንባብ መንገዶች" data-en="More ways to make reading yours">{{ 'More ways to make reading yours' if ui_lang == 'en' else 'ተጨማሪ የንባብ መንገዶች' }}</h2>
+            </div>
+            <span class="pro-planned-badge"><span aria-hidden="true">◷</span> {{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</span>
+        </div>
+        <p class="pro-section-intro" data-am="እነዚህን ባህሪያት በደረጃ እና በጥራት እንገነባለን። እስኪለቀቁ ድረስ አይገኙም።" data-en="These features are planned for future releases. They will become available only after they are built and released.">{{ 'These features are planned for future releases. They will become available only after they are built and released.' if ui_lang == 'en' else 'እነዚህን ባህሪያት በደረጃ እና በጥራት እንገነባለን። እስኪለቀቁ ድረስ አይገኙም።' }}</p>
+        <p class="pro-performance-note"><span aria-hidden="true">↗</span> <span data-am="ፍጥነት የእያንዳንዱ ባህሪ አካል ነው፤ ይዘትን ሲያስፈልግ ብቻ እና ረጅም ስራዎችን በዳራ እናስኬዳለን።" data-en="Performance is part of every feature: load content when needed and keep long-running work in the background.">{{ 'Performance is part of every feature: load content when needed and keep long-running work in the background.' if ui_lang == 'en' else 'ፍጥነት የእያንዳንዱ ባህሪ አካል ነው፤ ይዘትን ሲያስፈልግ ብቻ እና ረጅም ስራዎችን በዳራ እናስኬዳለን።' }}</span></p>
+
+        <div class="pro-feature-grid">
+            <article class="pro-feature-card pro-feature-card-audio">
+                <span class="pro-feature-index">01 <span>{{ 'LISTEN' if ui_lang == 'en' else 'ያዳምጡ' }}</span></span>
+                <h3 data-am="በሁለቱም ቋንቋዎች የመጽሐፍ ድምፅ" data-en="Bilingual book narration">{{ 'Bilingual book narration' if ui_lang == 'en' else 'በሁለቱም ቋንቋዎች የመጽሐፍ ድምፅ' }}</h3>
+                <p data-am="የእንግሊዝኛ እና የአማርኛ ምዕራፎችን ያዳምጡ።" data-en="Listen to English and Amharic chapters, with playback speed, a sleep timer, and resume position.">{{ 'Listen to English and Amharic chapters, with playback speed, a sleep timer, and resume position.' if ui_lang == 'en' else 'የእንግሊዝኛ እና የአማርኛ ምዕራፎችን ያዳምጡ።' }}</p>
+                <span class="pro-feature-status">{{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</span>
+            </article>
+            <article class="pro-feature-card">
+                <span class="pro-feature-index">02 <span>{{ 'SAVE' if ui_lang == 'en' else 'ያስቀምጡ' }}</span></span>
+                <h3 data-am="ዕልባቶች እና የተመረጡ ንባቦች" data-en="Bookmarks and highlights">{{ 'Bookmarks and highlights' if ui_lang == 'en' else 'ዕልባቶች እና የተመረጡ ንባቦች' }}</h3>
+                <p data-am="ምዕራፎችን ዕልባት ያድርጉ፣ አስፈላጊ ጽሑፎችን ምልክት ያድርጉ እና ማስታወሻ ይጨምሩ።" data-en="Bookmark chapters, mark important passages, and attach personal notes.">{{ 'Bookmark chapters, mark important passages, and attach personal notes.' if ui_lang == 'en' else 'ምዕራፎችን ዕልባት ያድርጉ፣ አስፈላጊ ጽሑፎችን ምልክት ያድርጉ እና ማስታወሻ ይጨምሩ።' }}</p>
+                <span class="pro-feature-status">{{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</span>
+            </article>
+            <article class="pro-feature-card">
+                <span class="pro-feature-index">03 <span>{{ 'FIND' if ui_lang == 'en' else 'ይፈልጉ' }}</span></span>
+                <h3 data-am="በተመረጡት ይዘቶች ውስጥ ፈልግ" data-en="Find your marked passages">{{ 'Find your marked passages' if ui_lang == 'en' else 'በተመረጡት ይዘቶች ውስጥ ፈልግ' }}</h3>
+                <p data-am="ዕልባቶችዎን፣ ምልክቶችዎን እና ማስታወሻዎችዎን በቀላሉ ያግኙ።" data-en="Quickly search your bookmarks, highlights, and notes across books.">{{ 'Quickly search your bookmarks, highlights, and notes across books.' if ui_lang == 'en' else 'ዕልባቶችዎን፣ ምልክቶችዎን እና ማስታወሻዎችዎን በቀላሉ ያግኙ።' }}</p>
+                <span class="pro-feature-status">{{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</span>
+            </article>
+            <article class="pro-feature-card">
+                <span class="pro-feature-index">04 <span>{{ 'SYNC' if ui_lang == 'en' else 'ያመሳስሉ' }}</span></span>
+                <h3 data-am="በመሣሪያዎች መካከል የንባብ ማመሳሰል" data-en="Continue across devices">{{ 'Continue across devices' if ui_lang == 'en' else 'በመሣሪያዎች መካከል የንባብ ማመሳሰል' }}</h3>
+                <p data-am="በድር እና በሞባይል ከቆሙበት ይቀጥሉ።" data-en="Keep your chapter and reading position in sync between web and mobile.">{{ 'Keep your chapter and reading position in sync between web and mobile.' if ui_lang == 'en' else 'በድር እና በሞባይል ከቆሙበት ይቀጥሉ።' }}</p>
+                <span class="pro-feature-status">{{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</span>
+            </article>
+            <article class="pro-feature-card">
+                <span class="pro-feature-index">05 <span>{{ 'OFFLINE' if ui_lang == 'en' else 'ያውርዱ' }}</span></span>
+                <h3 data-am="መጻሕፍትን ከመስመር ውጭ ማንበብ" data-en="Read offline">{{ 'Read offline' if ui_lang == 'en' else 'መጻሕፍትን ከመስመር ውጭ ማንበብ' }}</h3>
+                <p data-am="መጻሕፍትን እና የሚገኙ ድምፆችን ለኋላ አስቀምጡ።" data-en="Keep selected books and available narration on your device for offline reading.">{{ 'Keep selected books and available narration on your device for offline reading.' if ui_lang == 'en' else 'መጻሕፍትን እና የሚገኙ ድምፆችን ለኋላ አስቀምጡ።' }}</p>
+                <span class="pro-feature-status">{{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</span>
+            </article>
+            <article class="pro-feature-card">
+                <span class="pro-feature-index">06 <span>{{ 'EXPLORE' if ui_lang == 'en' else 'ያስሱ' }}</span></span>
+                <h3 data-am="በመጻሕፍት ውስጥ የላቀ ፍለጋ" data-en="Search across books">{{ 'Search across books' if ui_lang == 'en' else 'በመጻሕፍት ውስጥ የላቀ ፍለጋ' }}</h3>
+                <p data-am="በርዕሶች፣ በምዕራፎች እና በሁለቱም ቋንቋዎች ይዘት ውስጥ ይፈልጉ።" data-en="Search titles and chapter text in English and Amharic.">{{ 'Search titles and chapter text in English and Amharic.' if ui_lang == 'en' else 'በርዕሶች፣ በምዕራፎች እና በሁለቱም ቋንቋዎች ይዘት ውስጥ ይፈልጉ።' }}</p>
+                <span class="pro-feature-status">{{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</span>
+            </article>
+            <article class="pro-feature-card">
+                <span class="pro-feature-index">07 <span>{{ 'ORGANIZE' if ui_lang == 'en' else 'ያደራጁ' }}</span></span>
+                <h3 data-am="የግል የመጻሕፍት ማስቀመጫዎች" data-en="Personal book shelves">{{ 'Personal book shelves' if ui_lang == 'en' else 'የግል የመጻሕፍት ማስቀመጫዎች' }}</h3>
+                <p data-am="መጻሕፍትን በራስዎ ዝርዝሮች ያደራጁ።" data-en="Organize books into personal reading lists and collections.">{{ 'Organize books into personal reading lists and collections.' if ui_lang == 'en' else 'መጻሕፍትን በራስዎ ዝርዝሮች ያደራጁ።' }}</p>
+                <span class="pro-feature-status">{{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</span>
+            </article>
+            <article class="pro-feature-card">
+                <span class="pro-feature-index">08 <span>{{ 'REFLECT' if ui_lang == 'en' else 'ይከታተሉ' }}</span></span>
+                <h3 data-am="የንባብ ግቦች እና ግንዛቤዎች" data-en="Reading goals and insights">{{ 'Reading goals and insights' if ui_lang == 'en' else 'የንባብ ግቦች እና ግንዛቤዎች' }}</h3>
+                <p data-am="የንባብ ልምድዎን እና እድገትዎን ይመልከቱ።" data-en="See your reading activity, completed chapters, and personal goals.">{{ 'See your reading activity, completed chapters, and personal goals.' if ui_lang == 'en' else 'የንባብ ልምድዎን እና እድገትዎን ይመልከቱ።' }}</p>
+                <span class="pro-feature-status">{{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</span>
+            </article>
+            <article class="pro-feature-card">
+                <span class="pro-feature-index">09 <span>{{ 'KEEP' if ui_lang == 'en' else 'ይያዙ' }}</span></span>
+                <h3 data-am="ማስታወሻዎችዎን ወደ ውጭ ማውጣት" data-en="Export your notes">{{ 'Export your notes' if ui_lang == 'en' else 'ማስታወሻዎችዎን ወደ ውጭ ማውጣት' }}</h3>
+                <p data-am="የተመረጡ ጽሑፎችን እና ማስታወሻዎችን በተንቀሳቃሽ ቅርጸት ያስቀምጡ።" data-en="Take your saved highlights and notes with you in a portable format.">{{ 'Take your saved highlights and notes with you in a portable format.' if ui_lang == 'en' else 'የተመረጡ ጽሑፎችን እና ማስታወሻዎችን በተንቀሳቃሽ ቅርጸት ያስቀምጡ።' }}</p>
+                <span class="pro-feature-status">{{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</span>
+            </article>
+            <article class="pro-feature-card">
+                <span class="pro-feature-index">10 <span>{{ 'FOCUS' if ui_lang == 'en' else 'ትኩረት' }}</span></span>
+                <h3 data-am="የተሻለ የማንበቢያ ማስተካከያ" data-en="A more personal reader">{{ 'A more personal reader' if ui_lang == 'en' else 'የተሻለ የማንበቢያ ማስተካከያ' }}</h3>
+                <p data-am="ቅርጸ ጽሑፍን፣ ክፍተትን እና የንባብ ስፋትን ያስተካክሉ።" data-en="Adjust typography, spacing, and reading width for a more focused session.">{{ 'Adjust typography, spacing, and reading width for a more focused session.' if ui_lang == 'en' else 'ቅርጸ ጽሑፍን፣ ክፍተትን እና የንባብ ስፋትን ያስተካክሉ።' }}</p>
+                <span class="pro-feature-status">{{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</span>
+            </article>
+            <article class="pro-feature-card pro-feature-card-ai">
+                <span class="pro-feature-index">11 <span>{{ 'ASK' if ui_lang == 'en' else 'ይጠይቁ' }}</span></span>
+                <h3 data-am="በተመረጠ ጽሑፍ ላይ የAI እገዛ" data-en="AI help for a selected passage">{{ 'AI help for a selected passage' if ui_lang == 'en' else 'በተመረጠ ጽሑፍ ላይ የAI እገዛ' }}</h3>
+                <p data-am="የመጽሐፉን አውድ የሚጠብቅ ማብራሪያ ያግኙ።" data-en="Get contextual explanations for passages you choose, with clear usage limits.">{{ 'Get contextual explanations for passages you choose, with clear usage limits.' if ui_lang == 'en' else 'የመጽሐፉን አውድ የሚጠብቅ ማብራሪያ ያግኙ።' }}</p>
+                <span class="pro-feature-status">{{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</span>
+            </article>
+        </div>
+    </section>
+
+    <section class="pro-next-step">
+        <div>
+            <span class="pro-eyebrow" data-am="ቀጣዩ እርምጃ" data-en="What happens next">{{ 'What happens next' if ui_lang == 'en' else 'ቀጣዩ እርምጃ' }}</span>
+            <h2 data-am="ዋጋው እና የክፍያ መንገዱ በኋላ ይገለጻሉ።" data-en="Pricing will be shared before payments open.">{{ 'Pricing will be shared before payments open.' if ui_lang == 'en' else 'ዋጋው እና የክፍያ መንገዱ በኋላ ይገለጻሉ።' }}</h2>
+            <p data-am="አሁን የStandard ዕቅድን መጠቀም ይችላሉ። የPro ክፍያ እና checkout ገና አልተከፈቱም።" data-en="You can use the Standard plan today. Pro payment and checkout are not open yet.">{{ 'You can use the Standard plan today. Pro payment and checkout are not open yet.' if ui_lang == 'en' else 'አሁን የStandard ዕቅድን መጠቀም ይችላሉ። የPro ክፍያ እና checkout ገና አልተከፈቱም።' }}</p>
+        </div>
+        <a class="btn-outline" href="{{ url_for('main.upload_page') }}" data-am="ወደ PDF ጭነት" data-en="Back to PDF upload">{{ 'Back to PDF upload' if ui_lang == 'en' else 'ወደ PDF ጭነት' }} <span aria-hidden="true">→</span></a>
+    </section>
+</main>
+{% endblock %}

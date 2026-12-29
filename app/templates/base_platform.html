@@ -122,6 +122,14 @@
                         data-en="Upload"
                         >ጫን</a
                     >
+                    <a
+                        href="{{ url_for('main.pro_comparison_page') }}"
+                        class="nav-pill nav-pill-pro {% if request.endpoint == 'main.pro_comparison_page' %}active{% endif %}"
+                        data-am="Pro"
+                        data-en="Pro"
+                        aria-label="Pro plan comparison"
+                        >Pro</a
+                    >
                     {% if not username %}
                     <a
                         href="https://github.com/worku404/nbab/releases/download/v0.1.0/Nebab-v0.1.0-arm64.apk"

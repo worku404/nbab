@@ -136,6 +136,15 @@ def test_admin_can_grant_and_revoke_pro_and_only_pro_users_see_badge(
     regular_upload = reader.get("/upload").data
     assert b"2 / 2" in regular_upload
     assert b'data-max-bytes="26214400"' in regular_upload
+    assert b'data-en="Unlimited uploads and more with Pro"' in regular_upload
+    assert b'href="/pro"' in regular_upload
+
+    comparison = reader.get("/pro?lang=en")
+    assert comparison.status_code == 200
+    assert b"Standard and Pro" in comparison.data
+    assert b"Bilingual book narration" in comparison.data
+    assert b"Bookmarks and highlights" in comparison.data
+    assert b"Pricing and checkout are not available yet" in comparison.data
 
 
 def test_worker_resolves_admin_and_pro_page_limits_from_owner_entitlements():

@@ -33,4 +33,5 @@ from app.web import catalog as _catalog  # noqa: E402, F401
 from app.web import editor as _editor  # noqa: E402, F401
 from app.web import engagement as _engagement  # noqa: E402, F401
 from app.web import reader as _reader  # noqa: E402, F401
+from app.web import pro as _pro  # noqa: E402, F401
 from app.web import uploads as _uploads  # noqa: E402, F401

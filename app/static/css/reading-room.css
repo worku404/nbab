@@ -1188,6 +1188,45 @@ html[lang="am"] .upload-eyebrow {
     border-block: 1px solid var(--rule);
 }
 
+.quota-pro-cta {
+    grid-column: 1 / -1;
+    display: inline-flex;
+    width: fit-content;
+    min-height: 34px;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.38rem 0.68rem;
+    border: 1px solid color-mix(in srgb, var(--gilt) 42%, var(--rule));
+    border-radius: 9px;
+    background: var(--gilt-wash);
+    color: var(--gilt);
+    font-size: 0.78rem;
+    font-weight: 800;
+    line-height: 1.35;
+    text-decoration: none;
+    transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.quota-pro-cta span {
+    font-size: 1rem;
+    transition: transform 160ms ease;
+}
+
+.quota-pro-cta:hover {
+    border-color: var(--gilt);
+    background: color-mix(in srgb, var(--gilt) 16%, var(--paper-raised));
+    color: var(--ink-heading);
+}
+
+.quota-pro-cta:hover span {
+    transform: translateX(2px);
+}
+
+.quota-pro-cta:focus-visible {
+    outline: 2px solid var(--lapis);
+    outline-offset: 3px;
+}
+
 .quota-item {
     min-width: 0;
     display: grid;

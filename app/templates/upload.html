@@ -358,6 +358,14 @@ endblock %} {% block content %}
                 >
                 {% else %} {{ remaining_today }} / {{ daily_limit }} {% endif %}
             </strong>
+            {% if not is_unlimited_uploads %}
+            <a
+                class="quota-pro-cta"
+                href="{{ url_for('main.pro_comparison_page') }}"
+                data-am="በPro ያልተገደበ ጭነት እና ተጨማሪ"
+                data-en="Unlimited uploads and more with Pro"
+            >Unlimited uploads and more with Pro <span aria-hidden="true">→</span></a>
+            {% endif %}
         </div>
         <div class="quota-item">
             <span
