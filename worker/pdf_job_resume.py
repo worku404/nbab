@@ -9,8 +9,8 @@ import tempfile
 from typing import Any, cast
 
 from app.services.pdf_jobs import JobStatus, PdfJobError
-from worker.chapter_accumulator import ChapterContinuationAccumulator
-from worker.chapter_builder import ChapterBuilder
+from worker.chapters.chapter_accumulator import ChapterContinuationAccumulator
+from worker.chapters.chapter_builder import ChapterBuilder
 from worker.language_detection import LANGUAGE_AMHARIC, detect_primary_language
 from worker.pdf_job_artifacts import read_archive
 from worker.stages.events import (
