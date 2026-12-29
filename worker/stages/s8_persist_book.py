@@ -10,8 +10,8 @@ from app.services.book_access import BookStatus
 from app.services.book_repository import SLUG_RE
 from app.services.image_optimizer import optimize_cover_variants
 from app.services.pdf_jobs import JobStatus, PdfJobError
-from worker.chapter_accumulator import ChapterContinuationAccumulator
-from worker.chapter_builder import ChapterBuilder
+from worker.chapters.chapter_accumulator import ChapterContinuationAccumulator
+from worker.chapters.chapter_builder import ChapterBuilder
 from worker.stages.events import delete_raw_extraction, emit_event
 from worker.stages.s2_job_mode import JobModeConfig
 from worker.toc_detector import PdfExtractionError
