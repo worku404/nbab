@@ -4,8 +4,8 @@ import sys
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
-from worker.chapter_accumulator import ChapterContinuationAccumulator
-from worker.groq_client import (
+from worker.chapters.chapter_accumulator import ChapterContinuationAccumulator
+from worker.formatters.groq_client import (
     MIN_STRUCTURED_COMPLETION_TOKENS,
     GroqConfig,
     GroqDailyQuotaExceededError,
@@ -15,7 +15,7 @@ from worker.groq_client import (
     GroqStructuredOutputError,
     _classify_rate_limit,
 )
-from worker.groq_token_budget import (
+from worker.formatters.groq_token_budget import (
     estimate_prompt_tokens,
     fit_completion_tokens_to_remaining_tpm,
     is_groq_tpd_limit,
