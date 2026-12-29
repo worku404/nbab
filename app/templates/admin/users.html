@@ -26,6 +26,48 @@
             <button type="button" class="btn-outline admin-refresh-button" id="admin-users-refresh" data-am="አድስ" data-en="Refresh">Refresh</button>
         </div>
         <p class="admin-feedback" id="admin-users-feedback" role="status" aria-live="polite"></p>
+        <section class="admin-users-overview" aria-label="User overview">
+            <div class="admin-users-summary-grid">
+                <article class="admin-user-stat">
+                    <span data-am="ጠቅላላ መለያዎች" data-en="Total accounts">Total accounts</span>
+                    <strong id="users-total-count">—</strong>
+                    <small data-am="በድረ ገጹ የተመዘገቡ ተጠቃሚዎች" data-en="Registered website users">Registered website users</small>
+                </article>
+                <article class="admin-user-stat admin-user-stat-accent">
+                    <span data-am="የተመዘገቡ ተጠቃሚዎች" data-en="Enrolled users">Enrolled users</span>
+                    <strong id="users-enrolled-count">—</strong>
+                    <small data-am="ቢያንስ በአንድ መጽሐፍ የተመዘገቡ ልዩ መለያዎች" data-en="Accounts enrolled in at least one book">Accounts enrolled in at least one book</small>
+                </article>
+            </div>
+            <section class="admin-user-chart-card" aria-labelledby="user-types-heading">
+                <div class="admin-user-chart-header">
+                    <div>
+                        <p class="admin-eyebrow" data-am="የመለያ ስርጭት" data-en="ACCOUNT BREAKDOWN">ACCOUNT BREAKDOWN</p>
+                        <h3 id="user-types-heading" data-am="የተጠቃሚ አይነቶች" data-en="User types">User types</h3>
+                    </div>
+                </div>
+                <div class="admin-user-chart-layout">
+                    <svg class="admin-user-chart" viewBox="0 0 180 180" role="img" aria-labelledby="user-chart-title user-chart-description">
+                        <title id="user-chart-title">User account breakdown</title>
+                        <desc id="user-chart-description">Counts of standard users, Pro users, and admins.</desc>
+                        <circle class="admin-user-chart-track" cx="90" cy="90" r="66"></circle>
+                        <g transform="rotate(-90 90 90)">
+                            <circle class="admin-user-chart-segment is-standard" data-user-segment="standard" cx="90" cy="90" r="66"></circle>
+                            <circle class="admin-user-chart-segment is-pro" data-user-segment="pro" cx="90" cy="90" r="66"></circle>
+                            <circle class="admin-user-chart-segment is-admin" data-user-segment="admin" cx="90" cy="90" r="66"></circle>
+                        </g>
+                        <text class="admin-user-chart-total" id="user-chart-total" x="90" y="88">—</text>
+                        <text class="admin-user-chart-caption" x="90" y="108" data-am="መለያዎች" data-en="accounts">accounts</text>
+                    </svg>
+                    <ul class="admin-user-chart-legend">
+                        <li><span class="admin-user-legend-swatch is-standard"></span><span data-am="መደበኛ" data-en="Standard">Standard</span><strong id="users-standard-count">—</strong></li>
+                        <li><span class="admin-user-legend-swatch is-pro"></span><span>Pro</span><strong id="users-pro-count">—</strong></li>
+                        <li><span class="admin-user-legend-swatch is-admin"></span><span data-am="አስተዳዳሪ" data-en="Admins">Admins</span><strong id="users-admin-count">—</strong></li>
+                    </ul>
+                </div>
+                <p class="admin-user-chart-note" data-am="እያንዳንዱ መለያ አንድ ጊዜ ብቻ ይቆጠራል። የአስተዳዳሪ መለያ Pro ቢሆንም በአስተዳዳሪ ይቆጠራል።" data-en="Each account is counted once. Admin accounts are counted as admins even if they also have Pro access.">Each account is counted once. Admin accounts are counted as admins even if they also have Pro access.</p>
+            </section>
+        </section>
         <div class="admin-table-wrap">
             <table class="admin-users-table">
                 <thead>

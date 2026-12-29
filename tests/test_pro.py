@@ -47,6 +47,8 @@ def test_admin_can_grant_and_revoke_pro_and_only_pro_users_see_badge(
     with app.app_context():
         app.user_service.create_user("staff", "password")
         app.user_service.create_user("reader", "password")
+        app.user_service.enroll_book("reader", "book-one")
+        app.user_service.enroll_book("reader", "book-two")
 
     anonymous = app.test_client()
     reader = app.test_client()
@@ -76,7 +78,14 @@ def test_admin_can_grant_and_revoke_pro_and_only_pro_users_see_badge(
     assert directory[0]["is_pro"] is False
     assert directory[1]["role"] == "admin"
     assert directory[1]["is_pro"] is False
-    assert directory[0]["enrolled_book_count"] == 0
+    assert directory[0]["enrolled_book_count"] == 2
+    assert staff.get("/api/admin/users").get_json()["summary"] == {
+        "total_users": 2,
+        "enrolled_users": 1,
+        "admins": 1,
+        "pro_users": 0,
+        "standard_users": 1,
+    }
 
     assert staff.post(
         "/api/admin/pro-users", json={"username": "", "action": "grant"}
@@ -97,6 +106,13 @@ def test_admin_can_grant_and_revoke_pro_and_only_pro_users_see_badge(
     )
     assert reader_record["is_pro"] is True
     assert reader_record["pro_granted_by"] == "staff"
+    assert staff.get("/api/admin/users").get_json()["summary"] == {
+        "total_users": 2,
+        "enrolled_users": 1,
+        "admins": 1,
+        "pro_users": 1,
+        "standard_users": 0,
+    }
 
     pro_home = reader.get("/").data
     assert b'class="account-menu-role"' in pro_home

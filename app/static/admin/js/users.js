@@ -19,6 +19,45 @@
         cell.appendChild(badge);
     }
 
+    function updateOverview(summary) {
+        const values = {
+            'users-total-count': summary.total_users,
+            'users-enrolled-count': summary.enrolled_users,
+            'users-standard-count': summary.standard_users,
+            'users-pro-count': summary.pro_users,
+            'users-admin-count': summary.admins,
+            'user-chart-total': summary.total_users,
+        };
+        Object.entries(values).forEach(([id, value]) => {
+            document.getElementById(id).textContent = Number(value).toLocaleString();
+        });
+
+        const circumference = 2 * Math.PI * 66;
+        const categories = [
+            ['standard', summary.standard_users],
+            ['pro', summary.pro_users],
+            ['admin', summary.admins],
+        ];
+        let offset = 0;
+        categories.forEach(([category, count]) => {
+            const segment = document.querySelector(`[data-user-segment="${category}"]`);
+            const length = summary.total_users > 0
+                ? (circumference * Number(count)) / Number(summary.total_users)
+                : 0;
+            const visibleLength = Math.max(0, length - 1.5);
+            segment.style.strokeDasharray = `${visibleLength} ${circumference - visibleLength}`;
+            segment.style.strokeDashoffset = String(-offset);
+            offset += length;
+        });
+
+        const chartDescription = document.getElementById('user-chart-description');
+        chartDescription.textContent = [
+            `${summary.standard_users} standard users`,
+            `${summary.pro_users} Pro users`,
+            `${summary.admins} admins`,
+        ].join(', ');
+    }
+
     function renderUser(user) {
         const row = document.createElement('tr');
         const username = document.createElement('td');
@@ -72,6 +111,7 @@
         list.replaceChildren();
         try {
             const result = await admin.request('/api/admin/users');
+            updateOverview(result.summary);
             if (result.users.length === 0) {
                 const row = document.createElement('tr');
                 const cell = document.createElement('td');

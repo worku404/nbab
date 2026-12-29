@@ -54,9 +54,14 @@ def users_api():
     for row in rows:
         username = str(row['username'])
         database_role = str(row['role'] or 'user')
+        role = (
+            'admin'
+            if database_role == 'admin' or username in configured_admins
+            else database_role
+        )
         users.append({
             'username': username,
-            'role': 'admin' if database_role == 'admin' or username in configured_admins else database_role,
+            'role': role,
             'is_pro': row['pro_granted_at'] is not None,
             'pro_granted_by': row['pro_granted_by'],
             'pro_granted_at': str(row['pro_granted_at']) if row['pro_granted_at'] else None,
@@ -65,4 +70,21 @@ def users_api():
             'pdf_job_count': int(row['pdf_job_count'] or 0),
             'last_read_at': str(row['last_read_at']) if row['last_read_at'] else None,
         })
-    return jsonify({'users': users})
+
+    admin_count = sum(user['role'] == 'admin' for user in users)
+    pro_count = sum(user['role'] != 'admin' and user['is_pro'] for user in users)
+    standard_count = sum(
+        user['role'] != 'admin' and not user['is_pro'] for user in users
+    )
+    return jsonify({
+        'users': users,
+        'summary': {
+            'total_users': len(users),
+            'enrolled_users': sum(
+                user['enrolled_book_count'] > 0 for user in users
+            ),
+            'admins': admin_count,
+            'pro_users': pro_count,
+            'standard_users': standard_count,
+        },
+    })
