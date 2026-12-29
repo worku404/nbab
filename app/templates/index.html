@@ -78,11 +78,11 @@
 
         <link
             rel="stylesheet"
-            href="{{ url_for('static', filename='css/style.css', v='4.2.0') }}"
+            href="{{ url_for('static', filename='css/style.css', v='4.3.0') }}"
         />
         <link
             rel="stylesheet"
-            href="{{ url_for('static', filename='css/reading-room.css', v='3.8.0') }}"
+            href="{{ url_for('static', filename='css/reading-room.css', v='3.9.0') }}"
         />
         <script
             defer
@@ -978,39 +978,13 @@
                             </section>
                         </div>
 
-                        {% set pager_chapter_label = book.chapter_label_en if ui_lang == 'en' else book.chapter_label_am %}
                         {% set active_chapter_completed = active_section.id in completed_chapters %}
-                        <nav
-                            class="law-pager"
-                            id="law-pager"
-                            aria-label="Chapter navigation"
-                        >
-                            <p
-                                class="pager-status"
-                                id="pager-status"
-                                {% if not active_chapter_completed %}hidden{% endif %}
-                            >{% if active_chapter_completed %}{{ pager_chapter_label }} {{ active_section.id }} {{ 'complete' if ui_lang == 'en' else 'ተጠናቋል' }}{% endif %}</p>
-                            <div class="pager-row">
-                                <button
-                                    type="button"
-                                    class="pager-btn pager-prev"
-                                    id="prev-law-btn"
-                                    {% if not previous_chapter_id %}disabled{% endif %}
-                                >
-                                    <span class="pager-hint" id="prev-law-hint">{{ 'Previous' if ui_lang == 'en' else 'ቀዳሚ' }}</span>
-                                    <span class="pager-target" id="prev-law-target">{{ pager_chapter_label }} {{ previous_chapter_id or active_section.id }}</span>
-                                </button>
-                                <button
-                                    type="button"
-                                    class="pager-btn pager-next"
-                                    id="next-law-btn"
-                                    {% if not next_chapter_id %}disabled{% endif %}
-                                >
-                                    <span class="pager-hint" id="next-law-hint">{{ 'Next' if ui_lang == 'en' else 'ቀጣይ' }}</span>
-                                    <span class="pager-target" id="next-law-target">{{ pager_chapter_label }} {{ next_chapter_id or active_section.id }}</span>
-                                </button>
-                            </div>
-                        </nav>
+                        <p
+                            class="chapter-completion-status"
+                            id="chapter-completion-status"
+                            role="status"
+                            {% if not active_chapter_completed %}hidden{% endif %}
+                        >{% if active_chapter_completed %}{{ book.chapter_label_en if ui_lang == 'en' else book.chapter_label_am }} {{ active_section.id }} {{ 'complete' if ui_lang == 'en' else 'ተጠናቋል' }}{% endif %}</p>
                     </div>
                 </article>
             </div>
@@ -1165,6 +1139,7 @@
             </div>
         </div>
 
-        <script defer src="{{ url_for('static', filename='js/main.js', v='3.10.0') }}"></script>
+        <script defer src="{{ url_for('static', filename='js/reader-chapter-stream.js', v='1.0.0') }}"></script>
+        <script defer src="{{ url_for('static', filename='js/main.js', v='3.11.0') }}"></script>
     </body>
 </html>

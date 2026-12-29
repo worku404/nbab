@@ -185,8 +185,6 @@ document.addEventListener("DOMContentLoaded", () => {
       label: (n) => `${chapterLabelEn} ${n}`,
       generating: "Preparing audio…",
       share: "Share",
-      prev: "Previous",
-      next: "Next",
       soon: "Coming soon",
       lawComplete: (n) => `${chapterLabelEn} ${n} complete`,
       closeMenu: "Close menu",
@@ -200,6 +198,8 @@ document.addEventListener("DOMContentLoaded", () => {
       chapterLoading: "Loading chapter…",
       chapterLoadFailed: "Unable to load this chapter.",
       nextChapter: "Next chapter",
+      previousChapter: "Previous chapter",
+      retry: "Retry",
     },
     am: {
       label: (n) => `${chapterLabelAm} ${n}`,
@@ -208,8 +208,6 @@ document.addEventListener("DOMContentLoaded", () => {
       resume: "ቀጥል",
       generating: "በማዘጋጀት ላይ…",
       share: "አጋራ",
-      prev: "ቀዳሚ",
-      next: "ቀጣይ",
       soon: "በቅርብ ቀን",
       lawComplete: (n) => `${chapterLabelAm} ${n} ተጠናቋል`,
       closeMenu: "ዝጋ",
@@ -222,6 +220,8 @@ document.addEventListener("DOMContentLoaded", () => {
       chapterLoading: "ምዕራፉ በመጫን ላይ…",
       chapterLoadFailed: "ይህን ምዕራፍ መጫን አልተቻለም።",
       nextChapter: "\u1240\u1323\u130b\u12ed \u121d\u12d5\u122b\u134d",
+      previousChapter: "\u1240\u12f3\u121a \u121d\u12d5\u122b\u134d",
+      retry: "\u12a5\u1295\u12f0\u1308\u1293 \u12ed\u121e\u12ad\u1229",
     },
   };
 
@@ -230,6 +230,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const sidebarLinks = document.querySelectorAll(".sidebar-link");
   const sidebarToggle = document.getElementById("sidebar-toggle");
   const sidebarClose = document.getElementById("sidebar-close");
+  const SIDEBAR_COLLAPSED_STORAGE_KEY = "nebab_reader_sidebar_collapsed";
 
   const pageTitle = document.getElementById("page-title");
   let viewLawLabel = document.getElementById("view-law-label");
@@ -255,13 +256,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const langBtn = document.getElementById("lang-btn");
   const langBtnText = document.getElementById("lang-btn-text");
 
-  const pagerStatus = document.getElementById("pager-status");
-  const prevLawBtn = document.getElementById("prev-law-btn");
-  const nextLawBtn = document.getElementById("next-law-btn");
-  const prevLawHint = document.getElementById("prev-law-hint");
-  const nextLawHint = document.getElementById("next-law-hint");
-  const prevLawTarget = document.getElementById("prev-law-target");
-  const nextLawTarget = document.getElementById("next-law-target");
+  const chapterCompletionStatus = document.getElementById(
+    "chapter-completion-status",
+  );
 
   let currentChapterId =
     getChapterIdFromUrl() ||
@@ -270,12 +267,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let isBackgroundMusicPlaying = false;
   let isLoadingBackgroundMusic = false;
   let streamRevision = 0;
-  let isAppendingChapter = false;
-  let isPrependingChapter = false;
-  let failedAppendAfterChapter = null;
-  let failedPrependBeforeChapter = null;
-  let transitionTargetChapterId = null;
-  let failedTransitionFromChapterId = null;
+  let chapterStream = null;
   let lastReaderScrollTop = readerViewport ? readerViewport.scrollTop : 0;
   const completionAttempts = new Set();
 
@@ -847,7 +839,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     viewLawLabel.textContent = s.label(currentChapterId);
     renderUserProgressContainer();
-    updatePager();
+    updateChapterCompletionStatus();
   }
 
   function enhanceInitialContent() {
@@ -886,13 +878,40 @@ document.addEventListener("DOMContentLoaded", () => {
     appContainer.classList.remove("sidebar-open");
   }
 
+  let sidebarCollapsedPreference = false;
+  try {
+    sidebarCollapsedPreference =
+      localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true";
+  } catch (_) {}
+
+  function setDesktopSidebarCollapsed(collapsed, persist = true) {
+    sidebarCollapsedPreference = collapsed;
+    appContainer.classList.toggle("sidebar-collapsed", collapsed);
+    if (!persist) return;
+    try {
+      localStorage.setItem(
+        SIDEBAR_COLLAPSED_STORAGE_KEY,
+        collapsed ? "true" : "false",
+      );
+    } catch (_) {}
+  }
+
+  function restoreDesktopSidebarState() {
+    if (window.innerWidth < 768) return;
+    setDesktopSidebarCollapsed(sidebarCollapsedPreference, false);
+  }
+
+  restoreDesktopSidebarState();
+
   sidebarToggle.addEventListener("click", (e) => {
     e.stopPropagation();
     if (window.innerWidth < 768) {
       if (appContainer.classList.contains("sidebar-open")) closeMobileSidebar();
       else openMobileSidebar();
     } else {
-      appContainer.classList.toggle("sidebar-collapsed");
+      setDesktopSidebarCollapsed(
+        !appContainer.classList.contains("sidebar-collapsed"),
+      );
     }
   });
 
@@ -937,10 +956,12 @@ document.addEventListener("DOMContentLoaded", () => {
     else if (e.key === "/" && sidebarFilter) {
       e.preventDefault();
       if (window.innerWidth < 768) openMobileSidebar();
-      else appContainer.classList.remove("sidebar-collapsed");
+      else setDesktopSidebarCollapsed(false);
       sidebarFilter.focus();
     }
   });
+
+  window.addEventListener("resize", restoreDesktopSidebarState);
 
   // --- AJAX Chapter Navigation ---
   sidebarLinks.forEach((link) => {
@@ -965,6 +986,13 @@ document.addEventListener("DOMContentLoaded", () => {
     return adjacent ? Number(adjacent.dataset.id) : null;
   }
 
+  function sidebarChapterTitle(chapterId) {
+    const link = Array.from(sidebarLinks).find(
+      (item) => Number(item.dataset.id) === chapterId,
+    );
+    return link?.querySelector(".law-name")?.textContent.trim() || "";
+  }
+
   function goToChapter(chapterId) {
     const link = Array.from(sidebarLinks).find(
       (item) => Number(item.dataset.id) === chapterId,
@@ -980,38 +1008,13 @@ document.addEventListener("DOMContentLoaded", () => {
     if (chapterId !== null) goToChapter(chapterId);
   }
 
-  if (prevLawBtn)
-    prevLawBtn.addEventListener("click", () => goToAdjacentLaw(-1));
-  if (nextLawBtn)
-    nextLawBtn.addEventListener("click", () => goToAdjacentLaw(1));
-
-  function updatePager() {
-    const s = strings();
-    const previousId = adjacentSidebarChapterId(currentChapterId, -1);
-    const nextId = adjacentSidebarChapterId(currentChapterId, 1);
-    if (prevLawBtn) {
-      prevLawBtn.disabled = previousId === null;
-      if (prevLawHint && prevLawHint.textContent !== s.prev)
-        prevLawHint.textContent = s.prev;
-      const label = s.label(previousId ?? currentChapterId);
-      if (prevLawTarget && prevLawTarget.textContent !== label)
-        prevLawTarget.textContent = label;
-    }
-    if (nextLawBtn) {
-      nextLawBtn.disabled = nextId === null;
-      if (nextLawHint && nextLawHint.textContent !== s.next)
-        nextLawHint.textContent = s.next;
-      const label = s.label(nextId ?? currentChapterId);
-      if (nextLawTarget && nextLawTarget.textContent !== label)
-        nextLawTarget.textContent = label;
-    }
-    if (pagerStatus) {
-      const done = completedChapters.has(currentChapterId);
-      const statusText = done ? s.lawComplete(currentChapterId) : "";
-      pagerStatus.hidden = !done;
-      if (pagerStatus.textContent !== statusText)
-        pagerStatus.textContent = statusText;
-    }
+  function updateChapterCompletionStatus() {
+    if (!chapterCompletionStatus) return;
+    const done = completedChapters.has(currentChapterId);
+    chapterCompletionStatus.hidden = !done;
+    chapterCompletionStatus.textContent = done
+      ? strings().lawComplete(currentChapterId)
+      : "";
   }
 
   window.addEventListener("popstate", () => {
@@ -1079,25 +1082,6 @@ document.addEventListener("DOMContentLoaded", () => {
     status.setAttribute("role", "status");
     status.textContent = message;
     readerChapters.replaceChildren(status);
-  }
-
-  function appendStreamRetry(message) {
-    const status = document.createElement("div");
-    status.className = "reader-stream-status";
-    status.setAttribute("role", "status");
-    const label = document.createElement("p");
-    label.textContent = message;
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.className = "reader-stream-retry";
-    retry.textContent = currentLang === "en" ? "Retry" : "እንደገና ይሞክሩ";
-    retry.addEventListener("click", () => {
-      failedAppendAfterChapter = null;
-      status.remove();
-      appendNextChapters();
-    });
-    status.append(label, retry);
-    readerChapters.appendChild(status);
   }
 
   function enhanceReaderMarkdown(body) {
@@ -1203,39 +1187,17 @@ document.addEventListener("DOMContentLoaded", () => {
     return chapter;
   }
 
-  function createChapterTransition(fromChapterId, nextChapter) {
-    const transition = document.createElement("div");
-    transition.className = "chapter-transition";
-    transition.setAttribute("role", "group");
-    transition.dataset.fromChapterId = String(fromChapterId);
-    transition.dataset.nextChapterId = String(nextChapter.id);
-
-    const copy = document.createElement("div");
-    copy.className = "chapter-transition-copy";
-    const label = document.createElement("span");
-    label.className = "chapter-transition-label";
-    label.textContent = strings().nextChapter;
-    const title = document.createElement("strong");
-    title.className = "chapter-transition-title";
-    title.textContent = nextChapter.title
-      ? prettyTitle(nextChapter.title)
-      : strings().label(nextChapter.id);
-    copy.append(label, title);
-
-    const progress = document.createElement("span");
-    progress.className = "chapter-transition-progress";
-    progress.setAttribute("aria-hidden", "true");
-    const arrow = document.createElement("span");
-    arrow.className = "chapter-transition-arrow";
-    arrow.textContent = "↓";
-    progress.appendChild(arrow);
-    transition.append(copy, progress);
-    transition.setAttribute(
-      "aria-label",
-      `${strings().nextChapter}: ${title.textContent}`,
-    );
-    return transition;
-  }
+  chapterStream = window.ReaderChapterStream.createReaderChapterStream({
+    viewport: readerViewport,
+    container: readerChapters,
+    fetchChapterData,
+    renderChapter: (data) => createChapterCard(data),
+    getCurrentChapterId: () => currentChapterId,
+    getAdjacentChapterId: adjacentSidebarChapterId,
+    getChapterTitle: sidebarChapterTitle,
+    getStrings: strings,
+    formatTitle: prettyTitle,
+  });
 
   function setActiveChapter(chapter, replaceHistory) {
     const chapterId = Number(chapter.dataset.chapterId);
@@ -1278,150 +1240,15 @@ document.addEventListener("DOMContentLoaded", () => {
       likesCountEl.textContent = chapter.dataset.likes;
     if (chapter.dataset.liked !== undefined)
       likeBtn.classList.toggle("liked", chapter.dataset.liked === "true");
-    updatePager();
+    updateChapterCompletionStatus();
     updateReadProgress();
+    if (changed) chapterStream.onActiveChapterChanged(chapterId);
     if (replaceHistory && changed) {
       history.replaceState(
         { chapterId: chapterId },
         "",
         `/books/${bookSlug}/read?chapter=${chapterId}`,
       );
-    }
-  }
-
-  function previousSidebarChapterId(firstChapterId) {
-    return adjacentSidebarChapterId(firstChapterId, -1);
-  }
-
-  function nextSidebarChapterId(lastChapterId) {
-    return adjacentSidebarChapterId(lastChapterId, 1);
-  }
-
-  function isNearStreamTop() {
-    const viewportRect = readerViewport.getBoundingClientRect();
-    const streamRect = readerChapters.getBoundingClientRect();
-    return streamRect.top >= viewportRect.top - 40;
-  }
-
-  function isNearStreamBottom() {
-    const viewportRect = readerViewport.getBoundingClientRect();
-    const streamRect = readerChapters.getBoundingClientRect();
-    return (
-      streamRect.bottom - viewportRect.bottom <=
-      readerViewport.clientHeight * 1.5
-    );
-  }
-
-  function prependStreamRetry(message) {
-    const status = document.createElement("div");
-    status.className = "reader-stream-status";
-    status.setAttribute("role", "status");
-    const label = document.createElement("p");
-    label.textContent = message;
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.className = "reader-stream-retry";
-    retry.textContent = currentLang === "en" ? "Retry" : "እንደገና ይሞክሩ";
-    retry.addEventListener("click", () => {
-      failedPrependBeforeChapter = null;
-      status.remove();
-      prependPreviousChapter();
-    });
-    status.append(label, retry);
-    const firstChapter = readerChapters.querySelector(".reader-chapter");
-    readerChapters.insertBefore(status, firstChapter || readerChapters.firstChild);
-  }
-
-  async function prependPreviousChapter() {
-    if (
-      isPrependingChapter ||
-      !isNearStreamTop() ||
-      !readerChapters.querySelector(".reader-chapter")
-    )
-      return;
-
-    const revision = streamRevision;
-    const firstChapter = readerChapters.querySelector(".reader-chapter");
-    const firstId = Number(firstChapter.dataset.chapterId);
-    if (failedPrependBeforeChapter === firstId) return;
-    const previousId = previousSidebarChapterId(firstId);
-    if (previousId === null) return;
-
-    isPrependingChapter = true;
-    try {
-      const data = await fetchChapterData(previousId);
-      if (revision !== streamRevision) return;
-      const currentFirstChapter = readerChapters.querySelector(".reader-chapter");
-      if (!currentFirstChapter) return;
-      const firstChapterTop = currentFirstChapter.getBoundingClientRect().top;
-      const transition = createChapterTransition(previousId, {
-        id: firstId,
-        title: currentFirstChapter.dataset.title,
-      });
-      readerChapters.insertBefore(transition, currentFirstChapter);
-      readerChapters.insertBefore(createChapterCard(data), transition);
-      const anchoredTop = currentFirstChapter.getBoundingClientRect().top;
-      const anchorOffset = anchoredTop - firstChapterTop;
-      if (Math.abs(anchorOffset) > 0.5) {
-        const previousScrollBehavior = readerViewport.style.scrollBehavior;
-        readerViewport.style.scrollBehavior = "auto";
-        readerViewport.scrollTop += anchorOffset;
-        readerViewport.style.scrollBehavior = previousScrollBehavior;
-      }
-      failedPrependBeforeChapter = null;
-      updateActiveChapterFromScroll(false);
-      updateReadProgress();
-    } catch (error) {
-      if (revision === streamRevision) {
-        failedPrependBeforeChapter = firstId;
-        prependStreamRetry(
-          currentLang === "en"
-            ? "Unable to load the previous chapter."
-            : "ያለፈውን ምዕራፍ መጫን አልተቻለም።",
-        );
-      }
-    } finally {
-      if (revision === streamRevision) isPrependingChapter = false;
-    }
-  }
-
-  async function appendNextChapters() {
-    if (
-      isAppendingChapter ||
-      transitionTargetChapterId !== null ||
-      !readerChapters.querySelector(".reader-chapter")
-    )
-      return;
-    const revision = streamRevision;
-    let appendAfterChapterId = null;
-    isAppendingChapter = true;
-    try {
-      while (revision === streamRevision && isNearStreamBottom()) {
-        const cards = Array.from(
-          readerChapters.querySelectorAll(".reader-chapter"),
-        );
-        const lastId = Number(cards[cards.length - 1].dataset.chapterId);
-        if (failedAppendAfterChapter === lastId) break;
-        appendAfterChapterId = lastId;
-        const nextId = nextSidebarChapterId(lastId);
-        if (nextId === null) break;
-        const data = await fetchChapterData(nextId);
-        if (revision !== streamRevision) return;
-        readerChapters.appendChild(createChapterTransition(lastId, data));
-        readerChapters.appendChild(createChapterCard(data));
-        updateReadProgress();
-      }
-    } catch (error) {
-      if (revision === streamRevision) {
-        failedAppendAfterChapter = appendAfterChapterId;
-        appendStreamRetry(
-          currentLang === "en"
-            ? "Unable to load the next chapter."
-            : "ቀጣዩን ምዕራፍ መጫን አልተቻለም።",
-        );
-      }
-    } finally {
-      if (revision === streamRevision) isAppendingChapter = false;
     }
   }
 
@@ -1434,28 +1261,18 @@ document.addEventListener("DOMContentLoaded", () => {
         `Chapter id ${chapterId} is not present in the reader navigation.`,
       );
     }
-    if (transitionTargetChapterId !== chapterId) {
-      transitionTargetChapterId = null;
-      failedTransitionFromChapterId = null;
-    }
     streamRevision += 1;
+    chapterStream.reset();
     const revision = streamRevision;
-    isAppendingChapter = false;
-    isPrependingChapter = false;
-    failedAppendAfterChapter = null;
-    failedPrependBeforeChapter = null;
     lastReaderScrollTop = 0;
     showStreamStatus(strings().chapterLoading);
     readerViewport.scrollTop = 0;
     try {
-      const data = await fetchChapterData(chapterId);
+      const data = await chapterStream.fetchChapterData(chapterId);
       if (revision !== streamRevision) return;
       const chapter = createChapterCard(data, "h1");
       readerChapters.replaceChildren(chapter);
-      failedTransitionFromChapterId = null;
       setActiveChapter(chapter, false);
-      if (transitionTargetChapterId === data.id)
-        transitionTargetChapterId = null;
       if (pushState) {
         history.pushState(
           { chapterId: data.id },
@@ -1464,20 +1281,14 @@ document.addEventListener("DOMContentLoaded", () => {
         );
       }
       updateReadProgress();
-      await appendNextChapters();
-      await prependPreviousChapter();
     } catch (error) {
       if (revision === streamRevision) {
-        if (transitionTargetChapterId === chapterId)
-          failedTransitionFromChapterId = currentChapterId;
         if (!readerChapters.querySelector(".reader-chapter")) {
           showStreamStatus(strings().chapterLoadFailed);
         }
         showToast(strings().chapterLoadFailed);
       }
     } finally {
-      if (transitionTargetChapterId === chapterId)
-        transitionTargetChapterId = null;
       if (loadingDot) loadingDot.classList.remove("loading");
     }
   }
@@ -1662,7 +1473,7 @@ document.addEventListener("DOMContentLoaded", () => {
     readProgressFill.style.transform = `scaleX(${ratio})`;
   }
 
-  function updateActiveChapterFromScroll(allowTransitionOpen = false) {
+  function updateActiveChapterFromScroll() {
     const cards = Array.from(
       readerChapters.querySelectorAll(".reader-chapter"),
     );
@@ -1670,12 +1481,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const viewportRect = readerViewport.getBoundingClientRect();
     const activationLine =
       viewportRect.top + Math.min(readerViewport.clientHeight * 0.5, 360);
-    let active = cards.find((chapter) => {
-      const rect = chapter.getBoundingClientRect();
-      return rect.top <= activationLine && rect.bottom > activationLine;
-    });
-    if (!active) {
-      active = cards.reduce((nearest, chapter) => {
+    const active =
+      cards.find((chapter) => {
+        const rect = chapter.getBoundingClientRect();
+        return rect.top <= activationLine && rect.bottom > activationLine;
+      }) ||
+      cards.reduce((nearest, chapter) => {
         const distance = Math.abs(
           chapter.getBoundingClientRect().top - activationLine,
         );
@@ -1684,59 +1495,8 @@ document.addEventListener("DOMContentLoaded", () => {
           ? chapter
           : nearest;
       }, cards[0]);
-    }
-    const activeChapterId = Number(active.dataset.chapterId);
-    if (activeChapterId === currentChapterId) return;
-
-    const transition = readerChapters.querySelector(
-      `.chapter-transition[data-from-chapter-id="${currentChapterId}"]`,
-    );
-    const chapterOrder = Array.from(sidebarLinks, (link) =>
-      Number(link.dataset.id),
-    );
-    if (
-      transition &&
-      chapterOrder.indexOf(activeChapterId) >
-        chapterOrder.indexOf(currentChapterId)
-    ) {
-      updateNextChapterTransition(allowTransitionOpen);
-      return;
-    }
-    setActiveChapter(active, true);
-  }
-
-  function updateNextChapterTransition(allowOpen) {
-    const transition = Array.from(
-      readerChapters.querySelectorAll(".chapter-transition"),
-    ).find(
-      (item) => Number(item.dataset.fromChapterId) === currentChapterId,
-    );
-    if (!transition) return;
-
-    const viewportRect = readerViewport.getBoundingClientRect();
-    const transitionRect = transition.getBoundingClientRect();
-    const travelDistance = Math.max(
-      160,
-      transitionRect.height + Math.min(96, readerViewport.clientHeight * 0.15),
-    );
-    const progress = Math.min(
-      1,
-      Math.max(0, (viewportRect.bottom - transitionRect.top) / travelDistance),
-    );
-    const ring = transition.querySelector(".chapter-transition-progress");
-    ring.style.setProperty("--transition-progress", `${progress * 360}deg`);
-
-    const nextChapterId = Number(transition.dataset.nextChapterId);
-    if (
-      !allowOpen ||
-      progress < 1 ||
-      failedTransitionFromChapterId === currentChapterId ||
-      transitionTargetChapterId === nextChapterId
-    )
-      return;
-
-    transitionTargetChapterId = nextChapterId;
-    loadChapter(nextChapterId, true);
+    if (Number(active.dataset.chapterId) !== currentChapterId)
+      setActiveChapter(active, true);
   }
 
   if (readerViewport) {
@@ -1751,7 +1511,6 @@ document.addEventListener("DOMContentLoaded", () => {
           const currentScrollTop = readerViewport.scrollTop;
           const scrollingUp = currentScrollTop < lastReaderScrollTop;
           lastReaderScrollTop = currentScrollTop;
-          updateNextChapterTransition(!scrollingUp);
           const chapterBeforeScroll = activeChapterCard();
           const viewportBottom = readerViewport.getBoundingClientRect().bottom;
           if (
@@ -1763,8 +1522,9 @@ document.addEventListener("DOMContentLoaded", () => {
           ) {
             completeCurrentChapter(Number(chapterBeforeScroll.dataset.chapterId));
           }
-          updateActiveChapterFromScroll(!scrollingUp);
+          updateActiveChapterFromScroll();
           updateReadProgress();
+          chapterStream.onScroll(scrollingUp);
           const chapter = activeChapterCard();
           if (
             chapter &&
@@ -1774,8 +1534,6 @@ document.addEventListener("DOMContentLoaded", () => {
           ) {
             completeCurrentChapter(currentChapterId);
           }
-          if (scrollingUp) prependPreviousChapter();
-          appendNextChapters();
         });
       },
       { passive: true },
@@ -1808,7 +1566,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const sidebarLink = document.getElementById(`sidebar-law-${chapterId}`);
       if (sidebarLink) sidebarLink.classList.add("completed");
       updateProgressUI();
-      updatePager();
+      updateChapterCompletionStatus();
       const itemLabel = strings().label(chapterId);
       showToast(
         currentLang === "en"
@@ -1858,7 +1616,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const linkId = parseInt(link.getAttribute("data-id"), 10);
       link.classList.toggle("completed", completedChapters.has(linkId));
     });
-    updatePager();
+    updateChapterCompletionStatus();
   }
 
   // --- Auth Modal ---
@@ -2139,12 +1897,6 @@ document.addEventListener("DOMContentLoaded", () => {
     readerViewport.dataset.renderedLanguage === currentLang
   ) {
     currentChapterId = Number(initialChapter.dataset.chapterId);
-    prependPreviousChapter();
-    if (window.requestIdleCallback) {
-      window.requestIdleCallback(() => appendNextChapters(), { timeout: 1200 });
-    } else {
-      window.setTimeout(() => appendNextChapters(), 250);
-    }
   } else {
     loadChapter(currentChapterId, false);
   }

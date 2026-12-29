@@ -64,20 +64,6 @@ def read_book(slug):
             'reading_seconds': 0,
         }
 
-    chapter_ids = [int(section['id']) for section in sections]
-    try:
-        active_chapter_index = chapter_ids.index(chapter_id)
-    except ValueError:
-        active_chapter_index = -1
-    previous_chapter_id = (
-        chapter_ids[active_chapter_index - 1] if active_chapter_index > 0 else None
-    )
-    next_chapter_id = (
-        chapter_ids[active_chapter_index + 1]
-        if 0 <= active_chapter_index < len(chapter_ids) - 1
-        else None
-    )
-
     completed_chapters = []
     if username and db_available:
         completed_chapters = current_app.user_service.get_progress(username, book_slug=slug)
@@ -114,8 +100,6 @@ def read_book(slug):
         has_liked=has_liked,
         username=username,
         completed_chapters=completed_chapters,
-        previous_chapter_id=previous_chapter_id,
-        next_chapter_id=next_chapter_id,
         db_available=db_available,
         ui_lang=ui_lang
     )

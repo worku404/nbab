@@ -1754,18 +1754,11 @@ html[lang="am"] .reader-body .law-judgment {
     overflow-wrap: anywhere;
 }
 
-/* Chapter Pager */
-.law-pager {
-    margin-top: 3.5rem;
-    padding-top: 1.6rem;
-    border-top: 1px solid var(--rule);
-}
-
-.pager-status {
+.chapter-completion-status {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    margin-bottom: 1.1rem;
+    margin: 2rem 0 0;
     padding: 0.4rem 0.9rem 0.4rem 0.6rem;
     border-radius: var(--radius-pill);
     background: var(--gilt-wash);
@@ -1774,12 +1767,12 @@ html[lang="am"] .reader-body .law-judgment {
     font-weight: 600;
 }
 
-.pager-status[hidden] {
+.chapter-completion-status[hidden] {
     display: none;
 }
 
-.pager-status::before {
-    content: "✓";
+.chapter-completion-status::before {
+    content: "?";
     display: inline-grid;
     place-items: center;
     width: 18px;
@@ -1789,65 +1782,6 @@ html[lang="am"] .reader-body .law-judgment {
     color: var(--on-gilt);
     font-size: 0.7rem;
     font-weight: 700;
-}
-
-.pager-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.85rem;
-}
-
-.pager-btn {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 0.25rem;
-    min-height: 74px;
-    padding: 0.9rem 1.15rem;
-    border: 1px solid var(--rule);
-    border-radius: var(--radius-m);
-    background: var(--paper-raised);
-    text-align: start;
-    box-shadow: var(--shadow-press);
-    transition:
-        border-color var(--t),
-        background-color var(--t),
-        transform 120ms var(--ease);
-}
-
-.pager-btn:hover:not(:disabled) {
-    border-color: var(--lapis);
-    transform: translateY(-2px);
-}
-
-.pager-btn:disabled {
-    visibility: hidden;
-}
-
-.pager-next {
-    grid-column: 2;
-    align-items: flex-end;
-    text-align: end;
-    border-color: color-mix(in srgb, var(--lapis) 42%, var(--rule));
-    background: var(--lapis-wash);
-}
-
-.pager-hint {
-    font-size: 0.76rem;
-    font-weight: 600;
-    color: var(--ink-faint);
-}
-
-.pager-target {
-    font-family: var(--font-display);
-    font-size: 1.05rem;
-    font-weight: 600;
-    color: var(--ink);
-}
-
-.pager-next .pager-target {
-    color: var(--lapis);
 }
 
 /* ==========================================================================
