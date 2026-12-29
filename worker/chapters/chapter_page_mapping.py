@@ -8,7 +8,7 @@ import logging
 import re
 from typing import Optional, Sequence
 
-from worker.chapter_response_validation import ValidatedSegment
+from worker.chapters.chapter_response_validation import ValidatedSegment
 from worker.toc_detector import TocEntry, normalize_for_match, title_matches_line
 
 
