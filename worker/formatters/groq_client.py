@@ -17,14 +17,14 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional, Sequence
 if TYPE_CHECKING:
     from worker.toc_detector import TocEntry
 
-from worker.formatter_errors import (
+from worker.formatters.formatter_errors import (
     FormatterMalformedResponseError,
     FormatterRecoverableRequestError,
     FormatterRequestTooLargeError,
     FormatterTruncatedResponseError,
 )
-from worker.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
-from worker.groq_token_budget import (
+from worker.formatters.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
+from worker.formatters.groq_token_budget import (
     AdaptivePromptTokenEstimator,
     fit_completion_tokens_to_remaining_tpm,
     is_groq_tpd_limit,
