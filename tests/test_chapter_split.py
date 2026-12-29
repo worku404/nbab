@@ -1,7 +1,7 @@
 import pytest
 
-from worker.chapter_accumulator import ClosedChapter
-from worker.chapter_builder import (
+from worker.chapters.chapter_accumulator import ClosedChapter
+from worker.chapters.chapter_builder import (
     CHAPTER_SPLIT_MAX_CHARS,
     CHAPTER_SPLIT_TARGET_CHARS,
     ChapterBuilder,
