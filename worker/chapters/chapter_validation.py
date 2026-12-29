@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from worker.chapter_contract import ChapterPart
-from worker.formatter_errors import FormatterAlignmentError
+from worker.chapters.chapter_contract import ChapterPart
+from worker.formatters.formatter_errors import FormatterAlignmentError
 
 
 def validate_translation_response(part: ChapterPart, payload: Any) -> tuple[str, str]:
