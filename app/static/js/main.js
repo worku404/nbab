@@ -199,6 +199,7 @@ document.addEventListener("DOMContentLoaded", () => {
       languageMissingTitle: "Unavailable in English",
       chapterLoading: "Loading chapter…",
       chapterLoadFailed: "Unable to load this chapter.",
+      nextChapter: "Next chapter",
     },
     am: {
       label: (n) => `${chapterLabelAm} ${n}`,
@@ -220,6 +221,7 @@ document.addEventListener("DOMContentLoaded", () => {
       languageMissingTitle: "በአማርኛ አይገኝም",
       chapterLoading: "ምዕራፉ በመጫን ላይ…",
       chapterLoadFailed: "ይህን ምዕራፍ መጫን አልተቻለም።",
+      nextChapter: "\u1240\u1323\u130b\u12ed \u121d\u12d5\u122b\u134d",
     },
   };
 
@@ -272,6 +274,8 @@ document.addEventListener("DOMContentLoaded", () => {
   let isPrependingChapter = false;
   let failedAppendAfterChapter = null;
   let failedPrependBeforeChapter = null;
+  let transitionTargetChapterId = null;
+  let failedTransitionFromChapterId = null;
   let lastReaderScrollTop = readerViewport ? readerViewport.scrollTop : 0;
   const completionAttempts = new Set();
 
@@ -1197,6 +1201,40 @@ document.addEventListener("DOMContentLoaded", () => {
     return chapter;
   }
 
+  function createChapterTransition(fromChapterId, nextChapter) {
+    const transition = document.createElement("div");
+    transition.className = "chapter-transition";
+    transition.setAttribute("role", "group");
+    transition.dataset.fromChapterId = String(fromChapterId);
+    transition.dataset.nextChapterId = String(nextChapter.id);
+
+    const copy = document.createElement("div");
+    copy.className = "chapter-transition-copy";
+    const label = document.createElement("span");
+    label.className = "chapter-transition-label";
+    label.textContent = strings().nextChapter;
+    const title = document.createElement("strong");
+    title.className = "chapter-transition-title";
+    title.textContent = nextChapter.title
+      ? prettyTitle(nextChapter.title)
+      : strings().label(nextChapter.id);
+    copy.append(label, title);
+
+    const progress = document.createElement("span");
+    progress.className = "chapter-transition-progress";
+    progress.setAttribute("aria-hidden", "true");
+    const arrow = document.createElement("span");
+    arrow.className = "chapter-transition-arrow";
+    arrow.textContent = "↓";
+    progress.appendChild(arrow);
+    transition.append(copy, progress);
+    transition.setAttribute(
+      "aria-label",
+      `${strings().nextChapter}: ${title.textContent}`,
+    );
+    return transition;
+  }
+
   function setActiveChapter(chapter, replaceHistory) {
     const chapterId = Number(chapter.dataset.chapterId);
     if (!Number.isInteger(chapterId))
@@ -1315,7 +1353,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!currentFirstChapter) return;
       readerChapters.insertBefore(createChapterCard(data), currentFirstChapter);
       failedPrependBeforeChapter = null;
-      updateActiveChapterFromScroll();
+      updateActiveChapterFromScroll(false);
       updateReadProgress();
     } catch (error) {
       if (revision === streamRevision) {
@@ -1332,7 +1370,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function appendNextChapters() {
-    if (isAppendingChapter || !readerChapters.querySelector(".reader-chapter"))
+    if (
+      isAppendingChapter ||
+      transitionTargetChapterId !== null ||
+      !readerChapters.querySelector(".reader-chapter")
+    )
       return;
     const revision = streamRevision;
     let appendAfterChapterId = null;
@@ -1349,6 +1391,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (nextId === null) break;
         const data = await fetchChapterData(nextId);
         if (revision !== streamRevision) return;
+        readerChapters.appendChild(createChapterTransition(lastId, data));
         readerChapters.appendChild(createChapterCard(data));
         updateReadProgress();
       }
@@ -1375,6 +1418,10 @@ document.addEventListener("DOMContentLoaded", () => {
         `Chapter id ${chapterId} is not present in the reader navigation.`,
       );
     }
+    if (transitionTargetChapterId !== chapterId) {
+      transitionTargetChapterId = null;
+      failedTransitionFromChapterId = null;
+    }
     streamRevision += 1;
     const revision = streamRevision;
     isAppendingChapter = false;
@@ -1389,7 +1436,10 @@ document.addEventListener("DOMContentLoaded", () => {
       if (revision !== streamRevision) return;
       const chapter = createChapterCard(data, "h1");
       readerChapters.replaceChildren(chapter);
+      failedTransitionFromChapterId = null;
       setActiveChapter(chapter, false);
+      if (transitionTargetChapterId === data.id)
+        transitionTargetChapterId = null;
       if (pushState) {
         history.pushState(
           { chapterId: data.id },
@@ -1401,12 +1451,16 @@ document.addEventListener("DOMContentLoaded", () => {
       await appendNextChapters();
     } catch (error) {
       if (revision === streamRevision) {
+        if (transitionTargetChapterId === chapterId)
+          failedTransitionFromChapterId = currentChapterId;
         if (!readerChapters.querySelector(".reader-chapter")) {
           showStreamStatus(strings().chapterLoadFailed);
         }
         showToast(strings().chapterLoadFailed);
       }
     } finally {
+      if (transitionTargetChapterId === chapterId)
+        transitionTargetChapterId = null;
       if (loadingDot) loadingDot.classList.remove("loading");
     }
   }
@@ -1591,7 +1645,7 @@ document.addEventListener("DOMContentLoaded", () => {
     readProgressFill.style.transform = `scaleX(${ratio})`;
   }
 
-  function updateActiveChapterFromScroll() {
+  function updateActiveChapterFromScroll(allowTransitionOpen = false) {
     const cards = Array.from(
       readerChapters.querySelectorAll(".reader-chapter"),
     );
@@ -1614,8 +1668,58 @@ document.addEventListener("DOMContentLoaded", () => {
           : nearest;
       }, cards[0]);
     }
-    if (Number(active.dataset.chapterId) !== currentChapterId)
-      setActiveChapter(active, true);
+    const activeChapterId = Number(active.dataset.chapterId);
+    if (activeChapterId === currentChapterId) return;
+
+    const transition = readerChapters.querySelector(
+      `.chapter-transition[data-from-chapter-id="${currentChapterId}"]`,
+    );
+    const chapterOrder = Array.from(sidebarLinks, (link) =>
+      Number(link.dataset.id),
+    );
+    if (
+      transition &&
+      chapterOrder.indexOf(activeChapterId) >
+        chapterOrder.indexOf(currentChapterId)
+    ) {
+      updateNextChapterTransition(allowTransitionOpen);
+      return;
+    }
+    setActiveChapter(active, true);
+  }
+
+  function updateNextChapterTransition(allowOpen) {
+    const transition = Array.from(
+      readerChapters.querySelectorAll(".chapter-transition"),
+    ).find(
+      (item) => Number(item.dataset.fromChapterId) === currentChapterId,
+    );
+    if (!transition) return;
+
+    const viewportRect = readerViewport.getBoundingClientRect();
+    const transitionRect = transition.getBoundingClientRect();
+    const travelDistance = Math.max(
+      160,
+      transitionRect.height + Math.min(96, readerViewport.clientHeight * 0.15),
+    );
+    const progress = Math.min(
+      1,
+      Math.max(0, (viewportRect.bottom - transitionRect.top) / travelDistance),
+    );
+    const ring = transition.querySelector(".chapter-transition-progress");
+    ring.style.setProperty("--transition-progress", `${progress * 360}deg`);
+
+    const nextChapterId = Number(transition.dataset.nextChapterId);
+    if (
+      !allowOpen ||
+      progress < 1 ||
+      failedTransitionFromChapterId === currentChapterId ||
+      transitionTargetChapterId === nextChapterId
+    )
+      return;
+
+    transitionTargetChapterId = nextChapterId;
+    loadChapter(nextChapterId, true);
   }
 
   if (readerViewport) {
@@ -1630,6 +1734,7 @@ document.addEventListener("DOMContentLoaded", () => {
           const currentScrollTop = readerViewport.scrollTop;
           const scrollingUp = currentScrollTop < lastReaderScrollTop;
           lastReaderScrollTop = currentScrollTop;
+          updateNextChapterTransition(!scrollingUp);
           const chapterBeforeScroll = activeChapterCard();
           const viewportBottom = readerViewport.getBoundingClientRect().bottom;
           if (
@@ -1641,7 +1746,7 @@ document.addEventListener("DOMContentLoaded", () => {
           ) {
             completeCurrentChapter(Number(chapterBeforeScroll.dataset.chapterId));
           }
-          updateActiveChapterFromScroll();
+          updateActiveChapterFromScroll(!scrollingUp);
           updateReadProgress();
           const chapter = activeChapterCard();
           if (

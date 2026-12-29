@@ -2287,6 +2287,71 @@ html[lang="am"] .upload-eyebrow {
     border-top: 1px solid var(--rule);
 }
 
+.chapter-transition {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    width: min(100%, 38rem);
+    min-height: 108px;
+    margin-inline: auto;
+    padding: 1rem 1.25rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-l, 18px);
+    background: color-mix(in srgb, var(--paper-raised) 88%, transparent);
+    box-shadow: var(--shadow-card);
+    text-align: start;
+}
+
+.chapter-transition-copy {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.chapter-transition-label {
+    color: var(--ink-faint);
+    font: 600 0.76rem/1.3 var(--font-ui);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.chapter-transition-title {
+    color: var(--ink-bold, var(--ink));
+    font: 600 clamp(1rem, 2vw, 1.22rem)/1.45 var(--font-display);
+    overflow-wrap: anywhere;
+}
+
+.chapter-transition-progress {
+    position: relative;
+    display: grid;
+    flex: 0 0 54px;
+    width: 54px;
+    aspect-ratio: 1;
+    place-items: center;
+    border-radius: 50%;
+    background: conic-gradient(
+        from -90deg,
+        var(--lapis) 0deg var(--transition-progress, 0deg),
+        var(--rule) var(--transition-progress, 0deg) 360deg
+    );
+}
+
+.chapter-transition-progress::before {
+    position: absolute;
+    inset: 4px;
+    border-radius: inherit;
+    background: var(--paper-raised);
+    content: "";
+}
+
+.chapter-transition-arrow {
+    position: relative;
+    z-index: 1;
+    color: var(--lapis);
+    font: 700 1.2rem/1 var(--font-ui);
+}
+
 .reader-body[hidden] {
     display: none;
 }
@@ -2668,6 +2733,20 @@ html[lang="am"] .upload-eyebrow {
     background: transparent;
     color: var(--ink-soft);
     line-height: 1.45;
+}
+
+@media (max-width: 767px) {
+    .chapter-transition {
+        width: 100%;
+        min-height: 88px;
+        gap: 0.75rem;
+        padding: 0.8rem 0.9rem;
+    }
+
+    .chapter-transition-progress {
+        flex-basis: 48px;
+        width: 48px;
+    }
 }
 
 @media (max-width: 767px) {
