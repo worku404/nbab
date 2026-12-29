@@ -32,6 +32,54 @@ def dashboard_page():
     )
 
 
+@bp.route('/admin/usage')
+def usage_page():
+    db_available, username, is_admin = _require_admin_page()
+    return render_template(
+        'admin/usage.html',
+        ui_lang=_ui_language(),
+        db_available=db_available,
+        username=username,
+        is_admin=is_admin,
+    )
+
+
+@bp.route('/admin/notifications')
+def notifications_page():
+    db_available, username, is_admin = _require_admin_page()
+    return render_template(
+        'admin/notifications.html',
+        ui_lang=_ui_language(),
+        db_available=db_available,
+        username=username,
+        is_admin=is_admin,
+    )
+
+
+@bp.route('/admin/pro-users')
+def pro_users_page():
+    db_available, username, is_admin = _require_admin_page()
+    return render_template(
+        'admin/pro_users.html',
+        ui_lang=_ui_language(),
+        db_available=db_available,
+        username=username,
+        is_admin=is_admin,
+    )
+
+
+@bp.route('/admin/users')
+def users_page():
+    db_available, username, is_admin = _require_admin_page()
+    return render_template(
+        'admin/users.html',
+        ui_lang=_ui_language(),
+        db_available=db_available,
+        username=username,
+        is_admin=is_admin,
+    )
+
+
 @bp.route('/admin/moderation')
 def moderation_page():
     db_available, username, is_admin = _require_admin_page()

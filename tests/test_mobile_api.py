@@ -311,7 +311,7 @@ def test_admin_announcement_ui_api_publishes_hides_and_restores_environment(app)
     assert admin.get("/api/mobile/v1/app-config").get_json()["announcement"]["id"] == "env-default"
 
 
-def test_admin_dashboard_is_protected_and_contains_management_sections(app):
+def test_admin_pages_are_protected_and_separate_management_workflows(app):
     guest = app.test_client()
     assert guest.get("/admin").status_code == 403
 
@@ -330,8 +330,24 @@ def test_admin_dashboard_is_protected_and_contains_management_sections(app):
     assert "admin-dashboard" in html
     assert 'href="/admin/moderation"' in html
     assert 'href="/admin/books"' in html
-    assert 'id="admin-announcement-form"' in html
-    assert 'id="usage-installations"' in html
+    assert 'href="/admin/usage"' in html
+    assert 'href="/admin/notifications"' in html
+    assert 'href="/admin/pro-users"' in html
+    assert 'href="/admin/users"' in html
+    assert 'id="admin-announcement-form"' not in html
+    assert 'id="usage-installations"' not in html
+
+    page_expectations = {
+        "/admin/usage": 'id="usage-installations"',
+        "/admin/notifications": 'id="admin-announcement-form"',
+        "/admin/pro-users": 'id="admin-pro-form"',
+        "/admin/users": 'id="admin-users-list"',
+    }
+    for path, expected_content in page_expectations.items():
+        page = admin.get(path)
+        assert page.status_code == 200
+        assert expected_content in page.get_data(as_text=True)
+        assert guest.get(path).status_code == 403
 
     desktop_nav = html.split('<nav class="platform-nav"', 1)[1].split(
         '</nav>', 1

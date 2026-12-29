@@ -1,0 +1,52 @@
+{% extends "base_platform.html" %}
+
+{% block title %}Users — Nebab{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='admin/css/admin.css', v='1.1.0') }}" />
+{% endblock %}
+
+{% block content %}
+<main class="admin-dashboard admin-page">
+    <header class="admin-dashboard-header">
+        <div>
+            <p class="admin-eyebrow" data-am="መለያዎች" data-en="ACCOUNTS">ACCOUNTS</p>
+            <h1 data-am="ተጠቃሚዎች" data-en="Users">Users</h1>
+            <p data-am="የመለያ ሚናዎችን፣ Pro መብትን እና የመጽሐፍ አጠቃቀምን ይመልከቱ።" data-en="Review account roles, Pro access, and book activity.">Review account roles, Pro access, and book activity.</p>
+        </div>
+        <a href="/admin" class="btn-outline" data-am="ወደ አስተዳደር" data-en="Back to Admin">Back to Admin</a>
+    </header>
+
+    <section class="admin-panel" aria-labelledby="admin-users-heading">
+        <div class="admin-panel-heading">
+            <div>
+                <h2 id="admin-users-heading" data-am="የመለያ ዝርዝር" data-en="Account directory">Account directory</h2>
+                <p class="admin-panel-description" data-am="ይህ ገጽ መረጃ ለማየት ብቻ ነው። የመለያ መሰረዣ አያደርግም።" data-en="This page is read-only. It does not delete accounts or their data.">This page is read-only. It does not delete accounts or their data.</p>
+            </div>
+            <button type="button" class="btn-outline admin-refresh-button" id="admin-users-refresh" data-am="አድስ" data-en="Refresh">Refresh</button>
+        </div>
+        <p class="admin-feedback" id="admin-users-feedback" role="status" aria-live="polite"></p>
+        <div class="admin-table-wrap">
+            <table class="admin-users-table">
+                <thead>
+                    <tr>
+                        <th scope="col" data-am="የተጠቃሚ ስም" data-en="Username">Username</th>
+                        <th scope="col" data-am="ሚና" data-en="Role">Role</th>
+                        <th scope="col" data-am="እቅድ" data-en="Plan">Plan</th>
+                        <th scope="col" data-am="የተመዘገቡ መጽሐፍት" data-en="Enrolled books">Enrolled books</th>
+                        <th scope="col" data-am="የተጫኑ መጽሐፍት" data-en="Uploaded books">Uploaded books</th>
+                        <th scope="col" data-am="የPDF ሥራዎች" data-en="PDF jobs">PDF jobs</th>
+                        <th scope="col" data-am="መጨረሻ የንባብ እንቅስቃሴ" data-en="Last reading activity">Last reading activity</th>
+                    </tr>
+                </thead>
+                <tbody id="admin-users-list"></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='admin/js/admin-common.js', v='1.0.0') }}"></script>
+<script src="{{ url_for('static', filename='admin/js/users.js', v='1.0.0') }}"></script>
+{% endblock %}

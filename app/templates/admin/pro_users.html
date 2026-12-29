@@ -1,0 +1,45 @@
+{% extends "base_platform.html" %}
+
+{% block title %}Pro Users — Nebab{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='admin/css/admin.css', v='1.1.0') }}" />
+{% endblock %}
+
+{% block content %}
+<main class="admin-dashboard admin-page">
+    <header class="admin-dashboard-header">
+        <div>
+            <p class="admin-eyebrow" data-am="የመለያ መብቶች" data-en="ACCOUNT ENTITLEMENTS">ACCOUNT ENTITLEMENTS</p>
+            <h1 data-am="Pro ተጠቃሚዎች" data-en="Pro users">Pro users</h1>
+            <p data-am="የPro መብት ስጡ ወይም ከመለያ ያስወግዱ።" data-en="Grant Pro access to an existing account or remove it.">Grant Pro access to an existing account or remove it.</p>
+        </div>
+        <a href="/admin" class="btn-outline" data-am="ወደ አስተዳደር" data-en="Back to Admin">Back to Admin</a>
+    </header>
+
+    <section class="admin-panel" aria-labelledby="admin-pro-heading">
+        <div class="admin-panel-heading">
+            <h2 id="admin-pro-heading" data-am="Pro መብት አስተዳድር" data-en="Manage Pro access">Manage Pro access</h2>
+        </div>
+        <p class="admin-panel-description" data-am="Pro ተጠቃሚዎች የPDF መጠን፣ የገጽ ብዛት እና የዕለት ስቀላ ገደቦችን ያልተገደበ መዳረሻ ያገኛሉ። የአንድ ጊዜ ንቁ ሥራ ገደብ ይቀጥላል።" data-en="Pro users get unlimited PDF size, page count, and daily uploads. The one-active-job safeguard still applies.">Pro users get unlimited PDF size, page count, and daily uploads. The one-active-job safeguard still applies.</p>
+        <form id="admin-pro-form" class="admin-announcement-form admin-pro-form">
+            <div class="admin-field">
+                <label for="pro-username" data-am="የተጠቃሚ ስም" data-en="Username">Username</label>
+                <input id="pro-username" name="username" type="text" maxlength="255" autocomplete="off" required />
+                <small data-am="መለያው አስቀድሞ መኖር አለበት።" data-en="The account must already exist.">The account must already exist.</small>
+            </div>
+            <div class="admin-form-actions">
+                <button type="submit" class="btn-lapis" id="admin-pro-grant" data-am="Pro መብት ስጥ" data-en="Grant Pro">Grant Pro</button>
+            </div>
+        </form>
+        <p class="admin-feedback" id="admin-pro-feedback" role="status" aria-live="polite"></p>
+        <h3 class="admin-list-heading" data-am="የPro ተጠቃሚዎች ዝርዝር" data-en="Current Pro users">Current Pro users</h3>
+        <ul class="admin-pro-user-list" id="admin-pro-user-list" aria-live="polite"></ul>
+    </section>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='admin/js/admin-common.js', v='1.0.0') }}"></script>
+<script src="{{ url_for('static', filename='admin/js/pro_users.js', v='1.0.0') }}"></script>
+{% endblock %}

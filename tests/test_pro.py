@@ -55,14 +55,28 @@ def test_admin_can_grant_and_revoke_pro_and_only_pro_users_see_badge(
     _login(staff, "staff")
 
     assert anonymous.get("/api/admin/pro-users").status_code == 401
+    assert anonymous.get("/api/admin/users").status_code == 401
     assert reader.get("/api/admin/pro-users").status_code == 403
+    assert reader.get("/api/admin/users").status_code == 403
     assert reader.get("/admin").status_code == 403
 
     dashboard = staff.get("/admin")
     assert dashboard.status_code == 200
-    assert b"admin-pro-form" in dashboard.data
-    assert b"admin-pro-user-list" in dashboard.data
+    assert b'href="/admin/pro-users"' in dashboard.data
+    assert b'href="/admin/users"' in dashboard.data
+    assert b"admin-pro-form" not in dashboard.data
+    assert b"admin-users-list" not in dashboard.data
+    pro_page = staff.get("/admin/pro-users")
+    assert b"admin-pro-form" in pro_page.data
+    assert b"admin-pro-user-list" in pro_page.data
     assert staff.get("/api/admin/pro-users").get_json() == {"users": []}
+    directory = staff.get("/api/admin/users").get_json()["users"]
+    assert [user["username"] for user in directory] == ["reader", "staff"]
+    assert directory[0]["role"] == "user"
+    assert directory[0]["is_pro"] is False
+    assert directory[1]["role"] == "admin"
+    assert directory[1]["is_pro"] is False
+    assert directory[0]["enrolled_book_count"] == 0
 
     assert staff.post(
         "/api/admin/pro-users", json={"username": "", "action": "grant"}
@@ -77,6 +91,12 @@ def test_admin_can_grant_and_revoke_pro_and_only_pro_users_see_badge(
     assert granted.status_code == 200
     assert granted.get_json()["is_pro"] is True
     assert granted.get_json()["changed"] is True
+    reader_record = next(
+        user for user in staff.get("/api/admin/users").get_json()["users"]
+        if user["username"] == "reader"
+    )
+    assert reader_record["is_pro"] is True
+    assert reader_record["pro_granted_by"] == "staff"
 
     pro_home = reader.get("/").data
     assert b'class="account-menu-role"' in pro_home
