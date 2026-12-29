@@ -147,7 +147,7 @@
                     {% if nav_is_admin %}
                     <a
                         href="/admin"
-                        class="nav-pill {% if request.endpoint in ('main.admin_dashboard_page', 'main.admin_moderation_page', 'main.admin_books_page') %}active{% endif %}"
+                        class="nav-pill {% if request.endpoint in ('admin.dashboard_page', 'admin.moderation_page', 'admin.books_page') %}active{% endif %}"
                         data-am="አስተዳደር"
                         data-en="Admin"
                         >አስተዳደር</a
@@ -533,7 +533,7 @@
             {% if nav_is_admin %}
             <a
                 href="/admin"
-                class="bottom-nav-item {% if request.endpoint in ('main.admin_dashboard_page', 'main.admin_moderation_page', 'main.admin_books_page') %}active{% endif %}"
+                class="bottom-nav-item {% if request.endpoint in ('admin.dashboard_page', 'admin.moderation_page', 'admin.books_page') %}active{% endif %}"
             >
                 <svg
                     class="nav-icon-outline"
