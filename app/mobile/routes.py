@@ -1,13 +1,12 @@
 import hashlib
 import json
 import uuid
-from datetime import UTC, datetime, timedelta
-from urllib.parse import urlparse
 
 from flask import Blueprint, current_app, jsonify, make_response, request, url_for
 
 from app.request_context import viewer_context
 from app.services.book_access import BookAccessPolicy
+from app.services import mobile_announcements
 
 bp = Blueprint('mobile', __name__)
 
@@ -223,167 +222,25 @@ def book_manifest_api(slug: str):
     return response
 
 
-_ANNOUNCEMENT_SETTING_KEY = 'mobile_announcement'
-_ANNOUNCEMENT_FIELDS = {
-    'id': (80, 'MOBILE_ANNOUNCEMENT_ID'),
-    'title_en': (120, 'MOBILE_ANNOUNCEMENT_TITLE_EN'),
-    'title_am': (120, 'MOBILE_ANNOUNCEMENT_TITLE_AM'),
-    'body_en': (600, 'MOBILE_ANNOUNCEMENT_BODY_EN'),
-    'body_am': (600, 'MOBILE_ANNOUNCEMENT_BODY_AM'),
-    'action_url': (2048, 'MOBILE_ANNOUNCEMENT_URL'),
-}
-
-
-def _clean_announcement_fields(values: dict) -> dict:
-    cleaned = {}
-    for field, (max_length, env_key) in _ANNOUNCEMENT_FIELDS.items():
-        value = values.get(field, '')
-        if not isinstance(value, str):
-            raise TypeError(f'{env_key} must be a string.')
-        value = value.strip()
-        if len(value) > max_length:
-            raise ValueError(f'{env_key} must be at most {max_length} characters.')
-        cleaned[field] = value
-    return cleaned
-
-
-def _load_announcement_settings() -> tuple[dict, str]:
-    db_service = current_app.db_service
-    if db_service.check_availability():
-        cursor = db_service.execute(
-            'SELECT setting_value FROM site_settings WHERE setting_key = ?',
-            (_ANNOUNCEMENT_SETTING_KEY,),
-        )
-        row = cursor.fetchone()
-        cursor.close()
-        if row is not None:
-            try:
-                stored = json.loads(row['setting_value'])
-            except (TypeError, json.JSONDecodeError) as error:
-                raise RuntimeError('Stored mobile announcement settings are invalid.') from error
-            if not isinstance(stored, dict) or not isinstance(stored.get('enabled'), bool):
-                raise RuntimeError('Stored mobile announcement settings are invalid.')
-            try:
-                values = _clean_announcement_fields(stored)
-            except (TypeError, ValueError) as error:
-                raise RuntimeError(str(error)) from error
-            return {'enabled': stored['enabled'], **values}, 'database'
-
-    environment_values = {
-        field: current_app.config.get(env_key, '')
-        for field, (_, env_key) in _ANNOUNCEMENT_FIELDS.items()
-    }
-    try:
-        values = _clean_announcement_fields(environment_values)
-    except (TypeError, ValueError) as error:
-        raise RuntimeError(str(error)) from error
-    return {'enabled': any(values.values()), **values}, 'environment'
-
-
-def _announcement_publish_error(settings: dict) -> str | None:
-    if not settings['id']:
-        return 'An announcement ID is required.'
-    if not (settings['title_en'] or settings['title_am']):
-        return 'Provide a title in English or Amharic.'
-    if not (settings['body_en'] or settings['body_am']):
-        return 'Provide a message in English or Amharic.'
-    if settings['action_url']:
-        try:
-            parsed_url = urlparse(settings['action_url'])
-            port = parsed_url.port
-            valid_url = (
-                parsed_url.scheme == 'https'
-                and parsed_url.hostname is not None
-                and parsed_url.username is None
-                and parsed_url.password is None
-                and (port is None or 1 <= port <= 65535)
-            )
-        except ValueError:
-            valid_url = False
-        if not valid_url:
-            return 'The announcement link must be a valid HTTPS URL.'
-    return None
-
-
-def _admin_announcement_response(settings: dict, source: str):
-    return jsonify({**settings, 'source': source})
-
-
 @bp.route('/api/mobile/v1/app-config')
 def mobile_app_config_api():
-    settings, _ = _load_announcement_settings()
+    settings, _ = mobile_announcements.load_settings(
+        current_app.db_service,
+        current_app.config,
+    )
     announcement = None
     if settings['enabled']:
-        error = _announcement_publish_error(settings)
+        error = mobile_announcements.publish_error(settings)
         if error:
             return jsonify({'error': error}), 500
         announcement = {
             field: settings[field]
-            for field in _ANNOUNCEMENT_FIELDS
+            for field in mobile_announcements.FIELDS
         }
 
     response = make_response(jsonify({'announcement': announcement}))
     response.headers['Cache-Control'] = 'no-store'
     return response
-
-
-@bp.route(
-    '/api/mobile/v1/admin/announcement',
-    methods=['GET', 'PUT', 'DELETE'],
-)
-def admin_mobile_announcement_api():
-    db_available, username, is_admin = viewer_context()
-    if not db_available:
-        return jsonify({'error': 'Announcement settings are temporarily unavailable.'}), 503
-    if not username:
-        return jsonify({'error': 'Authentication required.'}), 401
-    if not is_admin:
-        return jsonify({'error': 'Administrator access required.'}), 403
-
-    db_service = current_app.db_service
-    if request.method == 'GET':
-        settings, source = _load_announcement_settings()
-        return _admin_announcement_response(settings, source)
-
-    if request.method == 'DELETE':
-        cursor = db_service.execute(
-            'DELETE FROM site_settings WHERE setting_key = ?',
-            (_ANNOUNCEMENT_SETTING_KEY,),
-        )
-        cursor.close()
-        db_service.commit()
-        settings, source = _load_announcement_settings()
-        return _admin_announcement_response(settings, source)
-
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return jsonify({'error': 'A JSON request body is required.'}), 400
-    enabled = data.get('enabled', True)
-    if not isinstance(enabled, bool):
-        return jsonify({'error': 'enabled must be a boolean.'}), 400
-    try:
-        values = _clean_announcement_fields(data)
-    except (TypeError, ValueError) as error:
-        return jsonify({'error': str(error)}), 400
-    settings = {'enabled': enabled, **values}
-    if enabled:
-        error = _announcement_publish_error(settings)
-        if error:
-            return jsonify({'error': error}), 400
-
-    cursor = db_service.execute("""
-        INSERT INTO site_settings (setting_key, setting_value)
-        VALUES (?, ?)
-        ON CONFLICT (setting_key) DO UPDATE SET
-            setting_value = excluded.setting_value,
-            updated_at = CURRENT_TIMESTAMP
-    """, (
-        _ANNOUNCEMENT_SETTING_KEY,
-        json.dumps(settings, ensure_ascii=False, separators=(',', ':')),
-    ))
-    cursor.close()
-    db_service.commit()
-    return _admin_announcement_response(settings, 'database')
 
 
 @bp.route('/api/mobile/v1/telemetry/launch', methods=['POST'])
@@ -419,47 +276,3 @@ def record_mobile_launch():
     cursor.close()
     current_app.db_service.commit()
     return jsonify({'recorded': True}), 202
-
-
-@bp.route('/api/mobile/v1/admin/usage')
-def admin_mobile_usage_api():
-    db_available, username, is_admin = viewer_context()
-    if not db_available:
-        return jsonify({'error': 'Usage metrics are temporarily unavailable.'}), 503
-    if not username:
-        return jsonify({'error': 'Authentication required.'}), 401
-    if not is_admin:
-        return jsonify({'error': 'Administrator access required.'}), 403
-
-    db_service = current_app.db_service
-    now = datetime.now(UTC)
-    if not db_service.is_postgres():
-        now = now.replace(tzinfo=None)
-    cutoffs = (
-        now - timedelta(hours=24),
-        now - timedelta(days=7),
-        now - timedelta(days=30),
-    )
-    cursor = db_service.execute("""
-        SELECT
-            COUNT(*) AS total_installations,
-            COALESCE(SUM(CASE WHEN last_seen >= ? THEN 1 ELSE 0 END), 0)
-                AS active_installations_24h,
-            COALESCE(SUM(CASE WHEN last_seen >= ? THEN 1 ELSE 0 END), 0)
-                AS active_installations_7d,
-            COALESCE(SUM(CASE WHEN last_seen >= ? THEN 1 ELSE 0 END), 0)
-                AS active_installations_30d,
-            COALESCE(SUM(launch_count), 0) AS app_opens
-        FROM mobile_install_usage
-    """, cutoffs)
-    row = cursor.fetchone()
-    cursor.close()
-    if row is None:
-        raise RuntimeError('The mobile usage query returned no aggregate row.')
-    return jsonify({
-        'tracked_installations': int(row['total_installations']),
-        'active_installations_24h': int(row['active_installations_24h']),
-        'active_installations_7d': int(row['active_installations_7d']),
-        'active_installations_30d': int(row['active_installations_30d']),
-        'app_opens': int(row['app_opens']),
-    })
