@@ -21,6 +21,9 @@
 | `POST /api/auth/logout` | Optional session | Requests server logout, then always clears the local session cookie/username. |
 | `GET /api/mobile/v1/catalog?page=<n>&per_page=50&lang=<am\|en>` | Public catalog; signed-in viewer gets applicable private rows/state | Fetches pages until `has_more` is false. The server accepts `per_page` up to 50 and applies book visibility rules. |
 | `GET /api/mobile/v1/books/<slug>/manifest` | Public if visible; owner/admin can access applicable private books | Returns book summary, revision, and chapter entries, with ETag/conditional response support. |
+| `GET /api/books/<slug>/bookmarks` | Signed-in Pro account | Loads the account's bookmarked chapter IDs for the current book. A `403` means bookmarks are unavailable on the current plan. |
+| `PUT /api/books/<slug>/bookmarks/<chapter_id>` | Signed-in Pro account | Saves the chapter bookmark. |
+| `DELETE /api/books/<slug>/bookmarks/<chapter_id>` | Signed-in Pro account | Removes the chapter bookmark. |
 | `GET <chapter.download_url>` | Public if the book/chapter is visible | Fetches chapter JSON. The current Flask manifest points to `/api/books/<slug>/chapters/<id>?lang=<language>`. Client sends `If-None-Match` when it has a cached ETag. |
 | `GET /api/books/<slug>/assets/<filename>` | Public if visible; private-book access checked | Fetches protected book images. Remote mode can return a redirect to a short-lived storage URL. |
 | `PUT /api/books/<slug>/chapters/<id>` | Signed in; owner of editable database book or admin | Sends `{ "title", "body_markdown", "language" }` from the local edit queue. Flask independently enforces edit permission. |

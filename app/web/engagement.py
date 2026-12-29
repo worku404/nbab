@@ -8,6 +8,62 @@ from app.request_context import viewer_context as _viewer_context
 from app.web import bp
 
 
+def _bookmark_access(slug: str):
+    db_available, username, is_admin = _viewer_context()
+    if not db_available:
+        return None, (jsonify({'error': 'Database offline'}), 503)
+    if not username:
+        return None, (jsonify({'error': 'Sign in required.', 'auth_required': True}), 401)
+    book = current_app.book_service.get_book(
+        slug, viewer_username=username, is_admin=is_admin
+    )
+    if not book:
+        return None, (jsonify({'error': 'Book not found.'}), 404)
+    if not current_app.pro_service.has_feature(username, 'bookmarks'):
+        return None, (jsonify({
+            'error': 'Chapter bookmarks are a Pro feature.',
+            'pro_required': True,
+        }), 403)
+    return (username, is_admin), None
+
+
+@bp.route('/api/books/<slug>/bookmarks')
+def list_bookmarks_api(slug):
+    access, error = _bookmark_access(slug)
+    if error:
+        return error
+    username, _ = access
+    chapter_ids = current_app.bookmark_service.list_chapter_ids(username, slug)
+    return jsonify({'book_slug': slug, 'chapter_ids': chapter_ids})
+
+
+@bp.route('/api/books/<slug>/bookmarks/<int:chapter_id>', methods=['PUT', 'DELETE'])
+def update_bookmark_api(slug, chapter_id):
+    access, error = _bookmark_access(slug)
+    if error:
+        return error
+    username, is_admin = access
+    if request.method == 'PUT':
+        chapter = current_app.book_service.get_chapter(
+            slug,
+            chapter_id,
+            viewer_username=username,
+            is_admin=is_admin,
+        )
+        if not chapter:
+            return jsonify({'error': 'Chapter not found.'}), 404
+        current_app.bookmark_service.add(username, slug, chapter_id)
+        bookmarked = True
+    else:
+        current_app.bookmark_service.remove(username, slug, chapter_id)
+        bookmarked = False
+    return jsonify({
+        'book_slug': slug,
+        'chapter_id': chapter_id,
+        'bookmarked': bookmarked,
+    })
+
+
 @bp.route('/api/books/<slug>/chapters/<int:chapter_id>/like', methods=['POST'])
 def like_book_chapter_api(slug, chapter_id):
     db_available, username, is_admin = _viewer_context()

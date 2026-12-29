@@ -30,6 +30,7 @@ Splits server-rendered pages and web APIs by feature while preserving all `main.
 - `background_music_routes.py`: reader background music URLs and local file delivery.
 - `auth.py`: `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`.
 - `engagement.py`: chapter/book likes and reading progress endpoints.
+- `engagement.py`: Pro-gated chapter bookmark API alongside likes and progress.
 - `uploads.py`: `/upload`, `/summarize`, `/api/local-storage/upload`, `/jobs/<job_id>`, `/api/jobs/*`.
 - `editor.py`: `/books/<slug>/edit` and thin HTTP handlers delegating to `DraftEditorService`.
 
@@ -62,6 +63,7 @@ Provides the three-step PDF upload API: create upload slot, refresh a still-vali
 | `DraftEditorService` (`app/services/draft_editor.py`) | Draft editing & cleanup | Coordinates metadata/chapter edits, cover optimization/rollback, review submission, and cascading deletion. |
 | `UserService` | Users/enrollment/progress | Hashes/checks passwords, checks roles, enrolls users, tracks recency and completed chapters. |
 | `LikesService` | Book/chapter likes | Maintains per-user likes and aggregate count rows. |
+| `BookmarkService` (`app/services/bookmarks.py`) | Chapter bookmarks | Stores and lists account-owned chapter IDs by book; does not make entitlement decisions. |
 | `PdfJobRepository` | Upload jobs | Validates size/quota, stores status/events, handles retry/cancel/deletion metadata. |
 | `B2StorageService` | Remote objects | Lazily loads S3 credentials; presigns uploads/downloads and manages objects. |
 | `LocalFileStorage` | Local object adapter | Writes object keys below a fixed root and prevents path traversal. |
@@ -83,6 +85,7 @@ The worker does not run in the Flask request body. Remote mode starts it through
 ## Browser assets
 
 - `main.js`: reader navigation, dynamic chapter loading, appearance/language, progress, likes, audio, and sharing.
+- `reader-bookmarks.js`: Pro bookmark state, current-chapter toggle, and saved markers in the chapter list.
 - `platform.js`: site-wide language/theme, auth UI, likes, notifications, and catalog controls.
 - `upload.js`: file validation, direct upload, job start, and cancel action.
 - `job-status.js`: polling, stage/event rendering, retry/cancel UI.

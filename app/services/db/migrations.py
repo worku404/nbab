@@ -319,3 +319,32 @@ def run_migrations(cursor: Any, *, is_postgres: bool) -> None:
         for table in ("user_likes", "user_progress", "visitor_likes", "section_likes"):
             cursor.execute(f"DROP TABLE IF EXISTS {table}")
         _record_migration(cursor, "v14_remove_legacy_progress_tables")
+
+    if not _migration_applied(cursor, "v15_user_bookmarks"):
+        if is_postgres:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS user_bookmarks (
+                    username VARCHAR(255) NOT NULL,
+                    book_slug VARCHAR(255) NOT NULL,
+                    chapter_id INTEGER NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (username, book_slug, chapter_id),
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+        else:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS user_bookmarks (
+                    username TEXT NOT NULL,
+                    book_slug TEXT NOT NULL,
+                    chapter_id INTEGER NOT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (username, book_slug, chapter_id),
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_user_bookmarks_user_created
+            ON user_bookmarks (username, created_at DESC)
+        """)
+        _record_migration(cursor, "v15_user_bookmarks")

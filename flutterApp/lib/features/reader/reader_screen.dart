@@ -118,6 +118,10 @@ class _ReaderScreenState extends State<ReaderScreen>
   final Map<String, Future<String?>> _inlineAssetPaths = {};
   final Set<String> _inlineAssetRetries = {};
   Set<int> _completedChapters = {};
+  Set<int> _bookmarkedChapterIds = {};
+  bool _bookmarkAccessLoaded = false;
+  bool _bookmarkAccessAllowed = false;
+  bool _bookmarkBusy = false;
   int _chapterLoadGeneration = 0;
   int _streamGeneration = 0;
   double _lastScrollOffset = 0;
@@ -139,6 +143,25 @@ class _ReaderScreenState extends State<ReaderScreen>
   int get _chapterIndex => _visibleChapters.indexWhere(
     (chapter) => chapter['id'] == _chapterEntry['id'],
   );
+
+  bool get _currentChapterBookmarked =>
+      _bookmarkedChapterIds.contains(_chapterEntry['id']);
+
+  String get _bookmarkTooltip => !_bookmarkAccessAllowed
+      ? localized(
+          widget.language,
+          'Bookmarks are a Pro feature',
+          'ዕልባቶች የPro ባህሪ ናቸው',
+        )
+      : localized(
+          widget.language,
+          _currentChapterBookmarked
+              ? 'Remove chapter bookmark'
+              : 'Bookmark this chapter',
+          _currentChapterBookmarked
+              ? 'የምዕራፍ ዕልባትን ያስወግዱ'
+              : 'ይህን ምዕራፍ ዕልባት ያድርጉ',
+        );
 
   List<String> get _availableLanguages {
     final languages = widget.supportedLanguages.toSet();
@@ -163,7 +186,99 @@ class _ReaderScreenState extends State<ReaderScreen>
     _sidebarFilter.addListener(_refreshUi);
     unawaited(_loadReaderThemePreference());
     unawaited(_loadReaderFontPreferences());
+    if (widget.username != null && widget.api.isConfigured) {
+      unawaited(_loadBookmarks());
+    }
     _loadChapter();
+  }
+
+  Future<void> _loadBookmarks() async {
+    try {
+      final response = await widget.api.getJson(
+        '/api/books/${Uri.encodeComponent(widget.bookSlug)}/bookmarks',
+      );
+      final ids = response['chapter_ids'];
+      if (ids is! List) {
+        throw const ApiException('The bookmark response is invalid.');
+      }
+      if (!mounted) return;
+      setState(() {
+        _bookmarkedChapterIds = ids
+            .whereType<num>()
+            .map((id) => id.toInt())
+            .toSet();
+        _bookmarkAccessAllowed = true;
+        _bookmarkAccessLoaded = true;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.statusCode == 403) {
+        setState(() {
+          _bookmarkAccessAllowed = false;
+          _bookmarkAccessLoaded = true;
+        });
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(friendlyApiError(error, widget.language))),
+      );
+    }
+  }
+
+  Future<void> _toggleChapterBookmark() async {
+    if (_bookmarkBusy || !_bookmarkAccessAllowed) return;
+    final chapterId = _chapterEntry['id'];
+    if (chapterId is! int) return;
+    final wasBookmarked = _bookmarkedChapterIds.contains(chapterId);
+    setState(() => _bookmarkBusy = true);
+    try {
+      final path =
+          '/api/books/${Uri.encodeComponent(widget.bookSlug)}/bookmarks/$chapterId';
+      final result = wasBookmarked
+          ? await widget.api.deleteJson(path)
+          : await widget.api.putJson(path, const {});
+      if (result['bookmarked'] != !wasBookmarked) {
+        throw const ApiException('The bookmark response is invalid.');
+      }
+      if (!mounted) return;
+      setState(() {
+        if (wasBookmarked) {
+          _bookmarkedChapterIds.remove(chapterId);
+        } else {
+          _bookmarkedChapterIds.add(chapterId);
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            localized(
+              widget.language,
+              wasBookmarked ? 'Bookmark removed.' : 'Chapter bookmarked.',
+              wasBookmarked ? 'ዕልባቱ ተወግዷል።' : 'ምዕራፉ ዕልባት ተደርጓል።',
+            ),
+          ),
+        ),
+      );
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is ApiException
+                  ? friendlyApiError(error, widget.language)
+                  : error.toString(),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _bookmarkBusy = false);
+    }
+  }
+
+  Future<void> _openProComparison() async {
+    final uri = widget.api.resolveUri('/pro');
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   @override
@@ -2023,6 +2138,8 @@ class _ReaderScreenState extends State<ReaderScreen>
                   final id = chapter['id'];
                   final isCompleted =
                       id is int && _completedChapters.contains(id);
+                  final isBookmarked =
+                      id is int && _bookmarkedChapterIds.contains(id);
                   final title = (chapter['title'] as String? ?? '').trim();
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 3),
@@ -2098,6 +2215,12 @@ class _ReaderScreenState extends State<ReaderScreen>
                                 Icon(
                                   Icons.check_circle,
                                   color: colors.secondary,
+                                  size: 17,
+                                ),
+                              if (isBookmarked)
+                                Icon(
+                                  Icons.bookmark_rounded,
+                                  color: colors.primary,
                                   size: 17,
                                 ),
                             ],
@@ -2328,6 +2451,26 @@ class _ReaderScreenState extends State<ReaderScreen>
                             ),
                           ),
                         ),
+                        if (widget.username != null && _bookmarkAccessLoaded)
+                          IconButton(
+                            tooltip: _bookmarkTooltip,
+                            onPressed: _bookmarkBusy
+                                ? null
+                                : _bookmarkAccessAllowed
+                                ? _toggleChapterBookmark
+                                : _openProComparison,
+                            icon: Icon(
+                              !_bookmarkAccessAllowed
+                                  ? Icons.lock_outline_rounded
+                                  : _currentChapterBookmarked
+                                  ? Icons.bookmark_added_rounded
+                                  : Icons.bookmark_add_outlined,
+                              color: _bookmarkAccessAllowed &&
+                                      _currentChapterBookmarked
+                                  ? colors.primary
+                                  : null,
+                            ),
+                          ),
                         if (_availableLanguages.isNotEmpty)
                           _ReaderLanguageToggle(
                             selected: _readingLanguage,

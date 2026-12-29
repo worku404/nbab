@@ -47,6 +47,18 @@ If a requested chapter or language is missing, chapter APIs return `404`; `/api/
 
 Likes require a signed-in user and an available database (`401`/`503` otherwise). Progress APIs also require authentication. The reader marks a chapter complete when the signed-in reader scrolls past the end of that chapter's content.
 
+## Pro chapter bookmarks
+
+All bookmark routes require a signed-in account and the `bookmarks` feature entitlement. The server validates the book and chapter and enforces the entitlement on every request; hiding the reader control is not an authorization check.
+
+| Method and path | Purpose | Success response |
+|---|---|---|
+| `GET /api/books/<slug>/bookmarks` | List the account's bookmarked chapters in one book. | `{ "book_slug": "...", "chapter_ids": [1, 4] }` |
+| `PUT /api/books/<slug>/bookmarks/<chapter_id>` | Save a chapter; repeating the request is safe. | `{ "book_slug": "...", "chapter_id": 4, "bookmarked": true }` |
+| `DELETE /api/books/<slug>/bookmarks/<chapter_id>` | Remove a saved chapter. | `{ "book_slug": "...", "chapter_id": 4, "bookmarked": false }` |
+
+Errors: `401` sign-in required, `403` Pro bookmark entitlement required, `404` book unavailable (or chapter unavailable for `PUT`), and `503` database unavailable. Flutter uses this same contract. See [Chapter bookmarks](../03-technical/chapter-bookmarks.md) for persistence, reader behavior, and maintenance details.
+
 ## Background music
 
 | Method and path | Auth | Purpose / response |

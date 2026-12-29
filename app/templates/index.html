@@ -82,7 +82,7 @@
         />
         <link
             rel="stylesheet"
-            href="{{ url_for('static', filename='css/reading-room.css', v='3.10.0') }}"
+            href="{{ url_for('static', filename='css/reading-room.css', v='3.10.3') }}"
         />
         <script
             defer
@@ -281,6 +281,7 @@
                                     class="law-dot filled"
                                     title="Content available"
                                 ></span>
+                                <span class="bookmark-marker" aria-hidden="true" hidden>★</span>
                                 {% else %}
                                 <span class="law-name" data-soon="true"
                                     >በቅርብ ቀን</span
@@ -289,6 +290,7 @@
                                     class="law-dot empty"
                                     title="Coming soon"
                                 ></span>
+                                <span class="bookmark-marker" aria-hidden="true" hidden>★</span>
                                 {% endif %}
                             </a>
                         </li>
@@ -738,6 +740,7 @@
                     data-chapter-label-en="{{ book.chapter_label_en }}"
                     data-book-title-am="{{ book.title_am }}"
                     data-book-title-en="{{ book.title_en }}"
+                    data-bookmarked-chapters="{{ bookmarked_chapter_ids | tojson | forceescape }}"
                 >
                     <div class="reader-container">
                         <div
@@ -772,6 +775,23 @@
                                     >{{ likes_count }}</span
                                 >
                             </button>
+
+                            {% if username %}
+                            <button
+                                type="button"
+                                class="control-btn reader-bookmark-btn {% if not is_pro %}reader-bookmark-locked{% endif %}"
+                                id="reader-bookmark-btn"
+                                aria-label="{{ 'Bookmark this chapter' if ui_lang == 'en' else 'ይህን ምዕራፍ ዕልባት ያድርጉ' }}"
+                                aria-pressed="false"
+                                title="{{ 'Bookmark this chapter' if ui_lang == 'en' else 'ይህን ምዕራፍ ዕልባት ያድርጉ' }}"
+                                data-bookmarks-enabled="{{ 'true' if is_pro else 'false' }}"
+                            >
+                                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                                    <path d="M6 4.75A1.75 1.75 0 0 1 7.75 3h8.5A1.75 1.75 0 0 1 18 4.75V21l-6-3.8L6 21V4.75Z" />
+                                </svg>
+                            </button>
+                            <span id="reader-bookmark-status" class="visually-hidden" role="status" aria-live="polite"></span>
+                            {% endif %}
 
                             <div class="reader-more-wrap" id="reader-more-wrap">
                                 <button
@@ -1140,6 +1160,7 @@
         </div>
 
         <script defer src="{{ url_for('static', filename='js/reader-chapter-stream.js', v='1.0.1') }}"></script>
+        <script defer src="{{ url_for('static', filename='js/reader-bookmarks.js', v='1.0.0') }}"></script>
         <script defer src="{{ url_for('static', filename='js/main.js', v='3.12.0') }}"></script>
     </body>
 </html>

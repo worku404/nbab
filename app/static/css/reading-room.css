@@ -2285,9 +2285,6 @@ html[lang="am"] .upload-eyebrow {
     .reader-viewport {
         padding: 1.75rem 1rem 0;
     }
-    .reader-container {
-        padding-bottom: calc(7rem + env(safe-area-inset-bottom));
-    }
     .reader-controls {
         position: fixed;
         inset-inline: 12px;
@@ -2669,10 +2666,50 @@ html[lang="am"] .upload-eyebrow {
 }
 
 .reader-controls {
-    position: relative;
+    position: fixed;
+    inset-inline-start: 50%;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 50;
+    display: flex;
     width: max-content;
+    max-width: calc(100vw - 24px);
     gap: 0.5rem;
-    margin-bottom: 2.2rem;
+    justify-content: center;
+    margin: 0;
+    transform: translateX(-50%);
+}
+
+.reader-container {
+    padding-bottom: calc(7rem + env(safe-area-inset-bottom));
+}
+
+.reader-bookmark-btn svg {
+    fill: color-mix(in srgb, var(--gilt) 18%, var(--paper-raised));
+    stroke: var(--gilt);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: fill 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.reader-bookmark-btn.is-bookmarked svg {
+    fill: color-mix(in srgb, var(--gilt) 52%, var(--paper-raised));
+    color: var(--gilt);
+}
+
+.reader-bookmark-btn:hover svg {
+    transform: translateY(-1px);
+}
+
+.reader-bookmark-btn.reader-bookmark-locked {
+    color: var(--gilt);
+}
+
+.bookmark-marker {
+    margin-inline-start: auto;
+    color: var(--gilt);
+    font-size: 0.82rem;
+    line-height: 1;
 }
 
 .reader-more-wrap {
@@ -2991,31 +3028,16 @@ html[lang="am"] .upload-eyebrow {
 }
 
 .reader-more-menu {
-    top: calc(100% + 10px);
-    bottom: auto;
-    inset-inline-start: 0;
-    inset-inline-end: auto;
+    top: auto;
+    bottom: calc(100% + 10px);
+    inset-inline-start: auto;
+    inset-inline-end: 0;
     width: min(260px, calc(100vw - 24px));
     max-height: min(50vh, 280px);
     overflow-y: auto;
 }
 
 @media (max-width: 767px) {
-    .reader-controls {
-        inset-inline-start: 0;
-        inset-inline-end: 0;
-        width: max-content;
-        min-width: 0;
-        margin-inline: auto;
-        padding: 0;
-        border: 0;
-        background: transparent;
-        box-shadow: none;
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
-        transform: none;
-    }
-
     .reader-controls #like-btn {
         flex: 0 0 auto;
     }

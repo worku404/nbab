@@ -65,8 +65,14 @@ def read_book(slug):
         }
 
     completed_chapters = []
+    bookmarked_chapter_ids = []
+    is_pro = bool(username and current_app.pro_service.is_pro(username))
     if username and db_available:
         completed_chapters = current_app.user_service.get_progress(username, book_slug=slug)
+        if is_pro:
+            bookmarked_chapter_ids = current_app.bookmark_service.list_chapter_ids(
+                username, slug
+            )
         # Update last_read_at and last_chapter_id if already enrolled
         current_app.user_service.touch_book_activity(username, slug, chapter_id)
 
@@ -100,6 +106,8 @@ def read_book(slug):
         has_liked=has_liked,
         username=username,
         completed_chapters=completed_chapters,
+        bookmarked_chapter_ids=bookmarked_chapter_ids,
+        is_pro=is_pro,
         db_available=db_available,
         ui_lang=ui_lang
     )

@@ -12,6 +12,7 @@ from app.services.local_storage import LocalFileStorage
 from app.services.dispatcher import GitHubActionsDispatcher, LocalProcessDispatcher
 from app.services.runtime_config import RuntimeConfig, RuntimeConfigurationError
 from app.services.likes import LikesService
+from app.services.bookmarks import BookmarkService
 from app.services.user import UserService
 from app.pro import ProService
 from app.services.db import DatabaseService
@@ -86,6 +87,7 @@ def create_app(test_config=None):
         book_repository=book_repository
     )
     likes_service = LikesService(db_service=db_service)
+    bookmark_service = BookmarkService(db_service=db_service)
     user_service = UserService(db_service=db_service)
     pro_service = ProService(db_service=db_service)
     draft_editor_service = DraftEditorService(
@@ -103,6 +105,7 @@ def create_app(test_config=None):
     app.job_dispatcher = job_dispatcher
     app.book_service = book_service
     app.likes_service = likes_service
+    app.bookmark_service = bookmark_service
     app.user_service = user_service
     app.pro_service = pro_service
     app.draft_editor_service = draft_editor_service
