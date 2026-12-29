@@ -7,22 +7,22 @@ from collections.abc import Sequence
 from typing import Any
 
 from app.services.pdf_jobs import ProcessingMode
-from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter
-from worker.chapter_errors import ChunkValidationError
-from worker.chapter_page_mapping import map_segments_to_pages
-from worker.chapter_response_validation import (
+from worker.chapters.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter
+from worker.chapters.chapter_errors import ChunkValidationError
+from worker.chapters.chapter_page_mapping import map_segments_to_pages
+from worker.chapters.chapter_response_validation import (
     has_meaningful_content,
     structured_segment_indices,
     validate_chunk_response,
 )
-from worker.chapter_builder import ChapterBuilder
-from worker.formatter_errors import (
+from worker.chapters.chapter_builder import ChapterBuilder
+from worker.formatters.formatter_errors import (
     FormatterMalformedResponseError,
     FormatterRecoverableRequestError,
     FormatterRequestTooLargeError,
     FormatterTruncatedResponseError,
 )
-from worker.formatter_settings import DEFAULT_LOOKAHEAD
+from worker.formatters.formatter_settings import DEFAULT_LOOKAHEAD
 from worker.stages.events import emit_event
 from worker.toc_detector import TocEntry
 
