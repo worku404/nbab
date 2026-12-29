@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from app.services.pdf_jobs import JobStatus
-from worker.back_matter import trim_back_matter_markdown
-from worker.chapter_accumulator import ChapterContinuationAccumulator
-from worker.chapter_builder import ChapterBuilder
+from worker.chapters.back_matter import trim_back_matter_markdown
+from worker.chapters.chapter_accumulator import ChapterContinuationAccumulator
+from worker.chapters.chapter_builder import ChapterBuilder
 from worker.pdf_job_artifacts import PersistedPdfArtifacts, build_archive
 from worker.stages.events import emit_event, save_raw_extraction
 from worker.stages.s2_job_mode import JobModeConfig
