@@ -5,16 +5,16 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
-from worker.formatter_protocol import TextFormatter
+from worker.formatters.formatter_protocol import TextFormatter
 
 if TYPE_CHECKING:
-    from worker.gemini_client import GeminiFormatter
+    from worker.formatters.gemini_client import GeminiFormatter
 
 DEFAULT_AI_PROVIDER = "google"
 
 
 def create_gemini_formatter() -> GeminiFormatter:
-    from worker.gemini_client import GeminiFormatter
+    from worker.formatters.gemini_client import GeminiFormatter
 
     return GeminiFormatter()
 
@@ -25,7 +25,7 @@ def create_formatter(provider: str | None = None) -> TextFormatter:
     if selected in {"google", "gemini"}:
         return create_gemini_formatter()
     if selected == "groq":
-        from worker.groq_client import GroqFormatter
+        from worker.formatters.groq_client import GroqFormatter
 
         return GroqFormatter()
     raise RuntimeError(
