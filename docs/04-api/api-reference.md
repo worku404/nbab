@@ -133,4 +133,4 @@ All mutation endpoints below require a session and database. A user can edit onl
 | `502` | External worker dispatch failed. |
 | `503` | Database, storage, or a required background service is unavailable. |
 
-For behavior not listed here, the route implementations in `app/web/` (`catalog.py`, `assets.py`, `reader.py`, `auth.py`, `engagement.py`, `uploads.py`, `editor.py`, `admin.py`), `app/mobile/routes.py`, and `app/mobile/uploads.py` are authoritative.
+For behavior not listed here, the route implementations in `app/web/` (`catalog.py`, `assets.py`, `reader.py`, `auth.py`, `engagement.py`, `uploads.py`, `editor.py`), `app/admin/`, `app/mobile/routes.py`, and `app/mobile/uploads.py` are authoritative.
