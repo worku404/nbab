@@ -5,7 +5,7 @@ from urllib.error import HTTPError
 
 import pytest
 
-from worker.gemini_client import (
+from worker.formatters.gemini_client import (
     MAX_QUOTA_COOLDOWN_SECONDS,
     MAX_RETRY_WINDOW_SECONDS,
     GeminiConfig,
