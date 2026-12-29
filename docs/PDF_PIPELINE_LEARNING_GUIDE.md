@@ -110,7 +110,7 @@ Each worker processes its page batch sequentially. Results are sorted back into 
 
 `MAX_CHUNK_CHARS = 9000` is **not** an OCR or Gemini output-token limit. It is the maximum character budget used later when splitting extracted Markdown into Gemini input chunks. The splitter tries page/paragraph boundaries; it does not mean a chapter is limited to 9000 characters.
 
-Relevant code: [`pdf_pipeline.py`](../worker/pdf_pipeline.py), [`pdf_extractor.py`](../examples/pdf_extractor.py), [`chapter_builder.py`](../worker/chapter_builder.py).
+Relevant code: [`pdf_pipeline.py`](../worker/pdf_pipeline.py), [`pdf_extractor.py`](../worker/pdf_extraction/pdf_extractor.py), [`chapter_builder.py`](../worker/chapters/chapter_builder.py).
 
 ### Step 7: Gemini metadata and sequential chapter structuring
 
@@ -130,7 +130,7 @@ The current workflow overrides the client’s default model with `gemini-3.5-fla
 
 The current API request does not set an application-level `maxOutputTokens` value, and the client extracts response text without retaining the provider’s finish reason. Therefore, when investigating a short model response, distinguish an API-side stop/limit from a response-shape issue and a coverage-validation rejection. Character counts alone do not reveal which one happened.
 
-Relevant code: [`gemini_client.py`](../worker/gemini_client.py), [`chapter_builder.py`](../worker/chapter_builder.py), [`s6_format_chunks.py`](../worker/stages/s6_format_chunks.py), [`chapter_response_validation.py`](../worker/chapter_response_validation.py), [`chapter_page_mapping.py`](../worker/chapter_page_mapping.py), and [`chapter_accumulator.py`](../worker/chapter_accumulator.py).
+Relevant code: [`gemini_client.py`](../worker/formatters/gemini_client.py), [`chapter_builder.py`](../worker/chapters/chapter_builder.py), [`s6_format_chunks.py`](../worker/stages/s6_format_chunks.py), [`chapter_response_validation.py`](../worker/chapters/chapter_response_validation.py), [`chapter_page_mapping.py`](../worker/chapters/chapter_page_mapping.py), and [`chapter_accumulator.py`](../worker/chapters/chapter_accumulator.py).
 
 ### Step 8: Chapter accumulation and persistence
 
@@ -343,8 +343,8 @@ The GitHub Actions workflow is manually dispatched by the web application. Pushi
 
 ```powershell
 git status --short --branch
-git diff -- .github/workflows/process-pdf.yml examples/pdf_extractor.py
-git add -- .github/workflows/process-pdf.yml examples/pdf_extractor.py
+git diff -- .github/workflows/process-pdf.yml worker/pdf_extraction/pdf_extractor.py
+git add -- .github/workflows/process-pdf.yml worker/pdf_extraction/pdf_extractor.py
 git diff --cached --check
 git diff --cached --stat
 git commit -m "Describe the focused change"
@@ -422,11 +422,11 @@ Use this order so evidence stays tied to the correct subsystem:
 - Job API/state/retry: [`app/services/pdf_jobs.py`](../app/services/pdf_jobs.py), [`app/web/uploads.py`](../app/web/uploads.py)
 - PDF workflow: [`.github/workflows/process-pdf.yml`](../.github/workflows/process-pdf.yml)
 - Worker entrypoint and pipeline: [`worker/run_job.py`](../worker/run_job.py), [`worker/pdf_pipeline.py`](../worker/pdf_pipeline.py), [`worker/pdf_job_resume.py`](../worker/pdf_job_resume.py)
-- TOC and extraction: [`worker/toc_detector.py`](../worker/toc_detector.py), [`examples/pdf_extractor.py`](../examples/pdf_extractor.py)
-- Gemini and chunking: [`worker/gemini_client.py`](../worker/gemini_client.py), [`worker/chapter_builder.py`](../worker/chapter_builder.py)
+- TOC and extraction: [`worker/toc_detector.py`](../worker/toc_detector.py), [`worker/pdf_extraction/pdf_extractor.py`](../worker/pdf_extraction/pdf_extractor.py)
+- Gemini and chunking: [`worker/formatters/gemini_client.py`](../worker/formatters/gemini_client.py), [`worker/chapters/chapter_builder.py`](../worker/chapters/chapter_builder.py)
 - Chunk recovery/orchestration: [`worker/stages/s6_format_chunks.py`](../worker/stages/s6_format_chunks.py)
-- Response structure and TOC validation: [`worker/chapter_response_validation.py`](../worker/chapter_response_validation.py)
-- Source-anchor and PDF-page mapping: [`worker/chapter_page_mapping.py`](../worker/chapter_page_mapping.py)
-- Chapter state and accumulation: [`worker/chapter_accumulator.py`](../worker/chapter_accumulator.py)
+- Response structure and TOC validation: [`worker/chapters/chapter_response_validation.py`](../worker/chapters/chapter_response_validation.py)
+- Source-anchor and PDF-page mapping: [`worker/chapters/chapter_page_mapping.py`](../worker/chapters/chapter_page_mapping.py)
+- Chapter state and accumulation: [`worker/chapters/chapter_accumulator.py`](../worker/chapters/chapter_accumulator.py)
 - Durable resume artifacts: [`worker/pdf_job_artifacts.py`](../worker/pdf_job_artifacts.py)
 - Book/chapter persistence: [`app/services/book_repository.py`](../app/services/book_repository.py)
