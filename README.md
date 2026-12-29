@@ -4,13 +4,17 @@
 
 Nebab is a mobile-first Amharic/English reading platform built around a Flask website and a native Flutter Android client. The website serves the public catalog and reader, account features, and an optional PDF-to-draft publishing workflow. The Flutter app reuses the website's session-authenticated APIs and adds device-local reading, downloads, editing, and PDF upload workflows. Both parts are documented; see the [project documentation index](docs/README.md).
 
+## Current website status
+
+The feature list below describes what is implemented in this repository. The live-site link is the configured deployment URL; this README does not monitor uptime or verify which revision is currently deployed.
+
 ## What the website does
 
 - Browse public books and read available chapters without an account.
 - Register or sign in to save enrollment, last-read chapter, completion progress, and likes.
 - Read built-in filesystem books and database-backed books using the same reader.
 - Upload a PDF to create a private draft book (standard cleanup or per-chapter `/summarize` mode), monitor processing, edit the draft, and request public review.
-- Let administrators review submitted books and approve or reject them.
+- Let configured administrators review submitted books, approve or reject them, and manage Pro account access.
 - Serve pre-generated audio where a matching cache file exists. Audio is not synthesized during a reader request.
 
 The checked-in catalog currently includes four filesystem book manifests:
@@ -29,7 +33,7 @@ For The 48 Laws of Power, the manifest reports 48 English chapters and 40 Amhari
 - **Web application:** Python 3.11+, Flask, Jinja templates, browser JavaScript, CSS.
 - **Persistence:** SQLite for local/default development; PostgreSQL when `NEON_DB` or `DATABASE_URL` is configured.
 - **Object storage:** Backblaze B2 through its S3-compatible API for remote PDF and book assets; a filesystem adapter is available for the explicitly selected local PDF runtime.
-- **PDF worker:** PyMuPDF, Pillow, Tesseract OCR, Groq text structuring, and Gemini translation for English-source bilingual jobs.
+- **PDF worker:** PyMuPDF, Pillow, and Tesseract OCR; Gemini handles metadata and native Amharic cleanup, Groq structures English source text for bilingual jobs, and Gemini translates those chapters. Automatically detected jobs start with Gemini and use Groq for source structuring only after English is identified.
 - **Hosting:** `vercel.json` routes requests to the Flask WSGI application in `api/index.py`.
 - **Android client:** Flutter/Dart in `flutterApp/`, calling the same Flask API with session-cookie authentication and maintaining its own device-local SQLite/file cache; see the [Flutter docs](docs/08-flutter/README.md).
 
