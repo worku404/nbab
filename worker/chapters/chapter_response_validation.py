@@ -8,7 +8,7 @@ import re
 from typing import Any, Optional, Sequence
 
 from app.services.pdf_jobs import ProcessingMode
-from worker.chapter_errors import ChunkValidationError, EmptyCleanedChunkError
+from worker.chapters.chapter_errors import ChunkValidationError, EmptyCleanedChunkError
 from worker.toc_detector import (
     TocEntry,
     contains_ethiopic,
