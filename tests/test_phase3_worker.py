@@ -11,11 +11,11 @@ from app import create_app
 from app.services.book_repository import BookStatus
 from app.services.pdf_jobs import JobStatus
 from app.services.storage import B2S3Config, B2StorageService
-from worker.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter, smart_join_parts
-from worker.chapter_builder import ChapterBuilder
-from worker.chapter_errors import ChunkValidationError
-from worker.chapter_response_validation import validate_chunk_response
-from worker.gemini_client import (
+from worker.chapters.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter, smart_join_parts
+from worker.chapters.chapter_builder import ChapterBuilder
+from worker.chapters.chapter_errors import ChunkValidationError
+from worker.chapters.chapter_response_validation import validate_chunk_response
+from worker.formatters.gemini_client import (
     DEFAULT_GEMINI_MODEL,
     DEFAULT_TIMEOUT_SECONDS,
     GeminiConfig,
@@ -1332,7 +1332,7 @@ def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch, capl
     }
     caplog.clear()
     accumulator = ChapterContinuationAccumulator(toc)
-    with caplog.at_level(logging.WARNING, logger="worker.chapter_page_mapping"):
+    with caplog.at_level(logging.WARNING, logger="worker.chapters.chapter_page_mapping"):
         closed_first, _ = apply_structured_chunk_result(
             accumulator,
             boundary_response,
