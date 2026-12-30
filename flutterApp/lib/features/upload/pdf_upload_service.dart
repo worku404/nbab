@@ -22,7 +22,6 @@ class PdfUploadService {
 
   Future<void> pickAndQueue({
     required String accountId,
-    required String sourceLanguage,
     String processingMode = 'standard',
     required Future<bool> Function(String filename, int fileSizeBytes) confirm,
   }) async {
@@ -72,7 +71,6 @@ class PdfUploadService {
         filename: p.basename(picked.name),
         localPath: localPath,
         fileSizeBytes: fileSize,
-        sourceLanguage: sourceLanguage,
         processingMode: processingMode,
       );
     } on Exception {
@@ -337,7 +335,6 @@ class PdfUploadService {
         'filename': upload['filename'],
         'file_size_bytes': upload['file_size_bytes'],
         'content_type': 'application/pdf',
-        'source_language': upload['source_language'] ?? 'auto',
         'processing_mode': upload['processing_mode'] ?? 'standard',
       });
     } else {

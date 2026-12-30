@@ -204,7 +204,6 @@ class LocalDatabase {
     required String filename,
     required String localPath,
     required int fileSizeBytes,
-    required String sourceLanguage,
     String processingMode = 'standard',
   }) async {
     final now = DateTime.now().toUtc().toIso8601String();
@@ -214,7 +213,6 @@ class LocalDatabase {
       'filename': filename,
       'local_path': localPath,
       'file_size_bytes': fileSizeBytes,
-      'source_language': sourceLanguage,
       'processing_mode': processingMode,
       'state': 'queued',
       'remote_job_id': '',

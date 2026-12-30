@@ -47,7 +47,6 @@ class _UploadScreenState extends State<UploadScreen>
   List<Map<String, dynamic>> _uploads = const [];
   Map<String, Map<String, dynamic>> _jobDetails = {};
   final Set<String> _cancelingUploadIds = {};
-  String _sourceLanguage = 'auto';
   String _processingMode = 'standard';
   String? _error;
   bool _loading = true;
@@ -203,7 +202,6 @@ class _UploadScreenState extends State<UploadScreen>
     try {
       await widget.service.pickAndQueue(
         accountId: widget.accountId,
-        sourceLanguage: _sourceLanguage,
         processingMode: _processingMode,
         confirm: _confirmUpload,
       );
@@ -588,54 +586,6 @@ class _UploadScreenState extends State<UploadScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    localized(widget.language, 'Book language', 'የመጽሐፉ ቋንቋ'),
-                    style: textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    initialValue: _sourceLanguage,
-                    isExpanded: true,
-                    decoration: const InputDecoration(),
-                    items: [
-                      DropdownMenuItem(
-                        value: 'auto',
-                        child: Text(
-                          localized(
-                            widget.language,
-                            'Detect automatically',
-                            'በራስ-ሰር ይለይ',
-                          ),
-                        ),
-                      ),
-                      DropdownMenuItem(
-                        value: 'en',
-                        child: Text(
-                          localized(
-                            widget.language,
-                            'English — also translate to Amharic',
-                            'እንግሊዝኛ — ወደ አማርኛም ተርጉም',
-                          ),
-                        ),
-                      ),
-                      DropdownMenuItem(
-                        value: 'am',
-                        child: Text(
-                          localized(
-                            widget.language,
-                            'Amharic — clean the original',
-                            'አማርኛ — በአማርኛው አጽዳ',
-                          ),
-                        ),
-                      ),
-                    ],
-                    onChanged: _selecting
-                        ? null
-                        : (language) => setState(
-                            () => _sourceLanguage = language ?? 'auto',
-                          ),
-                  ),
-                  const SizedBox(height: 16),
                   Container(
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
