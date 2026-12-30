@@ -61,17 +61,6 @@ STRUCTURED_CHUNK_SCHEMA: dict = {
     "required": ["segments"],
 }
 
-TRANSLATION_PART_SCHEMA: dict = {
-    "type": "OBJECT",
-    "properties": {
-        "part_id": {"type": "STRING"},
-        "source_hash": {"type": "STRING"},
-        "title_am": {"type": "STRING"},
-        "translation": {"type": "STRING"},
-    },
-    "required": ["part_id", "source_hash", "title_am", "translation"],
-}
-
 TRANSLATED_TOC_TITLES_SCHEMA: dict = {
     "type": "ARRAY",
     "items": {

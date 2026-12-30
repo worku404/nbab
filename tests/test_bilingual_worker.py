@@ -240,8 +240,6 @@ class AmharicFormatter:
             self.fail_first_call = False
             raise RuntimeError("translation provider unavailable for this attempt")
         return {
-            "part_id": part.part_id,
-            "source_hash": part.source_hash,
             "title_am": "የመጀመሪያ ምዕራፍ",
             "translation": "የአማርኛ የምዕራፍ ይዘት በቂ ቃላት ያሉት ነው።",
         }
@@ -1370,23 +1368,61 @@ def test_translation_validator_rejects_a_different_canonical_part() -> None:
     )
 
     assert validate_translation_response(
-        part,
         {
-            "part_id": part.part_id,
-            "source_hash": part.source_hash,
             "title_am": "የመጀመሪያ ምዕራፍ",
             "translation": "የአማርኛ ይዘት።",
         },
     ) == ("የመጀመሪያ ምዕራፍ", "የአማርኛ ይዘት።")
-    with pytest.raises(FormatterAlignmentError, match="part ID"):
+    with pytest.raises(FormatterAlignmentError, match="empty Amharic chapter title"):
         validate_translation_response(
-            part,
             {
-                "part_id": "another-part",
-                "source_hash": part.source_hash,
-                "title_am": "የመጀመሪያ ምዕራፍ",
+                "title_am": "   ",
                 "translation": "የአማርኛ ይዘት።",
             },
+        )
+    with pytest.raises(FormatterAlignmentError, match="empty Amharic text"):
+        validate_translation_response(
+            {
+                "title_am": "የመጀመሪያ ምዕራፍ",
+                "translation": "   ",
+            },
+        )
+
+
+def test_parse_translated_chapter_part_plain_text_and_failures() -> None:
+    from worker.formatters.segment_markers import (
+        TITLE_AM_CLOSE,
+        TITLE_AM_OPEN,
+        parse_translated_chapter_part,
+    )
+
+    parsed = parse_translated_chapter_part(
+        f"{TITLE_AM_OPEN}የመጀመሪያ ምዕራፍ{TITLE_AM_CLOSE}\n"
+        "የመጀመሪያው አንቀጽ \"ጥቅስ\" እና\n\n| አምድ | እሴት |\n|---|---|\n| ሀ | 1 |",
+        error_cls=FormatterAlignmentError,
+        provider_name="Gemini",
+    )
+    assert parsed["title_am"] == "የመጀመሪያ ምዕራፍ"
+    assert '"ጥቅስ"' in parsed["translation"]
+    assert "| ሀ | 1 |" in parsed["translation"]
+
+    with pytest.raises(FormatterAlignmentError, match="missing the"):
+        parse_translated_chapter_part(
+            "ያለ ርዕስ መለያ የተመለሰ ጽሑፍ።",
+            error_cls=FormatterAlignmentError,
+            provider_name="Gemini",
+        )
+    with pytest.raises(FormatterAlignmentError, match="empty Amharic chapter title"):
+        parse_translated_chapter_part(
+            f"{TITLE_AM_OPEN}   {TITLE_AM_CLOSE}\nይዘት አለ።",
+            error_cls=FormatterAlignmentError,
+            provider_name="Gemini",
+        )
+    with pytest.raises(FormatterAlignmentError, match="empty Amharic text"):
+        parse_translated_chapter_part(
+            f"{TITLE_AM_OPEN}ርዕስ{TITLE_AM_CLOSE}\n   ",
+            error_cls=FormatterAlignmentError,
+            provider_name="Gemini",
         )
 
 

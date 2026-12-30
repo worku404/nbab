@@ -16,7 +16,6 @@ from worker.prompts.schemas import (
     STRUCTURED_CHUNK_SCHEMA,
     TOC_EXTRACTION_SCHEMA,
     TRANSLATED_TOC_TITLES_SCHEMA,
-    TRANSLATION_PART_SCHEMA,
 )
 from worker.prompts.summarization import (
     rich_formatting_policy,
@@ -30,7 +29,6 @@ __all__ = [
     "STRUCTURED_CHUNK_SCHEMA",
     "TOC_EXTRACTION_SCHEMA",
     "TRANSLATED_TOC_TITLES_SCHEMA",
-    "TRANSLATION_PART_SCHEMA",
     "amharic_translation_part_messages",
     "heading_selection_messages",
     "heading_selection_prompt",

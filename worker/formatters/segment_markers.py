@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 SEGMENT_END_MARKER = "<<<END_SEGMENT>>>"
 SOURCE_START_OPEN = "<<<SOURCE_START>>>"
 SOURCE_START_CLOSE = "<<<END_SOURCE_START>>>"
+TITLE_AM_OPEN = "<<<TITLE_AM>>>"
+TITLE_AM_CLOSE = "<<<END_TITLE_AM>>>"
 
 _SEGMENT_MARKER_RE = re.compile(
     r"^[ \t]*<<<SEGMENT chapter_index=(null|-?\d+)>>>[ \t]*$",
@@ -28,6 +30,9 @@ _SEGMENT_END_MARKER_RE = re.compile(
 )
 _SOURCE_START_MARKER_RE = re.compile(
     rf"^{re.escape(SOURCE_START_OPEN)}([^\r\n]*?){re.escape(SOURCE_START_CLOSE)}[ \t]*(?:\r?\n|$)"
+)
+_TITLE_AM_HEADER_RE = re.compile(
+    rf"^{re.escape(TITLE_AM_OPEN)}([^\r\n]*?){re.escape(TITLE_AM_CLOSE)}[ \t]*(?:\r?\n|$)"
 )
 _DIAGNOSTIC_EXCERPT_CHARS = 200
 
@@ -154,3 +159,47 @@ def parse_marked_segments(
         )
 
     return {"segments": segments}
+
+
+def translation_part_format_instruction() -> str:
+    """Build the plain-text Amharic translation output format rule from marker constants."""
+    return (
+        "መልስህን ያለ JSON፣ ያለ ኮድ አጥር እና ያለ ተጨማሪ አስተያየት በቀጥታ በሚከተለው ቅርጽ ብቻ መልስ፡\n"
+        f"{TITLE_AM_OPEN}የተተረጎመ የአማርኛ ርዕስ{TITLE_AM_CLOSE}\n"
+        "የተተረጎመው የአማርኛ ዋና ጽሑፍ (Markdown)"
+    )
+
+
+def parse_translated_chapter_part(
+    raw: str,
+    *,
+    error_cls: type[Exception],
+    provider_name: str = "Gemini",
+) -> dict[str, str]:
+    """Parse a plain-text translated chapter part with a single title header line."""
+    leading = raw.lstrip()
+    match = _TITLE_AM_HEADER_RE.match(leading)
+    if match is None:
+        logger.warning(
+            "%s translation response missing title header: chars=%d excerpt=%r",
+            provider_name,
+            len(raw),
+            _diagnostic_excerpt(raw),
+        )
+        raise error_cls(
+            f"{provider_name} translation response is missing the {TITLE_AM_OPEN}...{TITLE_AM_CLOSE} title header."
+        )
+    title_am = match.group(1).strip()
+    if not title_am:
+        raise error_cls(
+            f"{provider_name} translation response returned an empty Amharic chapter title."
+        )
+    translation = leading[match.end() :].strip()
+    if not translation:
+        raise error_cls(
+            f"{provider_name} translation response returned empty Amharic text."
+        )
+    return {
+        "title_am": title_am,
+        "translation": translation,
+    }

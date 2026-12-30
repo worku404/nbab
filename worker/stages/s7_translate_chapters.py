@@ -84,7 +84,7 @@ def translate_chapter_part_with_retry(
                 request_attempt=attempt,
                 retry_reason=retry_reason,
             )
-            return validate_translation_response(part, response)
+            return validate_translation_response(response)
         except (FormatterMalformedResponseError, ChunkValidationError) as exc:
             if attempt == 2:
                 raise

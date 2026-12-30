@@ -10,6 +10,7 @@ from worker.chapters.chapter_contract import ChapterPart
 from worker.formatters.segment_markers import (
     format_segment_open_marker,
     segment_format_instruction,
+    translation_part_format_instruction,
 )
 from worker.language_detection import LANGUAGE_AMHARIC
 from worker.prompts.policies import (
@@ -171,36 +172,22 @@ def amharic_translation_part_messages(
         "- የጽሑፉን አቀራረብ ምልክቶች (ንዑስ ርዕሶች ###፣ ዝርዝሮች -፣ ሰንጠረዦች |፣ ጥቅሶች >፣ "
         "የኮድ ክፍሎች ```፣ የድረ-ገጽ አድራሻዎች እና የምስል መለያዎች ![...](...)) ሳታበላሽ እንዳሉ ጠብቅ።\n"
         "- ግልጽ ያልሆኑ ቆሻሻ ጽሑፎችን አስወግድ፤ የተዘበራረቁ ዓረፍተ ነገሮችንም በአማርኛ አቀላጥፈህ ጻፍ።\n"
-        "- በተሰጠው የተዋቀረ የመልስ ቅርጽ ብቻ መልስ፤ የክፍል መለያውን እና የምንጭ ማረጋገጫውን ሳትቀይር እንዳሉ ገልብጥ፤ "
-        "በትርጉም ቦታው ላይ የአማርኛውን ትርጉም ብቻ አስቀምጥ።"
+        "- " + translation_part_format_instruction()
     )
     retry_issue = " ".join(str(retry_reason or "").split())[:500]
     retry_block = (
         f"\nየቀደመው መልስ ስህተት ነበረበት፡ {retry_issue}\n"
         "የተሳሳቱ ወይም የሌላ ቋንቋ ፊደላትንና ያልተተረጎሙ ዓረፍተ ነገሮችን በትክክለኛ አማርኛ አስተካክል፤ "
-        "የክፍል መለያውን እና የምንጭ ማረጋገጫውን ሳትቀይር ጠብቅ።\n"
+        "የርዕሱን መለያ መስመር በትክክል አስቀምጥ።\n"
         if retry_issue
         else ""
     )
-    payload = json.dumps(
-        {
-            "part_id": part.part_id,
-            "source_hash": part.source_hash,
-            "title_en": part.title_en,
-            "part_index": part.part_index,
-            "part_count": part.part_count,
-            "source_text": part.source_markdown,
-        },
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
     user_prompt = (
-        "የሚከተለውን JSON (title_en እና source_text) ወደ ተፈጥሯዊ አማርኛ ተርጉም። "
-        "part_id እና source_hashን ሳትቀይር እንዳሉ ገልብጥ፤ title_am እና translationን መልስ።\n"
+        "የሚከተለውን የምዕራፍ ርዕስ እና ዋና ጽሑፍ ወደ ተፈጥሯዊ አማርኛ ተርጉም።\n"
         + retry_block
         + f"\nየክፍል ቅደም ተከተል፡ {part.part_index} / {part.part_count}\n"
-        + "\nSOURCE PART JSON:\n"
-        + payload
+        + f"ርዕስ፡ {part.title_en}\n"
+        + f"\nዋናው ጽሑፍ፡\n{part.source_markdown}"
     )
     return system_instruction, user_prompt
 

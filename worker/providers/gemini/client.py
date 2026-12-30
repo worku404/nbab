@@ -16,13 +16,13 @@ if TYPE_CHECKING:
 
 from worker.chapters.chapter_contract import ChapterPart
 from worker.formatters.formatter_settings import PAGE_HINT_SLACK_PAGES
+from worker.formatters.segment_markers import parse_translated_chapter_part
 from worker.language_detection import LANGUAGE_AMHARIC, SUPPORTED_LANGUAGE_MODES
 from worker.prompts import (
     METADATA_SCHEMA,
     STRUCTURED_CHUNK_SCHEMA,
     TOC_EXTRACTION_SCHEMA,
     TRANSLATED_TOC_TITLES_SCHEMA,
-    TRANSLATION_PART_SCHEMA,
     amharic_translation_part_messages,
     heading_selection_messages,
     metadata_messages,
@@ -643,17 +643,15 @@ class GeminiFormatter:
         )
         raw = self.generate_text(
             user_prompt,
-            response_schema=TRANSLATION_PART_SCHEMA,
+            response_schema=None,
             request_label=f"chapter_part_translation={part.part_id}",
             semantic_attempt=request_attempt,
             system_instruction=system_instruction,
         )
-        return parse_json_payload(
+        return parse_translated_chapter_part(
             raw,
             error_cls=GeminiMalformedResponseError,
             provider_name="Gemini",
-            label="chapter-part translation",
-            expect_object=True,
         )
 
     def process_structured_chunk(

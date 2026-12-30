@@ -161,11 +161,12 @@ def test_translation_prompts_and_toc_title_translation():
     part_sys, part_user = amharic_translation_part_messages(part)
     assert "የክፍል ቅደም ተከተል፡ 1 / 2" in part_user
     assert "2 / 2" not in part_user
-    assert f'"part_id":"{part.part_id}"' in part_user
-    assert f'"source_hash":"{part.source_hash}"' in part_user
-    assert '"title_en":"Focus"' in part_user
-    assert '"source_text":"Deep concentration creates clarity."' in part_user
-    assert "part_id" in part_user and "source_hash" in part_user
+    assert "part_id" not in part_user and "part_id" not in part_sys
+    assert "source_hash" not in part_user and "source_hash" not in part_sys
+    assert "SOURCE PART JSON" not in part_user
+    assert "ርዕስ፡ Focus" in part_user
+    assert "Deep concentration creates clarity." in part_user
+    assert "<<<TITLE_AM>>>" in part_sys and "<<<END_TITLE_AM>>>" in part_sys
     assert "የዕብራይስጥ" not in part_sys and "የዓረብኛ" not in part_sys
 
     summary_policy = amharic_summarization_chunk_policy()
