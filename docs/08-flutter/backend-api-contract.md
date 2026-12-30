@@ -19,6 +19,7 @@
 | `POST /api/auth/register` | Public | JSON `{ "username": "...", "password": "..." }`; expects a session cookie in `Set-Cookie`. |
 | `POST /api/auth/login` | Public | Same request shape; starts the signed website session. |
 | `POST /api/auth/logout` | Optional session | Requests server logout, then always clears the local session cookie/username. |
+| `GET /api/bookmarks?lang=<am\|en>` | Signed-in Pro account | Loads saved chapters across all currently visible books, with localized book and chapter titles. |
 | `GET /api/mobile/v1/catalog?page=<n>&per_page=50&lang=<am\|en>` | Public catalog; signed-in viewer gets applicable private rows/state | Fetches pages until `has_more` is false. The server accepts `per_page` up to 50 and applies book visibility rules. |
 | `GET /api/mobile/v1/books/<slug>/manifest` | Public if visible; owner/admin can access applicable private books | Returns book summary, revision, and chapter entries, with ETag/conditional response support. |
 | `GET /api/books/<slug>/bookmarks` | Signed-in Pro account | Loads the account's bookmarked chapter IDs for the current book. A `403` means bookmarks are unavailable on the current plan. |
@@ -40,6 +41,8 @@ For request validation, status codes, upload quotas, and additional backend-only
 ## Catalog and manifest data
 
 The mobile catalog returns `api_version`, `books`, pagination fields, and `has_more`. Book summaries include titles/authors/descriptions, languages, status/source, audio flag, counts/stats, cover URLs, and `can_edit`. That permission field is for presenting controls; the backend still checks every write.
+
+`GET /api/bookmarks?lang=<am|en>` returns `{ "bookmarks": [...] }`. Each item contains `book_slug`, localized `book_title`, `chapter_id`, localized `chapter_label` and `chapter_title`, and `available`. `available` means the chapter has content in the requested language. The server omits books the account cannot currently view. A saved chapter that is missing or has no content in the requested language remains in the response with `available: false`, so it can still be removed. The route requires the `bookmarks` Pro entitlement and returns `401` without a session, `403` without that feature, and `400` for unsupported language values.
 
 A book manifest returns `api_version`, a `revision`, the `book` summary, and `chapters`. Each chapter entry includes `id`, `language`, `title`, label, word count, estimated reading seconds, and a `download_url`. The app uses the supplied URL instead of reconstructing it, and stores the manifest with its ETag.
 

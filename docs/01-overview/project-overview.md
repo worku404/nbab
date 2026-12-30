@@ -16,7 +16,7 @@ The system has a Python/Flask website/backend and a native Flutter Android clien
 - Paginated book catalog and book overview pages.
 - One reader for filesystem JSON books, filesystem Markdown books, and database-backed Markdown books.
 - Reader options include Amharic/English UI language, available chapter-language switching, appearance controls, chapter navigation, sharing, and audio controls where audio is available.
-- Readers can enroll, save completed chapters, and like a book or chapter when signed in.
+- Readers can enroll, save completed chapters, and like a book when signed in.
 
 ### Account and contribution features
 

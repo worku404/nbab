@@ -31,7 +31,7 @@ Missing input returns `400`; login with a bad password returns `401`; unknown us
 | `POST /books/<slug>/enroll` | Optional session | Enrolls signed-in user if available and redirects to the reader. Guests can still read public books without saved enrollment. |
 | `GET /books/<slug>/read?chapter=<id>&lang=<am\|en>` | Public if visible | Reader page; chapter selection uses `chapter` only. |
 | `GET /books/<slug>/cover?size=display\|thumb` | Public if visible | Book cover; private book access is checked before serving/redirecting. |
-| `GET /api/books/<slug>/chapters/<chapter_id>?lang=<am\|en>` | Public if visible | Chapter JSON: `id`, `book_slug`, `label`, `title`, `body`, optional `body_html`, `format`, `language`, `exact_language`, `available_languages`, `likes`, `liked`, `reading_seconds`. Supports ETag/conditional requests. |
+| `GET /api/books/<slug>/chapters/<chapter_id>?lang=<am\|en>` | Public if visible | Chapter JSON: `id`, `book_slug`, `label`, `title`, `body`, optional `body_html`, `format`, `language`, `exact_language`, `available_languages`, `reading_seconds`. Supports ETag/conditional requests. |
 | `GET /api/books/<slug>/assets/<filename>` | Public if visible | Protected uploaded-book image/asset route. |
 
 If a requested chapter or language is missing, chapter APIs return `404`; `/api/books/...` may include `LANGUAGE_UNAVAILABLE` or `CHAPTER_NOT_FOUND`.
@@ -41,7 +41,6 @@ If a requested chapter or language is missing, chapter APIs return `404`; `/api/
 | Method and path | Auth | Purpose / request | Success |
 |---|---|---|---|
 | `POST /api/books/<slug>/like` | Required | Toggle current user's book like | `{ "likes": <count>, "liked": <bool> }` |
-| `POST /api/books/<slug>/chapters/<chapter_id>/like` | Required | Toggle current user's chapter like | Same response shape |
 | `GET /api/books/<slug>/progress` | Required | Get completed chapter IDs for a book | `completed_chapters` and `book_slug` |
 | `POST /api/books/<slug>/progress/complete` | Required | JSON: `{ "chapter_id": 3 }` marks a chapter complete | Updated completed IDs and `book_slug` |
 
@@ -53,11 +52,12 @@ All bookmark routes require a signed-in account and the `bookmarks` feature enti
 
 | Method and path | Purpose | Success response |
 |---|---|---|
+| `GET /api/bookmarks?lang=<am\|en>` | List saved chapters across books visible to the account, with localized titles. | `{ "bookmarks": [{ "book_slug", "book_title", "chapter_id", "chapter_label", "chapter_title", "available" }] }` |
 | `GET /api/books/<slug>/bookmarks` | List the account's bookmarked chapters in one book. | `{ "book_slug": "...", "chapter_ids": [1, 4] }` |
 | `PUT /api/books/<slug>/bookmarks/<chapter_id>` | Save a chapter; repeating the request is safe. | `{ "book_slug": "...", "chapter_id": 4, "bookmarked": true }` |
 | `DELETE /api/books/<slug>/bookmarks/<chapter_id>` | Remove a saved chapter. | `{ "book_slug": "...", "chapter_id": 4, "bookmarked": false }` |
 
-Errors: `401` sign-in required, `403` Pro bookmark entitlement required, `404` book unavailable (or chapter unavailable for `PUT`), and `503` database unavailable. Flutter uses this same contract. See [Chapter bookmarks](../03-technical/chapter-bookmarks.md) for persistence, reader behavior, and maintenance details.
+For the cross-book list, `available` means the chapter has content in the requested language. Errors: `401` sign-in required, `403` Pro bookmark entitlement required, `404` book unavailable (or chapter unavailable for `PUT`), and `503` database unavailable. The cross-book list also returns `400` for a language other than `am` or `en`. Flutter uses this same contract. See [Chapter bookmarks](../03-technical/chapter-bookmarks.md) for persistence, reader behavior, and maintenance details.
 
 ## Background music
 

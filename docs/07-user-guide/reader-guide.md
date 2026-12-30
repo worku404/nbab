@@ -19,11 +19,11 @@
 
 1. Use the account/login control and choose registration or login.
 2. Registration requires a username and password. The site remembers the account with a signed session cookie; the configured session lifetime is 30 days.
-3. While signed in, enrollment, last-read chapter, completed chapter count, and likes can be saved.
+3. While signed in, enrollment, last-read chapter, and completed chapter count can be saved. Book likes are available from book pages.
 4. The reader marks a chapter complete when you reach the end of a chapter with content. Guest progress is not saved to an account.
 5. Use the account control to log out. Book reading remains available for public books.
 
-Likes on books and chapters require login. If the database is temporarily unavailable, these account-backed features may be disabled while public content remains readable.
+Book likes require login. If the database is temporarily unavailable, these account-backed features may be disabled while public content remains readable.
 
 ## Audio and sharing
 

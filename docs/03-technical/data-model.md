@@ -15,7 +15,6 @@ erDiagram
     USERS ||--o{ BOOK_ENROLLMENTS : enrolls
     USERS ||--o{ CHAPTER_PROGRESS : completes
     USERS ||--o{ USER_BOOK_LIKES : likes
-    USERS ||--o{ USER_CHAPTER_LIKES : likes
     USERS ||--o{ USER_BOOKMARKS : bookmarks
     USERS ||--o{ BOOKS : owns
     BOOKS ||--o{ BOOK_CHAPTERS : contains
@@ -37,22 +36,20 @@ The diagram shows the principal foreign-key relationships. A book slug is also u
 | `chapter_progress` | Per-user completed state and update time. | `(username, book_slug, chapter_id)` |
 | `book_likes` | Aggregate like count per book slug. | `book_slug` |
 | `user_book_likes` | Which users like which books. | `(username, book_slug)` |
-| `chapter_likes` | Aggregate like count per `(book_slug, chapter_id)`. | `(book_slug, chapter_id)` |
-| `user_chapter_likes` | Which users like which chapters. | `(username, book_slug, chapter_id)` |
 | `user_bookmarks` | Pro readers' saved chapters, scoped by account and book. | `(username, book_slug, chapter_id)` |
 | `pdf_jobs` | Upload owner/key/hash/size, `source_language` (`auto`, `en`, `am`), `processing_mode` (`standard`, `summarize`), status/progress, output book slug, error details, deletion marker and timestamps. | `job_id` |
 | `pdf_job_events` | Append-only job history with event type, stage, message, JSON details, and timestamp. | `event_id` |
 | `mobile_install_usage` | Hashed installation ID (`SHA-256`), `first_seen`, `last_seen`, and `launch_count` for release mobile launch metrics (migration `v10_mobile_install_usage`). | `installation_hash` |
 | `site_settings` | Key/value settings managed by administrators, including mobile announcement fields (migration `v11_admin_site_settings`). | `setting_key` |
 | `user_entitlements` | Named user plans/features with grantor and timestamp; `pro` grants the Pro feature bundle (migration `v13_user_entitlements`). | `(username, entitlement_code)` |
-| `schema_migrations` | Names of one-time data/schema upgrades applied by `app/services/db/migrations.py` (`v2` through `v15`). | `name` |
+| `schema_migrations` | Names of one-time data/schema upgrades applied by `app/services/db/migrations.py` (`v2` through `v16`). | `name` |
 
-Migration `v2_multibook_backfill` copies retained legacy likes and progress into the multi-book tables when those source tables exist. Migration `v14_remove_legacy_progress_tables` then drops `section_likes`, `user_likes`, `visitor_likes`, and `user_progress`. New databases do not create these tables.
+Migration `v2_multibook_backfill` copies legacy reading progress. Migration `v14_remove_legacy_progress_tables` drops the old single-book tables. Migration `v16_remove_chapter_likes` drops chapter-like data; book-wide likes remain in `book_likes` and `user_book_likes`. New databases do not create chapter-like tables.
 
 ## Relationships and lifecycle
 
 - A user owns uploaded books. Deleting a user cascades through some account-owned records as declared by foreign keys; deployments should verify the desired retention policy before deleting accounts.
-- A book's chapters are deleted with the book through the chapter foreign key (and the repository explicitly removes associated enrollment, progress, and likes).
+- A book's chapters are deleted with the book through the chapter foreign key (and the repository explicitly removes associated enrollment, progress, and book likes).
 - `user_bookmarks` has an account foreign key with `ON DELETE CASCADE`. It has no book foreign key because filesystem books do not have a `books` database row; APIs validate book and chapter availability before writes.
 - A `pdf_jobs` row is associated with its owner and can reference the output `book_slug`. Book deletion tombstones matching job history and cleans storage; a job is not itself the book content.
 - `pdf_job_events` are ordered by incrementing event ID and are read incrementally by the status API.

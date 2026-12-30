@@ -38,6 +38,22 @@ For a backend running on the development computer, the Android emulator's host a
 
 If no define is provided, the app starts with an unconfigured API client. It can display locally cached content, but cannot sign in, refresh the catalog, upload, or fetch uncached content.
 
+### Android Studio run configuration
+
+In **Run → Edit Configurations**, add the backend origin under **Additional run args**:
+
+```text
+--dart-define=API_BASE_URL=https://nbab.vercel.app
+```
+
+For a Flask backend running on the development computer, use the emulator host alias and the Flask port instead:
+
+```text
+--dart-define=API_BASE_URL=http://10.0.2.2:5000
+```
+
+Bookmarks belong to the signed-in account and the database behind this origin. A bookmark saved against local development will not appear when the app is configured for the hosted backend, or vice versa. The empty bookmarks screen shows the active origin and account in debug builds to help identify this mismatch.
+
 ## Run against the hosted site
 
 ```powershell
