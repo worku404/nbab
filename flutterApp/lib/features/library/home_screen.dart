@@ -22,6 +22,7 @@ class HomeScreen extends StatelessWidget {
     required this.onOpenBook,
     required this.onContinueBook,
     required this.onBrowse,
+    required this.onOpenBookmarks,
     required this.onUpload,
     required this.onRefresh,
     super.key,
@@ -39,6 +40,7 @@ class HomeScreen extends StatelessWidget {
   final ValueChanged<Map<String, dynamic>> onOpenBook;
   final ValueChanged<Map<String, dynamic>> onContinueBook;
   final VoidCallback onBrowse;
+  final VoidCallback onOpenBookmarks;
   final VoidCallback onUpload;
   final Future<void> Function() onRefresh;
 
@@ -85,6 +87,16 @@ class HomeScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
             sliver: SliverList.list(
               children: [
+                if (signedIn)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: OutlinedButton.icon(
+                      onPressed: onOpenBookmarks,
+                      icon: const Icon(Icons.bookmarks_outlined, size: 18),
+                      label: Text(localized(language, 'My bookmarks', 'ዕልባቶቼ')),
+                    ),
+                  ),
+                if (signedIn) const SizedBox(height: 10),
                 MobileAnnouncementBanner(
                   api: api,
                   database: database,

@@ -22,6 +22,7 @@ void main() {
             isDark: false,
             onThemeChanged: () {},
             accountName: username,
+            onOpenPro: () {},
             onSignIn: () {},
             onSignOut: () {},
           ),
@@ -31,6 +32,8 @@ void main() {
 
     expect(find.text(shortenedUsername), findsOneWidget);
     expect(find.text(username), findsNothing);
+    expect(find.text('Pro'), findsOneWidget);
+    expect(find.byIcon(Icons.workspace_premium_outlined), findsNothing);
 
     await tester.tap(find.text(shortenedUsername));
     await tester.pumpAndSettle();

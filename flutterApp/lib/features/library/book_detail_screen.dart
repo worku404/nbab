@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/app_theme.dart';
 import '../../core/api/api_error_message.dart';
@@ -93,6 +94,13 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
 
   void _refreshUi() {
     if (mounted) setState(() {});
+  }
+
+  Future<void> _openProComparison() async {
+    await launchUrl(
+      widget.api.resolveUri('/pro'),
+      mode: LaunchMode.externalApplication,
+    );
   }
 
   Future<void> _loadManifest() async {
@@ -346,6 +354,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
             isDark: widget.isDark,
             onThemeChanged: widget.onThemeChanged,
             accountName: widget.username,
+            onOpenPro: _openProComparison,
             onSignIn: widget.onSignIn,
             onSignOut: widget.onSignOut,
           ),

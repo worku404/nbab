@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/app_theme.dart';
 import '../../core/api/api_error_message.dart';
 import '../../core/api/mobile_api_client.dart';
+import '../../core/books/bookmark_repository.dart';
 import '../../core/books/book_repository.dart';
 import '../../core/books/chapter_edit_service.dart';
 import '../../core/storage/local_database.dart';
@@ -13,6 +15,7 @@ import '../reader/reader_screen.dart';
 import '../upload/pdf_upload_service.dart';
 import '../upload/upload_screen.dart';
 import 'book_card.dart';
+import 'bookmarks_screen.dart';
 import 'book_detail_screen.dart';
 import 'home_screen.dart';
 import 'platform_widgets.dart';
@@ -313,6 +316,52 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Future<void> _continueReading(Map<String, dynamic> book) async {
+    await _openChapterInBook(book);
+  }
+
+  Future<void> _openBookmarkedChapter(Map<String, dynamic> bookmark) async {
+    final slug = bookmark['book_slug'] as String;
+    final chapterId = bookmark['chapter_id'] as int;
+    Map<String, dynamic>? book;
+    for (final candidate in _books) {
+      if (candidate['slug'] == slug) {
+        book = candidate;
+        break;
+      }
+    }
+    if (book == null) {
+      await _refresh(showErrors: false);
+      for (final candidate in _books) {
+        if (candidate['slug'] == slug) {
+          book = candidate;
+          break;
+        }
+      }
+    }
+    if (book == null) {
+      if (mounted) {
+        _showMessage(
+          localized(
+            widget.language,
+            'This book is no longer available in your library.',
+            'ይህ መጽሐፍ ከእንግዲህ በቤተ-መጻሕፍትዎ ውስጥ አይገኝም።',
+          ),
+        );
+      }
+      return;
+    }
+    await _openChapterInBook(
+      book,
+      requestedChapterId: chapterId,
+      preferredLanguage: widget.language,
+    );
+  }
+
+  Future<void> _openChapterInBook(
+    Map<String, dynamic> book, {
+    int? requestedChapterId,
+    String? preferredLanguage,
+  }) async {
     final slug = book['slug'] as String?;
     if (slug == null) return;
     Map<String, dynamic>? manifest = await _repository.cachedManifest(
@@ -326,10 +375,21 @@ class _LibraryScreenState extends State<LibraryScreen>
         if (mounted) {
           _showMessage(friendlyApiError(error, widget.language));
         }
+        if (requestedChapterId != null) return;
       }
     }
     final rawChapters = manifest?['chapters'];
     if (rawChapters is! List) {
+      if (requestedChapterId != null) {
+        _showMessage(
+          localized(
+            widget.language,
+            'The saved chapter is unavailable.',
+            'የተቀመጠው ምዕራፍ አይገኝም።',
+          ),
+        );
+        return;
+      }
       await _openBook(book);
       return;
     }
@@ -342,9 +402,10 @@ class _LibraryScreenState extends State<LibraryScreen>
                     .toList()
               : <String>[])
         : <String>[];
-    final preferredLanguage = book['_language'] as String? ?? widget.language;
-    final language = supportedLanguages.contains(preferredLanguage)
-        ? preferredLanguage
+    final requestedLanguage =
+        preferredLanguage ?? book['_language'] as String? ?? widget.language;
+    final language = supportedLanguages.contains(requestedLanguage)
+        ? requestedLanguage
         : supportedLanguages.contains('am')
         ? 'am'
         : supportedLanguages.isNotEmpty
@@ -354,23 +415,46 @@ class _LibraryScreenState extends State<LibraryScreen>
         .where((chapter) => chapter['language'] == language)
         .toList(growable: false);
     if (chapters.isEmpty) {
+      if (requestedChapterId != null) {
+        _showMessage(
+          localized(
+            widget.language,
+            'This chapter is not available in the selected language.',
+            'ይህ ምዕራፍ በተመረጠው ቋንቋ አይገኝም።',
+          ),
+        );
+        return;
+      }
       await _openBook(book);
       return;
     }
-    final progress = await widget.database.getProgress(
-      widget.accountId,
-      slug,
-      language,
-    );
+    final progress = requestedChapterId == null
+        ? await widget.database.getProgress(widget.accountId, slug, language)
+        : null;
     if (!mounted) return;
     final chapterId =
+        requestedChapterId ??
         book['_last_chapter_id'] ??
         progress?['last_chapter_id'] ??
         book['last_chapter_id'];
-    final initial = chapters.firstWhere(
-      (chapter) => chapter['id'] == chapterId,
-      orElse: () => chapters.first,
-    );
+    Map<String, dynamic>? initial;
+    for (final chapter in chapters) {
+      if (chapter['id'] == chapterId) {
+        initial = chapter;
+        break;
+      }
+    }
+    if (initial == null && requestedChapterId != null) {
+      _showMessage(
+        localized(
+          widget.language,
+          'The saved chapter is no longer in this book.',
+          'የተቀመጠው ምዕራፍ በዚህ መጽሐፍ ውስጥ የለም።',
+        ),
+      );
+      return;
+    }
+    initial ??= chapters.first;
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => ReaderScreen(
@@ -386,7 +470,7 @@ class _LibraryScreenState extends State<LibraryScreen>
           isDownloaded: book['is_downloaded'] == true,
           supportedLanguages: supportedLanguages,
           chapters: allChapters,
-          initialChapter: initial,
+          initialChapter: initial!,
           chapterEditService: widget.chapterEditService,
           language: widget.language,
           onLanguageChanged: widget.onLanguageChanged,
@@ -394,6 +478,22 @@ class _LibraryScreenState extends State<LibraryScreen>
           onThemeChanged: widget.onThemeChanged,
           onAllBooks: () => _returnToTab(1),
           username: widget.username,
+        ),
+      ),
+    );
+    if (mounted) await _loadCachedBooks();
+  }
+
+  Future<void> _openBookmarks() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => BookmarksScreen(
+          repository: BookmarkRepository(api: widget.api),
+          api: widget.api,
+          language: widget.language,
+          username: widget.username!,
+          onSignIn: () => unawaited(widget.onSignIn()),
+          onOpenBookmark: _openBookmarkedChapter,
         ),
       ),
     );
@@ -472,6 +572,7 @@ class _LibraryScreenState extends State<LibraryScreen>
       final bookMetadata = manifestBook is Map<String, dynamic>
           ? manifestBook
           : await widget.database.getBook(widget.accountId, reference.bookSlug);
+      if (!mounted) return;
       await Navigator.of(context).push<String>(
         MaterialPageRoute<String>(
           builder: (_) => EditChapterScreen(
@@ -550,6 +651,7 @@ class _LibraryScreenState extends State<LibraryScreen>
             isDark: widget.isDark,
             onThemeChanged: widget.onThemeChanged,
             accountName: widget.username,
+            onOpenPro: _openProComparison,
             onSignIn: () => unawaited(widget.onSignIn()),
             onSignOut: _logout,
           ),
@@ -570,6 +672,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                   onOpenBook: _openBook,
                   onContinueBook: _continueReading,
                   onBrowse: () => _selectTab(1),
+                  onOpenBookmarks: () => unawaited(_openBookmarks()),
                   onUpload: () => _selectTab(2),
                   onRefresh: () => _refresh(showErrors: false),
                 ),
@@ -593,6 +696,13 @@ class _LibraryScreenState extends State<LibraryScreen>
         language: widget.language,
         onSelected: _selectTab,
       ),
+    );
+  }
+
+  Future<void> _openProComparison() async {
+    await launchUrl(
+      widget.api.resolveUri('/pro'),
+      mode: LaunchMode.externalApplication,
     );
   }
 

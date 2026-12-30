@@ -119,7 +119,6 @@ class _ReaderScreenState extends State<ReaderScreen>
   final Set<String> _inlineAssetRetries = {};
   Set<int> _completedChapters = {};
   Set<int> _bookmarkedChapterIds = {};
-  bool _bookmarkAccessLoaded = false;
   bool _bookmarkAccessAllowed = false;
   bool _bookmarkBusy = false;
   int _chapterLoadGeneration = 0;
@@ -148,19 +147,25 @@ class _ReaderScreenState extends State<ReaderScreen>
       _bookmarkedChapterIds.contains(_chapterEntry['id']);
 
   String get _bookmarkTooltip => !_bookmarkAccessAllowed
-      ? localized(
-          widget.language,
-          'Bookmarks are a Pro feature',
-          'ዕልባቶች የPro ባህሪ ናቸው',
-        )
+      ? widget.username == null
+            ? localized(
+                widget.language,
+                'Sign in and explore Pro bookmarks',
+                '\u12ed\u130d\u1261\u1293 Pro \u12d5\u120d\u1263\u1276\u127d\u1295 \u12ed\u1218\u120d\u12a8\u1271',
+              )
+            : localized(
+                widget.language,
+                'Bookmarks are a Pro feature',
+                '\u12d5\u120d\u1263\u1276\u127d \u12e8Pro \u1263\u1205\u122a \u12a8\u1293\u1278\u12cd',
+              )
       : localized(
           widget.language,
           _currentChapterBookmarked
               ? 'Remove chapter bookmark'
               : 'Bookmark this chapter',
           _currentChapterBookmarked
-              ? 'የምዕራፍ ዕልባትን ያስወግዱ'
-              : 'ይህን ምዕራፍ ዕልባት ያድርጉ',
+              ? '\u12e8\u121d\u12d5\u122b\u134d \u12d5\u120d\u1263\u1275\u1295 \u12eb\u1235\u12c8\u130d\u12f1'
+              : '\u12ed\u1205\u1295 \u121d\u12d5\u122b\u134d \u12d5\u120d\u1263\u1275 \u12eb\u12f5\u122d\u1309',
         );
 
   List<String> get _availableLanguages {
@@ -208,14 +213,12 @@ class _ReaderScreenState extends State<ReaderScreen>
             .map((id) => id.toInt())
             .toSet();
         _bookmarkAccessAllowed = true;
-        _bookmarkAccessLoaded = true;
       });
     } on ApiException catch (error) {
       if (!mounted) return;
       if (error.statusCode == 403) {
         setState(() {
           _bookmarkAccessAllowed = false;
-          _bookmarkAccessLoaded = true;
         });
         return;
       }
@@ -608,7 +611,8 @@ class _ReaderScreenState extends State<ReaderScreen>
     final scrollableHeight = chapterBox.size.height - viewportHeight;
     if (scrollableHeight <= 0) {
       final visibleTravel =
-          viewportHeight - (chapterBox.localToGlobal(Offset.zero).dy - viewportTop);
+          viewportHeight -
+          (chapterBox.localToGlobal(Offset.zero).dy - viewportTop);
       return (visibleTravel / (chapterBox.size.height + viewportHeight))
           .clamp(0.0, 1.0)
           .toDouble();
@@ -623,7 +627,8 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (viewport == null) return null;
     final viewportTop = viewport.localToGlobal(Offset.zero).dy;
     final activationLine =
-        viewportTop + (_scrollController.position.viewportDimension * 0.5).clamp(0, 360);
+        viewportTop +
+        (_scrollController.position.viewportDimension * 0.5).clamp(0, 360);
     _ReaderStreamChapter? nearest;
     var nearestDistance = double.infinity;
     for (final chapter in _streamChapters) {
@@ -680,7 +685,9 @@ class _ReaderScreenState extends State<ReaderScreen>
     required bool previous,
   }) {
     final chapters = _visibleChapters;
-    final index = chapters.indexWhere((item) => item['id'] == anchor.entry['id']);
+    final index = chapters.indexWhere(
+      (item) => item['id'] == anchor.entry['id'],
+    );
     final targetIndex = index + (previous ? -1 : 1);
     if (index < 0 || targetIndex < 0 || targetIndex >= chapters.length) {
       return null;
@@ -704,7 +711,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       );
       if (cached != null) return cached;
       if (!widget.api.isConfigured) {
-        throw const ApiException('This chapter is not saved for offline reading.');
+        throw const ApiException(
+          'This chapter is not saved for offline reading.',
+        );
       }
       return _repository.refreshChapter(
         accountId: widget.accountId,
@@ -737,8 +746,12 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (boundary?.error != null && !retry) return;
 
     final targetAlreadyLoaded = _streamChaptersById[targetId];
-    final anchorTop = previous ? _renderBox(anchor.key)?.localToGlobal(Offset.zero).dy : null;
-    if (targetAlreadyLoaded != null && boundary != null && !boundary.isExiting) {
+    final anchorTop = previous
+        ? _renderBox(anchor.key)?.localToGlobal(Offset.zero).dy
+        : null;
+    if (targetAlreadyLoaded != null &&
+        boundary != null &&
+        !boundary.isExiting) {
       boundary.progress.value = _boundaryProgress(anchor, previous: previous);
       return;
     }
@@ -756,10 +769,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       ..error = null
       ..isExiting = false;
     if (targetAlreadyLoaded != null) {
-      boundary.progress.value = _boundaryProgress(
-        anchor,
-        previous: previous,
-      );
+      boundary.progress.value = _boundaryProgress(anchor, previous: previous);
       if (mounted) setState(() {});
       return;
     }
@@ -832,10 +842,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       }
       final anchor = _streamChaptersById[boundary.anchorId];
       if (anchor != null) {
-        final progress = _boundaryProgress(
-          anchor,
-          previous: boundary.previous,
-        );
+        final progress = _boundaryProgress(anchor, previous: boundary.previous);
         boundary.progress.value = boundary.isLoading
             ? progress.clamp(0.0, 0.94).toDouble()
             : progress;
@@ -847,8 +854,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     for (final boundary in _chapterBoundaries.values) {
       if (boundary.targetId != chapterId || boundary.isLoading) continue;
       final generation = ++boundary.completionGeneration;
-      boundary
-        ..progress.value = 1;
+      boundary..progress.value = 1;
       Future<void>.delayed(const Duration(milliseconds: 180), () {
         if (!mounted ||
             boundary.completionGeneration != generation ||
@@ -867,16 +873,14 @@ class _ReaderScreenState extends State<ReaderScreen>
     final children = <Widget>[];
     for (final chapter in _streamChapters) {
       final chapterId = chapter.entry['id'] as int;
-      final previousBoundary = _chapterBoundaries[
-        _boundaryKey(chapterId, previous: true)
-      ];
+      final previousBoundary =
+          _chapterBoundaries[_boundaryKey(chapterId, previous: true)];
       if (previousBoundary != null) {
         children.add(_buildChapterBoundary(previousBoundary, palette));
       }
       children.add(_buildChapterStreamCard(readerContext, chapter, palette));
-      final nextBoundary = _chapterBoundaries[
-        _boundaryKey(chapterId, previous: false)
-      ];
+      final nextBoundary =
+          _chapterBoundaries[_boundaryKey(chapterId, previous: false)];
       if (nextBoundary != null) {
         children.add(_buildChapterBoundary(nextBoundary, palette));
       }
@@ -900,129 +904,136 @@ class _ReaderScreenState extends State<ReaderScreen>
                 '')
             .trim();
     final body = chapter.content['body_markdown'] as String? ?? '';
-    final styleSheet = MarkdownStyleSheet.fromTheme(
-      legacy.Theme.of(readerContext),
-    ).copyWith(
-      p: TextStyle(
-        color: colors.onSurface,
-        fontFamily: _sansFont ? 'sans-serif' : 'serif',
-        fontSize: 18 * _fontScale,
-        height: 1.75,
-      ),
-      h1: TextStyle(
-        color: palette.heading,
-        fontFamily: 'serif',
-        fontSize: 30 * _fontScale,
-        height: 1.25,
-      ),
-      h2: TextStyle(
-        color: palette.heading,
-        fontFamily: 'serif',
-        fontSize: 25 * _fontScale,
-        height: 1.3,
-      ),
-      h3: TextStyle(
-        color: palette.heading,
-        fontFamily: 'serif',
-        fontSize: 21 * _fontScale,
-        height: 1.35,
-      ),
-      strong: TextStyle(color: palette.inkBold, fontWeight: FontWeight.w700),
-      blockquote: TextStyle(
-        color: palette.quoteText,
-        fontFamily: _sansFont ? 'sans-serif' : 'serif',
-        fontSize: 18 * _fontScale,
-        height: 1.75,
-      ),
-      blockquotePadding: const EdgeInsets.fromLTRB(18, 9, 18, 9),
-      blockquoteDecoration: BoxDecoration(
-        color: palette.quoteBackground,
-        border: Border(left: BorderSide(color: palette.gilt, width: 3)),
-        borderRadius: const BorderRadius.horizontal(right: Radius.circular(8)),
-      ),
-      a: TextStyle(color: palette.link),
-      listBullet: TextStyle(color: palette.inkSoft, fontSize: 18 * _fontScale),
-      code: TextStyle(
-        color: palette.codeInk,
-        fontFamily: 'monospace',
-        fontSize: 15 * _fontScale,
-        height: 1.45,
-        backgroundColor: palette.codeBackground,
-      ),
-      codeblockPadding: const EdgeInsets.all(14),
-      codeblockDecoration: BoxDecoration(
-        color: palette.codeBackground,
-        border: Border.all(color: palette.codeBorder),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      tableHead: TextStyle(
-        color: palette.inkBold,
-        fontFamily: _sansFont ? 'sans-serif' : 'serif',
-        fontSize: 15 * _fontScale,
-        fontWeight: FontWeight.w700,
-        height: 1.45,
-      ),
-      tableBody: TextStyle(
-        color: palette.ink,
-        fontFamily: _sansFont ? 'sans-serif' : 'serif',
-        fontSize: 15 * _fontScale,
-        height: 1.45,
-      ),
-      tableBorder: TableBorder.all(color: palette.ruleStrong, width: 0.8),
-      tableCellsPadding: const EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: 9,
-      ),
-    );
+    final styleSheet =
+        MarkdownStyleSheet.fromTheme(legacy.Theme.of(readerContext)).copyWith(
+          p: TextStyle(
+            color: colors.onSurface,
+            fontFamily: _sansFont ? 'sans-serif' : 'serif',
+            fontSize: 18 * _fontScale,
+            height: 1.75,
+          ),
+          h1: TextStyle(
+            color: palette.heading,
+            fontFamily: 'serif',
+            fontSize: 30 * _fontScale,
+            height: 1.25,
+          ),
+          h2: TextStyle(
+            color: palette.heading,
+            fontFamily: 'serif',
+            fontSize: 25 * _fontScale,
+            height: 1.3,
+          ),
+          h3: TextStyle(
+            color: palette.heading,
+            fontFamily: 'serif',
+            fontSize: 21 * _fontScale,
+            height: 1.35,
+          ),
+          strong: TextStyle(
+            color: palette.inkBold,
+            fontWeight: FontWeight.w700,
+          ),
+          blockquote: TextStyle(
+            color: palette.quoteText,
+            fontFamily: _sansFont ? 'sans-serif' : 'serif',
+            fontSize: 18 * _fontScale,
+            height: 1.75,
+          ),
+          blockquotePadding: const EdgeInsets.fromLTRB(18, 9, 18, 9),
+          blockquoteDecoration: BoxDecoration(
+            color: palette.quoteBackground,
+            border: Border(left: BorderSide(color: palette.gilt, width: 3)),
+            borderRadius: const BorderRadius.horizontal(
+              right: Radius.circular(8),
+            ),
+          ),
+          a: TextStyle(color: palette.link),
+          listBullet: TextStyle(
+            color: palette.inkSoft,
+            fontSize: 18 * _fontScale,
+          ),
+          code: TextStyle(
+            color: palette.codeInk,
+            fontFamily: 'monospace',
+            fontSize: 15 * _fontScale,
+            height: 1.45,
+            backgroundColor: palette.codeBackground,
+          ),
+          codeblockPadding: const EdgeInsets.all(14),
+          codeblockDecoration: BoxDecoration(
+            color: palette.codeBackground,
+            border: Border.all(color: palette.codeBorder),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          tableHead: TextStyle(
+            color: palette.inkBold,
+            fontFamily: _sansFont ? 'sans-serif' : 'serif',
+            fontSize: 15 * _fontScale,
+            fontWeight: FontWeight.w700,
+            height: 1.45,
+          ),
+          tableBody: TextStyle(
+            color: palette.ink,
+            fontFamily: _sansFont ? 'sans-serif' : 'serif',
+            fontSize: 15 * _fontScale,
+            height: 1.45,
+          ),
+          tableBorder: TableBorder.all(color: palette.ruleStrong, width: 0.8),
+          tableCellsPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 9,
+          ),
+        );
 
     return Column(
       key: chapter.key,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-          Row(
-            children: [
-              Text(
-                '${localized(widget.language, 'CHAPTER', 'ምዕራፍ')} $chapterId',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: colors.primary,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: isAmharic ? 0 : 1.2,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Container(width: 42, height: 1.5, color: colors.secondary),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Text(
-            title.isEmpty ? 'Chapter $chapterId' : title,
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontFamily: 'serif',
-              fontSize: 36,
-              height: isAmharic ? 1.32 : 1.12,
-              letterSpacing: isAmharic ? 0 : -0.8,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 22),
-            child: Divider(height: 1, color: colors.outline),
-          ),
-          legacy.Material(
-            type: legacy.MaterialType.transparency,
-            child: _markdownSections(readerContext, body, styleSheet, palette),
-          ),
-          if (isActive && _error != null && !_loading) ...[
-            const SizedBox(height: 16),
+        Row(
+          children: [
             Text(
-              localized(
-                widget.language,
-                'Showing the saved copy. Could not check for updates.',
-                'የተቀመጠውን ቅጂ እያሳየ ነው። ዝመና ማረጋገጥ አልተቻለም።',
+              '${localized(widget.language, 'CHAPTER', 'ምዕራፍ')} $chapterId',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: colors.primary,
+                fontWeight: FontWeight.w800,
+                letterSpacing: isAmharic ? 0 : 1.2,
               ),
-              style: theme.textTheme.labelMedium,
             ),
+            const SizedBox(width: 12),
+            Container(width: 42, height: 1.5, color: colors.secondary),
           ],
+        ),
+        const SizedBox(height: 18),
+        Text(
+          title.isEmpty ? 'Chapter $chapterId' : title,
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontFamily: 'serif',
+            fontSize: 36,
+            height: isAmharic ? 1.32 : 1.12,
+            letterSpacing: isAmharic ? 0 : -0.8,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 22),
+          child: Divider(height: 1, color: colors.outline),
+        ),
+        legacy.Material(
+          type: legacy.MaterialType.transparency,
+          child: _markdownSections(readerContext, body, styleSheet, palette),
+        ),
+        if (isActive && _error != null && !_loading) ...[
+          const SizedBox(height: 16),
+          Text(
+            localized(
+              widget.language,
+              'Showing the saved copy. Could not check for updates.',
+              'የተቀመጠውን ቅጂ እያሳየ ነው። ዝመና ማረጋገጥ አልተቻለም።',
+            ),
+            style: theme.textTheme.labelMedium,
+          ),
+        ],
       ],
     );
   }
@@ -1034,8 +1045,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     final target = _visibleChapters.firstWhere(
       (item) => item['id'] == boundary.targetId,
     );
-    final targetTitle =
-        (target['title'] as String? ?? '').trim().isEmpty
+    final targetTitle = (target['title'] as String? ?? '').trim().isEmpty
         ? localized(
             widget.language,
             'Chapter ${boundary.targetId}',
@@ -1057,7 +1067,9 @@ class _ReaderScreenState extends State<ReaderScreen>
           height: exiting ? 0 : 82,
           padding: exiting ? EdgeInsets.zero : const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: exiting ? Colors.transparent : palette.raised.withValues(alpha: 0.92),
+            color: exiting
+                ? Colors.transparent
+                : palette.raised.withValues(alpha: 0.92),
             border: Border.all(
               color: exiting
                   ? Colors.transparent
@@ -1102,10 +1114,11 @@ class _ReaderScreenState extends State<ReaderScreen>
                         targetTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontFamily: 'serif',
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              fontFamily: 'serif',
+                              fontWeight: FontWeight.w600,
+                            ),
                       ),
                     ],
                   ),
@@ -1602,11 +1615,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       'Aurora',
       '\u12a0\u12cd\u122e\u122b',
     ),
-    'ember' => localized(
-      widget.language,
-      'Ember',
-      '\u12a5\u121d\u1260\u122d',
-    ),
+    'ember' => localized(widget.language, 'Ember', '\u12a5\u121d\u1260\u122d'),
     'camellia' => localized(
       widget.language,
       'Camellia',
@@ -2451,25 +2460,35 @@ class _ReaderScreenState extends State<ReaderScreen>
                             ),
                           ),
                         ),
-                        if (widget.username != null && _bookmarkAccessLoaded)
+                        if (_bookmarkAccessAllowed)
                           IconButton(
                             tooltip: _bookmarkTooltip,
                             onPressed: _bookmarkBusy
                                 ? null
-                                : _bookmarkAccessAllowed
-                                ? _toggleChapterBookmark
-                                : _openProComparison,
+                                : _toggleChapterBookmark,
                             icon: Icon(
-                              !_bookmarkAccessAllowed
-                                  ? Icons.lock_outline_rounded
-                                  : _currentChapterBookmarked
+                              _currentChapterBookmarked
                                   ? Icons.bookmark_added_rounded
                                   : Icons.bookmark_add_outlined,
-                              color: _bookmarkAccessAllowed &&
-                                      _currentChapterBookmarked
+                              color: _currentChapterBookmarked
                                   ? colors.primary
                                   : null,
                             ),
+                          )
+                        else
+                          FilledButton.tonal(
+                            onPressed: _openProComparison,
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(52, 38),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              textStyle: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                            child: const Text('Pro'),
                           ),
                         if (_availableLanguages.isNotEmpty)
                           _ReaderLanguageToggle(
@@ -2662,7 +2681,9 @@ class _ChapterBoundaryIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final arrow = previous ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded;
+    final arrow = previous
+        ? Icons.arrow_upward_rounded
+        : Icons.arrow_downward_rounded;
     return ValueListenableBuilder<double>(
       valueListenable: progress,
       builder: (context, value, _) => TweenAnimationBuilder<double>(

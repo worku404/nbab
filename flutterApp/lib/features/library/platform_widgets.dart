@@ -17,6 +17,7 @@ class PlatformHeader extends StatelessWidget {
     required this.isDark,
     required this.onThemeChanged,
     required this.accountName,
+    required this.onOpenPro,
     required this.onSignIn,
     required this.onSignOut,
     super.key,
@@ -27,6 +28,7 @@ class PlatformHeader extends StatelessWidget {
   final bool isDark;
   final VoidCallback onThemeChanged;
   final String? accountName;
+  final VoidCallback onOpenPro;
   final VoidCallback onSignIn;
   final VoidCallback onSignOut;
 
@@ -74,6 +76,19 @@ class PlatformHeader extends StatelessWidget {
               ),
             ],
             const Spacer(),
+            FilledButton.tonal(
+              onPressed: onOpenPro,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(54, 38),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                textStyle: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.2,
+                ),
+              ),
+              child: const Text('Pro'),
+            ),
+            const SizedBox(width: 4),
             _LanguageSelector(language: language, onChanged: onLanguageChanged),
             const SizedBox(width: 8),
             PopupMenuButton<String>(
@@ -216,9 +231,7 @@ class _LanguageSelector extends StatelessWidget {
           color: selected ? colors.onSurface : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
-            color: selected
-                ? colors.onSurface
-                : Colors.transparent,
+            color: selected ? colors.onSurface : Colors.transparent,
           ),
         ),
         child: AnimatedDefaultTextStyle(
@@ -332,7 +345,11 @@ class _BottomNavItem extends StatelessWidget {
                   scale: active ? 1.05 : 1.0,
                   duration: const Duration(milliseconds: 160),
                   curve: Curves.easeOutCubic,
-                  child: Icon(active ? item.$2 : item.$1, size: 21, color: color),
+                  child: Icon(
+                    active ? item.$2 : item.$1,
+                    size: 21,
+                    color: color,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 AnimatedDefaultTextStyle(
