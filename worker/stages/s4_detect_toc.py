@@ -97,10 +97,11 @@ def detect_initial_toc(
     if cached_extraction is None:
         if local_pdf is None:
             raise PdfJobError("PDF source path was not prepared for TOC detection.")
+        toc_formatter = processor._toc_formatter or processor._formatter
         toc_result = processor._extractor.detect_toc(
             local_pdf,
             work_dir,
-            processor._formatter,
+            toc_formatter,
             language_callback=report_detected_language,
             preview_progress_callback=report_toc_preview_progress,
             require_english_only=mode.require_english_source,
@@ -276,7 +277,8 @@ def finalize_toc_map(
 ) -> TocDetectionResult:
     """Resolve missing TOC via headings or calibrate printed TOC page offsets."""
     if not toc_result.entries:
-        resolved = infer_toc_from_headings(cleaned_raw, formatter=processor._formatter)
+        toc_formatter = processor._toc_formatter or processor._formatter
+        resolved = infer_toc_from_headings(cleaned_raw, formatter=toc_formatter)
         emit_event(
             processor,
             job_id,

@@ -11,7 +11,11 @@ from typing import Any, cast
 from app import create_app
 from app.services.pdf_jobs import JobStatus, PdfJobRepository
 from worker.formatters.formatter_factory import create_formatter, create_gemini_formatter
-from worker.formatters.formatter_protocol import MetadataFormatter, TranslationFormatter
+from worker.formatters.formatter_protocol import (
+    MetadataFormatter,
+    TocFormatter,
+    TranslationFormatter,
+)
 from worker.pdf_pipeline import PdfJobProcessor, PyMuPdfExtractor
 
 
@@ -137,6 +141,7 @@ def main(argv: list[str] | None = None) -> int:
                 formatter = create_gemini_formatter()
                 translation_formatter = None
                 metadata_formatter: MetadataFormatter = formatter
+                toc_formatter: TocFormatter = formatter
                 route_auto_english_to_amharic = False
             elif source_language == "en" or requested_translation:
                 formatter = create_formatter("groq")
@@ -145,11 +150,13 @@ def main(argv: list[str] | None = None) -> int:
                     TranslationFormatter, gemini_formatter
                 )
                 metadata_formatter = gemini_formatter
+                toc_formatter = gemini_formatter
                 route_auto_english_to_amharic = False
             else:
                 formatter = create_gemini_formatter()
                 translation_formatter = None
                 metadata_formatter = formatter
+                toc_formatter = formatter
                 route_auto_english_to_amharic = source_language == "auto"
 
             if translation_formatter is None:
@@ -185,6 +192,7 @@ def main(argv: list[str] | None = None) -> int:
                 formatter=formatter,
                 translation_formatter=translation_formatter,
                 metadata_formatter=metadata_formatter,
+                toc_formatter=toc_formatter,
                 route_auto_english_to_amharic=route_auto_english_to_amharic,
                 max_pages=max_pages,
             )

@@ -36,7 +36,7 @@ from worker.formatters.groq_client import (
     GroqRequestTooLargeError,
     GroqRetryWindowExceededError,
     GroqStructuredOutputError,
-    _retry_after_seconds,
+    retry_after_seconds as _retry_after_seconds,
 )
 from worker.formatters.groq_token_budget import estimate_prompt_tokens
 from worker.pdf_job_resume import (
@@ -214,6 +214,16 @@ class AmharicFormatter:
 
     def translate_toc_titles(self, entries: list[TocEntry]) -> dict[int, str]:
         return {1: "የመጀመሪያ ምዕራፍ"}
+
+    def extract_toc_from_pages(
+        self, _toc_pages_md: str, retry_reason: str | None = None
+    ) -> list[dict[str, Any]]:
+        return []
+
+    def select_chapters_from_headings(
+        self, _candidates: Any, _total_pages: int
+    ) -> list[dict[str, Any]]:
+        return []
 
     def translate_chapter_part(
         self,
@@ -930,14 +940,18 @@ def test_provider_clients_share_the_default_request_timeout() -> None:
         GroqConfig.from_env(
             {"GROQ_API_KEY": "test-groq-key", "GROQ_TPM_LIMIT": "256"}
         )
+    with pytest.raises(GroqConfigError, match="GROQ_TIMEOUT_SECONDS"):
+        GroqConfig.from_env(
+            {"GROQ_API_KEY": "test-groq-key", "GROQ_TIMEOUT_SECONDS": "not-a-number"}
+        )
 
 
-def test_groq_request_token_budget_uses_default_and_toc_completion_caps(monkeypatch) -> None:
+def test_groq_request_token_budget_uses_default_and_structured_completion_caps(monkeypatch) -> None:
     formatter = GroqFormatter(
         config=GroqConfig(
             api_keys=("test-groq-key",),
             api_key_names=("GROQ_API_KEY",),
-            tpm_limit=3000,
+            tpm_limit=5000,
             tpm_safety_margin=256,
         )
     )
@@ -951,11 +965,11 @@ def test_groq_request_token_budget_uses_default_and_toc_completion_caps(monkeypa
     assert estimate_prompt_tokens("English words") > 0
     assert estimate_prompt_tokens("ሰላም") > estimate_prompt_tokens("hello")
     formatter.generate_text("Generic request", request_label="generic")
-    formatter.generate_text("Table of contents", request_label="toc_extraction")
+    formatter.generate_text("English chunk", request_label="structured_chunk=1/1")
     assert calls[0]["max_completion_tokens"] == 2048
-    assert calls[1]["max_completion_tokens"] == 1024
+    assert calls[1]["max_completion_tokens"] == 4096
     assert all(
-        estimate_prompt_tokens(call["prompt"]) + call["max_completion_tokens"] + 256 <= 3000
+        estimate_prompt_tokens(call["prompt"]) + call["max_completion_tokens"] + 256 <= 5000
         for call in calls
     )
 

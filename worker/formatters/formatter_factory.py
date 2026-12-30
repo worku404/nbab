@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
-from worker.formatters.formatter_protocol import TextFormatter
+from worker.formatters.formatter_protocol import ChunkFormatter
 
 if TYPE_CHECKING:
     from worker.formatters.gemini_client import GeminiFormatter
@@ -19,7 +19,7 @@ def create_gemini_formatter() -> GeminiFormatter:
     return GeminiFormatter()
 
 
-def create_formatter(provider: str | None = None) -> TextFormatter:
+def create_formatter(provider: str | None = None) -> ChunkFormatter:
     """Construct the requested provider; AI_PROVIDER can override the code default."""
     selected = (provider or os.getenv("AI_PROVIDER") or DEFAULT_AI_PROVIDER).strip().lower()
     if selected in {"google", "gemini"}:

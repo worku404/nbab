@@ -1,4 +1,4 @@
-"""Structural contract implemented by text-formatting providers."""
+"""Structural contracts implemented by text-formatting providers."""
 
 from __future__ import annotations
 
@@ -17,8 +17,21 @@ class MetadataFormatter(Protocol):
     def extract_metadata(self, opening_markdown: str, pdf_meta: dict) -> dict: ...
 
 
-class TextFormatter(Protocol):
-    """Methods the PDF pipeline requires from a language-model provider."""
+@runtime_checkable
+class TocFormatter(Protocol):
+    """Provider capability for TOC extraction and heading-based chapter selection."""
+
+    def extract_toc_from_pages(
+        self, toc_pages_md: str, retry_reason: Optional[str] = None
+    ) -> list[dict[str, Any]]: ...
+
+    def select_chapters_from_headings(
+        self, candidates: Sequence[dict[str, Any]], total_pages: int
+    ) -> list[dict[str, Any]]: ...
+
+
+class ChunkFormatter(Protocol):
+    """Provider capability for cleaning or summarizing sequential book chunks."""
 
     @property
     def provider(self) -> str: ...
@@ -38,14 +51,6 @@ class TextFormatter(Protocol):
         processing_mode: str = "standard",
     ) -> None: ...
 
-    def extract_toc_from_pages(
-        self, toc_pages_md: str, retry_reason: Optional[str] = None
-    ) -> list[dict[str, Any]]: ...
-
-    def select_chapters_from_headings(
-        self, candidates: Sequence[dict[str, Any]], total_pages: int
-    ) -> list[dict[str, Any]]: ...
-
     def process_structured_chunk(
         self,
         chunk_md: str,
@@ -59,6 +64,10 @@ class TextFormatter(Protocol):
         text_only_scanned_pdf: bool = False,
         previous_tail: str = "",
     ) -> dict[str, Any]: ...
+
+
+class TextFormatter(ChunkFormatter, TocFormatter, Protocol):
+    """Full formatter supporting both TOC detection and chunk structuring."""
 
 
 class TranslationFormatter(TextFormatter, Protocol):

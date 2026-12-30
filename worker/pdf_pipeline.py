@@ -14,7 +14,12 @@ from worker.chapters.chapter_accumulator import ChapterContinuationAccumulator, 
 from worker.chapters.chapter_builder import ChapterBuilder
 from worker.chapters.chapter_contract import ChapterPart, calculate_source_hash
 from worker.formatters.formatter_factory import create_formatter
-from worker.formatters.formatter_protocol import MetadataFormatter, TextFormatter, TranslationFormatter
+from worker.formatters.formatter_protocol import (
+    ChunkFormatter,
+    MetadataFormatter,
+    TocFormatter,
+    TranslationFormatter,
+)
 from worker.pdf_job_artifacts import PersistedPdfArtifacts, PersistedPdfExtraction
 from worker.stages.s3_extract_pdf import (
     ENGLISH_ONLY_TRANSLATION_ERROR,
@@ -42,11 +47,12 @@ class PdfJobProcessor:
         book_repo: DatabaseBookRepository,
         storage: ObjectStorage,
         extractor: PdfExtractor,
-        formatter: TextFormatter,
+        formatter: ChunkFormatter,
         translation_formatter: Optional[TranslationFormatter] = None,
         *,
         metadata_formatter: Optional[MetadataFormatter] = None,
-        formatter_factory: Optional[Callable[[str], TextFormatter]] = None,
+        toc_formatter: Optional[TocFormatter] = None,
+        formatter_factory: Optional[Callable[[str], ChunkFormatter]] = None,
         route_auto_english_to_amharic: bool = False,
         max_pages: int | None = PdfJobRepository.MAX_PAGES,
     ) -> None:
@@ -61,6 +67,11 @@ class PdfJobProcessor:
             candidate = translation_formatter or formatter
             if isinstance(candidate, MetadataFormatter):
                 self._metadata_formatter = candidate
+        self._toc_formatter = toc_formatter
+        if self._toc_formatter is None:
+            candidate = translation_formatter or formatter
+            if isinstance(candidate, TocFormatter):
+                self._toc_formatter = candidate
         self._formatter_factory = formatter_factory or create_formatter
         self._route_auto_english_to_amharic = route_auto_english_to_amharic
         self._max_pages = max_pages
@@ -69,7 +80,7 @@ class PdfJobProcessor:
 
     @staticmethod
     def _validate_bilingual_formatters(
-        formatter: TextFormatter,
+        formatter: ChunkFormatter,
         translation_formatter: TranslationFormatter,
     ) -> None:
         source_provider = str(getattr(formatter, "provider", "")).strip().lower()
@@ -86,11 +97,14 @@ class PdfJobProcessor:
         candidate = self._formatter_factory("google")
         if not isinstance(candidate, MetadataFormatter):
             raise TypeError("The Gemini formatter must provide metadata extraction.")
+        if not isinstance(candidate, TocFormatter):
+            raise TypeError("The Gemini formatter must provide TOC extraction.")
         translation_formatter = cast(TranslationFormatter, candidate)
         self._validate_bilingual_formatters(formatter, translation_formatter)
         self._formatter = formatter
         self._translation_formatter = translation_formatter
         self._metadata_formatter = candidate
+        self._toc_formatter = candidate
 
     def validate_page_count(self, page_count: int) -> None:
         """Enforce the account's page limit, including restored extraction artifacts."""

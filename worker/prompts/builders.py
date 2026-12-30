@@ -7,6 +7,10 @@ from typing import Any, Optional, Sequence
 
 from app.services.pdf_jobs import ProcessingMode
 from worker.chapters.chapter_contract import ChapterPart
+from worker.formatters.segment_markers import (
+    format_segment_open_marker,
+    segment_format_instruction,
+)
 from worker.language_detection import LANGUAGE_AMHARIC
 from worker.prompts.policies import (
     _amharic_output_contract,
@@ -295,9 +299,7 @@ def structured_chunk_messages(
         else "4. When a listed chapter begins, emit a new segment with its listed chapter_index, its listed title, and a short verbatim source_start quote from the chunk. Do NOT repeat the chapter title or a 'Chapter N' / 'ምዕራፍ N' label at the top of markdown (the app displays the stored title).\n"
     )
     output_format_rule = (
-        "8. Return ONLY plain Markdown segment envelopes, with no JSON, code fences, or commentary. For each segment use exactly:\n"
-        '<<<SEGMENT chapter_index="1">>>\n<<<SOURCE_START>>>short exact source quote<<<END_SOURCE_START>>>\n'
-        "Markdown body\n<<<END_SEGMENT>>>. Omit the SOURCE_START line for a continuation of the open chapter and for chapter_index=null. Use chapter_index=null for droppable matter. Emit one complete envelope per segment, including an empty null segment when the chunk is entirely droppable."
+        segment_format_instruction()
         if marker_delimited
         else '8. Return ONLY valid JSON matching: {"segments": [{"chapter_index": integer|null, "title": string, "source_start": string, "markdown": string}]}.'
     )
@@ -331,7 +333,7 @@ def structured_chunk_messages(
         + "matter AFTER the final chapter (index, ads, colophon) MUST use chapter_index = null. Mid-book text between "
         + "chapters belongs to the open chapter, never null.\n"
         + '7. If the entire chunk contains only droppable front/back matter, page chrome, or unreadable noise, return '
-        + ('one empty null segment envelope.\n' if marker_delimited else 'one segment with chapter_index = null and markdown = "".\n')
+        + (f'one empty {format_segment_open_marker(None)} segment envelope.\n' if marker_delimited else 'one segment with chapter_index = null and markdown = "".\n')
         + output_format_rule
     )
 

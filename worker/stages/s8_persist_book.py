@@ -250,7 +250,11 @@ def record_job_failure_or_cancel(processor: Any, job_id: str, exc: Exception) ->
                     "The worker reached a safe stopping point and exited",
                 )
         except Exception:
-            logger.warning("Could not record worker cancellation confirmation for job %s", job_id)
+            logger.warning(
+                "Could not record worker cancellation confirmation for job %s",
+                job_id,
+                exc_info=True,
+            )
     elif latest_job and latest_job["status"] != JobStatus.COMPLETED:
         if hasattr(processor._job_repo, "get_latest_stage"):
             current_stage = processor._job_repo.get_latest_stage(job_id)

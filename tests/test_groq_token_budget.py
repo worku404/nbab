@@ -10,10 +10,11 @@ from worker.formatters.groq_client import (
     GroqConfig,
     GroqDailyQuotaExceededError,
     GroqFormatter,
+    GroqMalformedResponseError,
     GroqRateLimitError,
     GroqRequestTooLargeError,
     GroqStructuredOutputError,
-    _classify_rate_limit,
+    classify_rate_limit as _classify_rate_limit,
 )
 from worker.formatters.groq_token_budget import (
     estimate_prompt_tokens,
@@ -21,8 +22,13 @@ from worker.formatters.groq_token_budget import (
     is_groq_tpd_limit,
     parse_groq_tpm_window,
 )
+from worker.formatters.segment_markers import (
+    SEGMENT_END_MARKER,
+    format_segment_open_marker,
+    parse_marked_segments,
+)
 from worker.pdf_job_resume import _process_chunk_with_recovery
-from worker.prompts import STRUCTURED_CHUNK_SCHEMA, TOC_EXTRACTION_SCHEMA
+from worker.prompts import structured_chunk_messages
 from worker.toc_detector import TocEntry
 
 
@@ -230,7 +236,7 @@ def test_structured_output_400_then_tpm_retry_recovers_without_source_fallback(
     assert "Raw source text was retained" not in closed[0].review_note
 
 
-def test_groq_call_api_uses_strict_json_schema_and_low_reasoning(monkeypatch) -> None:
+def test_groq_call_api_uses_system_and_user_messages_with_low_reasoning(monkeypatch) -> None:
     _stub_groq_sdk(monkeypatch)
     formatter = GroqFormatter(
         config=GroqConfig(
@@ -245,7 +251,7 @@ def test_groq_call_api_uses_strict_json_schema_and_low_reasoning(monkeypatch) ->
         completion = SimpleNamespace(
             choices=[
                 SimpleNamespace(
-                    message=SimpleNamespace(content='{"segments": []}'),
+                    message=SimpleNamespace(content="<<<SEGMENT chapter_index=null>>>\n<<<END_SEGMENT>>>"),
                     finish_reason="stop",
                 )
             ],
@@ -265,25 +271,99 @@ def test_groq_call_api_uses_strict_json_schema_and_low_reasoning(monkeypatch) ->
 
     result = formatter._call_api(
         "test-groq-key",
-        "prompt",
+        "user chunk prompt",
+        system_instruction="system policy prompt",
         temperature=0.1,
-        response_schema=STRUCTURED_CHUNK_SCHEMA,
         request_label="structured_chunk=1/1",
         semantic_attempt=1,
         api_attempt=1,
         started_at=0.0,
         timeout_seconds=30.0,
     )
-    assert result == '{"segments": []}'
-    response_format = captured_body["response_format"]
-    assert response_format["type"] == "json_schema"
-    assert response_format["json_schema"]["strict"] is True
-    assert "segments" in response_format["json_schema"]["schema"]["properties"]
+    assert "<<<SEGMENT chapter_index=null>>>" in result
+    assert captured_body["messages"] == [
+        {"role": "system", "content": "system policy prompt"},
+        {"role": "user", "content": "user chunk prompt"},
+    ]
+    assert "response_format" not in captured_body
     assert captured_body["reasoning_effort"] == "low"
     assert captured_body["include_reasoning"] is False
 
 
-def test_groq_toc_array_schema_is_strict_and_uses_items_wrapper(monkeypatch) -> None:
+def test_prompt_marker_example_parses_verbatim() -> None:
+    window = [TocEntry(1, "1", "First Chapter", 1)]
+    system_instruction, _user_prompt = structured_chunk_messages(
+        chunk_md="<!-- page 1 -->\nFirst Chapter\nBody text.",
+        open_index=None,
+        window_entries=window,
+        chunk_index=0,
+        total_chunks=1,
+        language_mode="english",
+        source_mode="native",
+        marker_delimited=True,
+    )
+    sample_open = format_segment_open_marker(1)
+    assert sample_open in system_instruction
+    assert 'chapter_index="1"' not in system_instruction
+    start_idx = system_instruction.index(sample_open)
+    end_idx = system_instruction.index(SEGMENT_END_MARKER, start_idx) + len(SEGMENT_END_MARKER)
+    example_envelope = system_instruction[start_idx:end_idx]
+
+    parsed = parse_marked_segments(
+        example_envelope,
+        window,
+        open_index=None,
+        error_cls=GroqMalformedResponseError,
+        provider_name="Groq",
+    )
+    assert parsed["segments"] == [
+        {
+            "chapter_index": 1,
+            "title": "First Chapter",
+            "source_start": "short exact source quote",
+            "markdown": "Markdown body",
+        }
+    ]
+
+
+def test_groq_cancel_check_interrupts_retry_wait(monkeypatch) -> None:
+    _stub_groq_sdk(monkeypatch)
+    clock = FakeClock()
+    cancelled = False
+
+    def cancel_check() -> None:
+        if cancelled:
+            raise RuntimeError("job cancelled")
+
+    formatter = GroqFormatter(
+        config=GroqConfig(
+            api_keys=("test-groq-key",),
+            api_key_names=("GROQ_API_KEY",),
+            max_retry_window_seconds=30,
+        ),
+        sleep_fn=clock.sleep,
+        backoff_seconds=(10.0,),
+        clock_fn=clock,
+    )
+    formatter.set_cancel_check(cancel_check)
+
+    def fail_once(*_args: Any, **_kwargs: Any) -> str:
+        nonlocal cancelled
+        cancelled = True
+        raise GroqRateLimitError("temporary", {"retry_after": "10"})
+
+    monkeypatch.setattr(formatter, "_call_api", fail_once)
+
+    try:
+        formatter.generate_text("short prompt", request_label="structured_chunk=1/1")
+    except RuntimeError as exc:
+        assert "cancelled" in str(exc)
+    else:
+        raise AssertionError("Expected cancellation during retry wait.")
+    assert clock.sleeps == []
+
+
+def test_groq_rejects_non_english_chunk_context(monkeypatch) -> None:
     _stub_groq_sdk(monkeypatch)
     formatter = GroqFormatter(
         config=GroqConfig(
@@ -291,24 +371,19 @@ def test_groq_toc_array_schema_is_strict_and_uses_items_wrapper(monkeypatch) -> 
             api_key_names=("GROQ_API_KEY",),
         )
     )
-    call: dict[str, Any] = {}
-
-    def capture_request(_api_key: str, prompt: str, **kwargs: Any) -> str:
-        call.update({"prompt": prompt, **kwargs})
-        return '{"items": []}'
-
-    monkeypatch.setattr(formatter, "_call_api", capture_request)
-    formatter.generate_text(
-        "Return ONLY a JSON array of objects.",
-        response_schema=TOC_EXTRACTION_SCHEMA,
-        request_label="toc_extraction",
-    )
-
-    schema = call["response_schema"]
-    assert schema["type"] == "object"
-    assert schema["required"] == ["items"]
-    assert schema["properties"]["items"]["type"] == "array"
-    assert "JSON object with one property named items" in call["prompt"]
+    formatter.set_prompt_context("amharic", "native")
+    try:
+        formatter.process_structured_chunk(
+            chunk_md="<!-- page 1 -->\nሰላም",
+            open_index=None,
+            window_entries=[TocEntry(1, "1", "ምዕራፍ 1", 1)],
+            chunk_index=0,
+            total_chunks=1,
+        )
+    except ValueError as exc:
+        assert "only handles English" in str(exc)
+    else:
+        raise AssertionError("Expected GroqFormatter to reject Amharic chunks.")
 
 
 def test_groq_plain_text_chunk_protocol_parses_chapter_markers(monkeypatch) -> None:
@@ -356,9 +431,9 @@ def test_groq_plain_text_chunk_protocol_parses_chapter_markers(monkeypatch) -> N
     assert parsed["segments"][0]["source_start"] == ""
     assert parsed["segments"][1]["source_start"] == "Second Chapter"
     assert parsed["segments"][1]["markdown"] == "The second chapter begins here."
-    assert calls[0]["response_schema"] is None
-    assert "<<<SEGMENT chapter_index=1>>>" in calls[0]["prompt"]
-    assert "Return ONLY valid JSON" not in calls[0]["prompt"]
+    assert "<<<SEGMENT chapter_index=1>>>" in calls[0]["system_instruction"]
+    assert 'chapter_index="1"' not in calls[0]["system_instruction"]
+    assert "Return ONLY valid JSON" not in calls[0]["system_instruction"]
 
 
 def test_groq_prompt_estimator_calibrates_from_provider_usage(monkeypatch) -> None:
