@@ -426,16 +426,29 @@ class _LibraryScreenState extends State<LibraryScreen>
         : <String>[];
     final requestedLanguage =
         preferredLanguage ?? book['_language'] as String? ?? widget.language;
-    final language = supportedLanguages.contains(requestedLanguage)
+    var language = supportedLanguages.contains(requestedLanguage)
         ? requestedLanguage
         : supportedLanguages.contains('am')
         ? 'am'
         : supportedLanguages.isNotEmpty
         ? supportedLanguages.first
         : 'en';
-    final chapters = allChapters
+    var chapters = allChapters
         .where((chapter) => chapter['language'] == language)
         .toList(growable: false);
+    if (requestedChapterId != null &&
+        !chapters.any((chapter) => chapter['id'] == requestedChapterId)) {
+      final fallback = allChapters
+          .where((chapter) => chapter['id'] == requestedChapterId)
+          .firstOrNull;
+      final fallbackLang = fallback?['language'] as String?;
+      if (fallbackLang != null) {
+        language = fallbackLang;
+        chapters = allChapters
+            .where((chapter) => chapter['language'] == language)
+            .toList(growable: false);
+      }
+    }
     if (chapters.isEmpty) {
       if (requestedChapterId != null) {
         _showMessage(
@@ -513,6 +526,11 @@ class _LibraryScreenState extends State<LibraryScreen>
           repository: BookmarkRepository(api: widget.api),
           api: widget.api,
           language: widget.language,
+          isDark: widget.isDark,
+          onThemeChanged: widget.onThemeChanged,
+          onLanguageChanged: widget.onLanguageChanged,
+          onOpenPro: () => unawaited(_openProComparison()),
+          onTabSelected: (index) => unawaited(_selectTab(index)),
           username: widget.username!,
           onSignIn: () => unawaited(widget.onSignIn()),
           onOpenBookmark: _openBookmarkedChapter,

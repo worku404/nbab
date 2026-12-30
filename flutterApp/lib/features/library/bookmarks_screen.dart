@@ -8,12 +8,18 @@ import '../../app/app_theme.dart';
 import '../../core/api/api_error_message.dart';
 import '../../core/api/mobile_api_client.dart';
 import '../../core/books/bookmark_repository.dart';
+import 'platform_widgets.dart';
 
 class BookmarksScreen extends StatefulWidget {
   const BookmarksScreen({
     required this.repository,
     required this.api,
     required this.language,
+    required this.isDark,
+    required this.onThemeChanged,
+    required this.onLanguageChanged,
+    required this.onOpenPro,
+    required this.onTabSelected,
     required this.username,
     required this.onSignIn,
     required this.onOpenBookmark,
@@ -23,6 +29,11 @@ class BookmarksScreen extends StatefulWidget {
   final BookmarkRepository repository;
   final MobileApiClient api;
   final String language;
+  final bool isDark;
+  final VoidCallback onThemeChanged;
+  final ValueChanged<String> onLanguageChanged;
+  final VoidCallback onOpenPro;
+  final ValueChanged<int> onTabSelected;
   final String username;
   final VoidCallback onSignIn;
   final Future<void> Function(Map<String, dynamic>) onOpenBookmark;
@@ -147,6 +158,19 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
                     _buildBookGroup(entry.value),
                 ],
               ),
+      ),
+      bottomNavigationBar: PlatformBottomNav(
+        selectedIndex: -1,
+        language: widget.language,
+        isDark: widget.isDark,
+        isPro: true,
+        onThemeChanged: widget.onThemeChanged,
+        onLanguageChanged: widget.onLanguageChanged,
+        onOpenPro: widget.onOpenPro,
+        onSelected: (index) {
+          Navigator.of(context).pop();
+          widget.onTabSelected(index);
+        },
       ),
     );
   }
@@ -278,24 +302,17 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
     final colors = Theme.of(context).colorScheme;
     final title = bookmark['chapter_title'] as String;
     final label = bookmark['chapter_label'] as String;
-    final available = bookmark['available'] as bool;
     final chapterId = bookmark['chapter_id'] as int;
     final removing =
         _removingBookmarkKey == '${bookmark['book_slug']}:$chapterId';
     return ListTile(
       leading: Icon(Icons.bookmark_rounded, color: colors.primary),
       title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        available
-            ? label
-            : '$label · ${localized(widget.language, 'Unavailable in this language', 'በዚህ ቋንቋ አይገኝም')}',
-      ),
-      onTap: available
-          ? () async {
-              await widget.onOpenBookmark(bookmark);
-              if (mounted) await _load();
-            }
-          : null,
+      subtitle: Text(label),
+      onTap: () async {
+        await widget.onOpenBookmark(bookmark);
+        if (mounted) await _load();
+      },
       trailing: IconButton(
         tooltip: localized(widget.language, 'Remove bookmark', 'ዕልባት አስወግድ'),
         onPressed: removing ? null : () => _remove(bookmark),
