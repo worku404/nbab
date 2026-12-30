@@ -10,15 +10,15 @@ const COPY = {
     settings: "Reading controls", title: "Make reading yours", pageTab: "Page", fontsTab: "Fonts", sizeTab: "Size",
     light: "Linen", dark: "Ink", twilight: "Twilight", aurora: "Aurora", ember: "Ember", camellia: "Camellia", midnight: "Midnight", preview: "Quiet reading",
     paper: "Page theme", focus: "Focus mode", turnOn: "Turn on", turnOff: "Turn off", font: "Typeface",
-    serif: "Serif", sans: "Sans-serif", serifPreview: "Traditional book lettering", sansPreview: "Clean, modern lettering ? Pro",
+    serif: "Serif", sans: "Sans-serif", serifPreview: "Traditional book lettering", sansPreview: "Clean, modern lettering · Pro",
     textSize: "Text size", reset: "Reset reading controls", close: "Close reading controls",
   },
   am: {
-    settings: "???? ?????", title: "????? ??????", pageTab: "??", fontsTab: "???", sizeTab: "???",
-    light: "???", dark: "???", twilight: "?????", aurora: "????", ember: "????", camellia: "????", midnight: "?????", preview: "?? ???",
-    paper: "??? ???", focus: "????? ???", turnOn: "???", turnOff: "???", font: "???? ???",
-    serif: "???", sans: "???-???", serifPreview: "????? ???? ???", sansPreview: "??? ???? ??? ? Pro",
-    textSize: "???? ???", reset: "???? ?????? ?? ??? ????", close: "???? ?????? ??",
+    settings: "የንባብ ቅንብሮች", title: "ንባብዎን ያስተካክሉ", pageTab: "ገጽ", fontsTab: "ፊደል", sizeTab: "መጠን",
+    light: "ሊነን", dark: "ቀለም", twilight: "ትዋላይት", aurora: "አውሮራ", ember: "እምበር", camellia: "ካሜሊያ", midnight: "ሚድናይት", preview: "ጸጥ ንባብ",
+    paper: "የገጽ ገጽታ", focus: "የትኩረት ሁኔታ", turnOn: "አብራ", turnOff: "አጥፋ", font: "የፊደል ቅርጽ",
+    serif: "ሰሪፍ", sans: "ሳንስ-ሰሪፍ", serifPreview: "ባህላዊ የመጽሐፍ ፊደል", sansPreview: "ንጹሕ ዘመናዊ ፊደል · Pro",
+    textSize: "የጽሑፍ መጠን", reset: "ቅንብሮችን መልስ", close: "ዝጋ",
   },
 };
 
