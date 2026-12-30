@@ -25,6 +25,11 @@ def _recommendation_score(card: dict) -> float:
     return (card['likes_count'] * 3) + (card['enrolled_count'] * 2) + quick_bonus
 
 
+@bp.route('/stats')
+def stats_page():
+    return render_template('stats.html')
+
+
 @bp.route('/')
 def home():
     ui_lang = _get_ui_lang()

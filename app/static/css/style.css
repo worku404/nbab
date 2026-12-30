@@ -1,150 +1,7 @@
 /* ==========================================================================
-   NEBAB (ንባብ) — Linen & Ink Editorial Design System
-   Warm archival paper, reading ink, and restrained accent colors.
-   Crafted for Amharic (Ethiopic) & English.
+   NEBAB (ንባብ) — Base Styles & Layout
+   Design tokens live in tokens.css (loaded before style.css).
    ========================================================================== */
-
-:root {
-    color-scheme: light;
-
-    /* Core surfaces — warm uncoated archival book stock */
-    --paper: #f7f3eb;
-    --paper-raised: #fffcf7;
-    --paper-sunk: #ece4d5;
-    --paper-tint: #f2ece0;
-    --spine: #efe8da;
-
-    /* Typography inks */
-    --ink: #1e1915;
-    --ink-soft: #4f453b;
-    --ink-faint: #7b6e60;
-    --ink-muted: #5c5044;
-
-    /* Letterpress hairline rules */
-    --rule: #dfd5c5;
-    --rule-strong: #c6b9a3;
-
-    /* Signature accent (compatible token names) */
-    --lapis: #b53d24;
-    --lapis-strong: #922d18;
-    --on-lapis: #fffdf9;
-    --lapis-wash: rgba(181, 61, 36, 0.09);
-    --lapis-ring: rgba(181, 61, 36, 0.24);
-
-    /* Earned / Milestone accent — Highland Antique Brass */
-    --gilt: #8a6518;
-    --gilt-wash: rgba(138, 101, 24, 0.12);
-    --on-gilt: #fffdf8;
-
-    /* Botanical status accents */
-    --sage: #2c6e49;
-    --sage-wash: rgba(44, 110, 73, 0.11);
-    --heart: #b83249;
-    --heart-wash: rgba(184, 50, 73, 0.1);
-    --danger: #b42318;
-    --danger-wash: rgba(180, 35, 24, 0.08);
-
-    /* Elevation & scrim */
-    --scrim: rgba(24, 18, 13, 0.52);
-    --shadow-card:
-        0 2px 10px -4px rgba(38, 28, 18, 0.09), 0 1px 2px rgba(38, 28, 18, 0.05);
-    --shadow-float:
-        0 18px 44px -16px rgba(28, 20, 12, 0.28),
-        0 4px 12px rgba(28, 20, 12, 0.08);
-    --shadow-book:
-        6px 10px 22px -8px rgba(32, 22, 12, 0.28),
-        2px 3px 6px rgba(32, 22, 12, 0.12);
-    --shadow-press: 0 1px 2px rgba(32, 22, 12, 0.08);
-
-    /* Subtle tactile paper grain (pure inline SVG, zero external request) */
-    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E");
-
-    /* Native stacks avoid large external font downloads; Ethiopic falls back per OS. */
-    --font-display: Georgia, "Times New Roman", serif;
-    --font-read: Georgia, "Times New Roman", serif;
-    --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
-
-    /* Dynamic reader controls (overridden by JS appearance popover) */
-    --reader-font-size: 1.14rem;
-    --reader-line-height: 1.85;
-    --reader-measure: 41rem;
-
-    /* Geometry */
-    --sidebar-width: 296px;
-    --header-height: 64px;
-    --measure: var(--reader-measure);
-    --radius-s: 8px;
-    --radius-m: 12px;
-    --radius-l: 18px;
-    --radius-pill: 999px;
-
-    /* Motion */
-    --ease: cubic-bezier(0.22, 1, 0.36, 1);
-    --t: 180ms var(--ease);
-}
-
-/* Legacy sepia setting remains available to the platform-wide theme toggle. */
-[data-theme="sepia"] {
-    color-scheme: light;
-    --paper: #efe4ce;
-    --paper-raised: #f7eedb;
-    --paper-sunk: #e2d3b6;
-    --paper-tint: #e9dec5;
-    --spine: #e6d8bc;
-    --ink: #2a1f14;
-    --ink-soft: #594633;
-    --ink-faint: #7e6952;
-    --ink-muted: #65513c;
-    --rule: #d3c2a3;
-    --rule-strong: #b9a37f;
-    --lapis: #9e341d;
-    --lapis-strong: #7e2613;
-    --on-lapis: #fffbf3;
-    --lapis-wash: rgba(158, 52, 29, 0.11);
-    --lapis-ring: rgba(158, 52, 29, 0.26);
-    --gilt: #7c5810;
-    --gilt-wash: rgba(124, 88, 16, 0.14);
-}
-
-/* --- Dark ("Obsidian Espresso") theme --- */
-[data-theme="dark"] {
-    color-scheme: dark;
-    --paper: #14110f;
-    --paper-raised: #1c1815;
-    --paper-sunk: #26201c;
-    --paper-tint: #181411;
-    --spine: #100e0c;
-    --ink: #f2ece1;
-    --ink-soft: #c4b9aa;
-    --ink-faint: #8f8476;
-    --ink-muted: #aea293;
-    --rule: #2e2721;
-    --rule-strong: #433930;
-
-    --lapis: #e46b4f;
-    --lapis-strong: #f08268;
-    --on-lapis: #180b08;
-    --lapis-wash: rgba(228, 107, 79, 0.14);
-    --lapis-ring: rgba(228, 107, 79, 0.3);
-
-    --gilt: #dfb35b;
-    --gilt-wash: rgba(223, 179, 91, 0.15);
-    --on-gilt: #1c1507;
-
-    --sage: #6ec494;
-    --sage-wash: rgba(110, 196, 148, 0.14);
-    --heart: #f0738a;
-    --heart-wash: rgba(240, 115, 138, 0.14);
-    --danger: #f97a70;
-    --danger-wash: rgba(249, 122, 112, 0.12);
-
-    --scrim: rgba(0, 0, 0, 0.68);
-    --shadow-card: 0 4px 16px -6px rgba(0, 0, 0, 0.45);
-    --shadow-float:
-        0 22px 48px -16px rgba(0, 0, 0, 0.72), 0 4px 14px rgba(0, 0, 0, 0.38);
-    --shadow-book: 8px 14px 28px -8px rgba(0, 0, 0, 0.65);
-    --shadow-press: 0 1px 2px rgba(0, 0, 0, 0.45);
-}
 
 /* --- Base Reset --- */
 *,
@@ -227,6 +84,12 @@ body {
 .reader-tooltip.is-visible {
     opacity: 1;
     transform: translateY(0) scale(1);
+}
+
+@media (hover: none), (pointer: coarse), (max-width: 767px) {
+    .reader-tooltip {
+        display: none !important;
+    }
 }
 
 button,
@@ -778,21 +641,29 @@ html[lang="am"] .section-heading {
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
-    gap: 0.3rem;
-    min-height: 38px;
-    font-size: 0.88rem;
+    justify-content: center;
+    gap: 0.35rem;
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-pill);
+    background: var(--paper-raised);
+    font-size: 0.84rem;
     font-weight: 600;
-    color: var(--lapis);
+    color: var(--ink-heading);
     text-decoration: none;
     transition:
-        gap var(--t),
+        border-color var(--t),
+        background-color var(--t),
         color var(--t);
 }
 
-.section-link:hover {
-    color: var(--lapis-strong);
-    text-decoration: underline;
-    text-underline-offset: 4px;
+.section-link:hover,
+.section-link:focus-visible {
+    border-color: var(--lapis);
+    background: var(--lapis-wash);
+    color: var(--lapis);
+    text-decoration: none;
 }
 
 .platform-footer {
@@ -1995,35 +1866,42 @@ html[lang="am"] .reader-body .law-judgment {
 /* Mobile Bottom Nav & Global Banner */
 .bottom-nav {
     position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
     z-index: 90;
-    display: flex;
-    align-items: stretch;
-    background: color-mix(in srgb, var(--paper-raised) 90%, transparent);
-    border-top: 1px solid var(--rule);
-    padding-bottom: env(safe-area-inset-bottom);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: center;
+    height: 62px;
+    padding: 4px 6px;
+    border-radius: 999px;
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
+    box-shadow: var(--shadow-float);
 }
 
 .bottom-nav-item {
     position: relative;
-    flex: 1;
     min-width: 0;
-    min-height: 58px;
+    height: 52px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
-    padding: 6px 4px 8px;
+    gap: 2px;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
     color: var(--ink-faint);
     text-decoration: none;
-    font-size: 0.72rem;
+    font-size: 0.7rem;
     font-weight: 500;
-    transition: color var(--t);
+    cursor: pointer;
+    transition:
+        color var(--t),
+        background-color var(--t);
 }
 
 .bottom-nav-item .nav-icon-filled {
@@ -2037,27 +1915,256 @@ html[lang="am"] .reader-body .law-judgment {
 }
 
 .bottom-nav-item.active {
-    color: var(--lapis);
+    color: var(--ink-heading);
+    background: var(--paper-sunk);
     font-weight: 600;
 }
 
-.bottom-nav-item.active::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 30px;
-    height: 2.5px;
+.bottom-nav-fab {
+    justify-self: center;
+    width: 54px;
+    height: 54px;
+    margin-top: -22px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
     background: var(--lapis);
-    border-radius: 0 0 3px 3px;
+    color: var(--on-lapis);
+    box-shadow: var(--shadow-float);
+    text-decoration: none;
+    transition:
+        transform var(--t),
+        background-color var(--t);
+}
+
+.bottom-nav-fab.active,
+.bottom-nav-fab:hover {
+    background: var(--lapis-strong);
+}
+
+.bottom-nav-fab:active {
+    transform: scale(0.95);
+}
+
+.mobile-more-popover {
+    position: fixed;
+    right: 14px;
+    bottom: calc(86px + env(safe-area-inset-bottom));
+    z-index: 96;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+    border-radius: 999px;
+    background: var(--paper-raised);
+    border: 1px solid var(--rule-strong);
+    box-shadow: var(--shadow-float);
+}
+
+.mobile-more-popover.hidden {
+    display: none;
+}
+
+.mobile-more-item {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    background: var(--paper-sunk);
+    color: var(--ink-heading);
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.mobile-more-item:hover,
+.mobile-more-item:focus-visible {
+    border-color: var(--lapis);
+    color: var(--lapis);
+}
+
+.mobile-more-badge {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    padding: 1px 4px;
+    border-radius: 999px;
+    background: var(--gilt);
+    color: var(--on-gilt);
+    font-size: 0.56rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.mobile-more-lang-code {
+    position: absolute;
+    bottom: 2px;
+    right: 2px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: var(--paper-raised);
+    color: var(--ink-heading);
+    font-size: 0.54rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.mobile-pro-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+}
+
+.mobile-pro-modal.hidden {
+    display: none;
+}
+
+.mobile-pro-backdrop {
+    position: absolute;
+    inset: 0;
+    background: var(--scrim);
+}
+
+.mobile-pro-dialog {
+    position: relative;
+    width: min(360px, 100%);
+    padding: 24px 20px 20px;
+    border-radius: var(--radius-l);
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
+    box-shadow: var(--shadow-float);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    text-align: center;
+}
+
+.mobile-pro-close {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--rule);
+    border-radius: 50%;
+    background: var(--paper);
+    color: var(--ink-soft);
+}
+
+.mobile-pro-icon {
+    width: 48px;
+    height: 48px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--gilt-wash);
+    color: var(--gilt);
+}
+
+.mobile-pro-dialog h3 {
+    color: var(--ink-heading);
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+}
+
+.mobile-pro-dialog p {
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+.mobile-pro-cta,
+.stats-empty-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 42px;
+    margin-top: 6px;
+    padding: 0 20px;
+    border-radius: var(--radius-pill);
+    background: var(--lapis);
+    color: var(--on-lapis);
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition:
+        background-color var(--t),
+        transform var(--t);
+}
+
+.mobile-pro-cta:hover,
+.stats-empty-cta:hover {
+    background: var(--lapis-strong);
+}
+
+.mobile-pro-cta:active,
+.stats-empty-cta:active {
+    transform: scale(0.98);
+}
+
+.stats-empty-section {
+    display: grid;
+    place-items: center;
+    min-height: 60vh;
+    padding: 24px 16px;
+}
+
+.stats-empty-card {
+    max-width: 380px;
+    padding: 28px 24px;
+    border-radius: var(--radius-l);
+    border: 1px solid var(--rule);
+    background: var(--paper-raised);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    text-align: center;
+}
+
+.stats-empty-icon {
+    width: 56px;
+    height: 56px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--paper-sunk);
+    color: var(--lapis);
+}
+
+.stats-empty-card h1 {
+    color: var(--ink-heading);
+    font-family: var(--font-display);
+    font-size: 1.3rem;
+}
+
+.stats-empty-card p {
+    color: var(--ink-soft);
+    font-size: 0.92rem;
+    line-height: 1.5;
+}
+
+@media (max-width: 767px) {
+    .platform-actions #lang-btn,
+    .platform-actions #theme-toggle {
+        display: none;
+    }
 }
 
 .job-global-banner {
     position: fixed;
     left: 1rem;
     right: 1rem;
-    bottom: calc(68px + env(safe-area-inset-bottom));
+    bottom: calc(92px + env(safe-area-inset-bottom));
     z-index: 95;
     display: flex;
     align-items: center;
@@ -2118,7 +2225,8 @@ html[lang="am"] .reader-body .law-judgment {
 }
 
 @media (min-width: 768px) {
-    .bottom-nav {
+    .bottom-nav,
+    .mobile-more-popover {
         display: none;
     }
     .job-global-banner {
@@ -2138,24 +2246,6 @@ html[lang="am"] .reader-body .law-judgment {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
     }
-}
-
-/* Reader tokens shared by independently loaded paper themes. */
-:root {
-    --ink-heading: #38251c;
-    --ink-bold: #241a14;
-    --ink-italic: #60483b;
-    --reader-line-height: 1.9;
-    --reader-measure: 42rem;
-    --reader-background-image: none;
-    --reader-link: var(--lapis);
-    --reader-code-bg: var(--paper-raised);
-    --reader-code-ink: var(--ink);
-    --reader-code-border: var(--rule);
-}
-
-:root[data-theme="dark"] {
-    --ink-heading: #ebcfae;
 }
 
 .reader-page .main-content {

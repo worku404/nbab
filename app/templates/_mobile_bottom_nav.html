@@ -1,0 +1,106 @@
+<div class="mobile-more-popover hidden" id="mobile-more-popover" role="menu" aria-label="More options">
+    {% if nav_is_pro %}
+    <a href="/bookmarks" class="mobile-more-item" role="menuitem" aria-label="My Bookmarks — Nebab Pro" title="My Bookmarks">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+        </svg>
+    </a>
+    {% else %}
+    <button type="button" class="mobile-more-item" data-mobile-pro-open role="menuitem" aria-label="Nebab Pro — Plans & Pricing" title="Nebab Pro">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+        </svg>
+        <span class="mobile-more-badge">Pro</span>
+    </button>
+    {% endif %}
+
+    {% if nav_is_admin %}
+    <a href="/admin" class="mobile-more-item" role="menuitem" aria-label="Admin — Nebab" title="Admin">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="m9 12 2 2 4-4"></path>
+        </svg>
+    </a>
+    {% endif %}
+
+    <button type="button" class="mobile-more-item" data-mobile-theme-toggle role="menuitem" aria-label="Toggle theme" title="Toggle theme">
+        <svg class="mobile-moon-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+        <svg class="mobile-sun-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: none">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+        </svg>
+    </button>
+
+    <button type="button" class="mobile-more-item" data-mobile-lang-toggle role="menuitem" aria-label="Switch language" title="Switch language">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="2" y1="12" x2="22" y2="12"></line>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+        </svg>
+        <span class="mobile-more-lang-code" data-mobile-lang-code>አማ</span>
+    </button>
+</div>
+
+<nav class="bottom-nav" aria-label="Mobile navigation">
+    <a href="/" class="bottom-nav-item {% if request.endpoint == 'main.home' %}active{% endif %}">
+        <svg class="nav-icon-outline" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5" />
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
+        </svg>
+        <svg class="nav-icon-filled" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12.64 2.22a1 1 0 0 0-1.28 0l-9 7.5A1 1 0 0 0 3 11.5h1V20a2 2 0 0 0 2 2h3.5a.5.5 0 0 0 .5-.5v-6a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 .5.5v6a.5.5 0 0 0 .5.5H18a2 2 0 0 0 2-2v-8.5h1a1 1 0 0 0 .64-1.78l-9-7.5z" />
+        </svg>
+        <span data-am="መነሻ" data-en="Home">Home</span>
+    </a>
+
+    <a href="/books" class="bottom-nav-item {% if request.endpoint in ('main.books_catalog', 'main.book_overview') %}active{% endif %}">
+        <svg class="nav-icon-outline" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z" />
+            <path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z" />
+        </svg>
+        <svg class="nav-icon-filled" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M2 4a1 1 0 0 1 1-1h6a4 4 0 0 1 3 1.38A4 4 0 0 1 15 3h6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-7a2 2 0 0 0-1.6.8.5.5 0 0 1-.8 0A2 2 0 0 0 10 19H3a1 1 0 0 1-1-1V4z" />
+        </svg>
+        <span data-am="መጻሕፍት" data-en="Library">Library</span>
+    </a>
+
+    <a href="/upload" class="bottom-nav-fab {% if request.endpoint in ('main.upload_page', 'main.job_status_page') %}active{% endif %}" aria-label="Upload PDF" title="Upload PDF">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+        </svg>
+    </a>
+
+    <a href="/stats" class="bottom-nav-item {% if request.endpoint == 'main.stats_page' %}active{% endif %}">
+        <svg class="nav-icon-outline" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="20" x2="18" y2="10"></line>
+            <line x1="12" y1="20" x2="12" y2="4"></line>
+            <line x1="6" y1="20" x2="6" y2="14"></line>
+            <line x1="3" y1="20" x2="21" y2="20"></line>
+        </svg>
+        <svg class="nav-icon-filled" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="5" y="13" width="3" height="7" rx="1"></rect>
+            <rect x="10.5" y="4" width="3" height="16" rx="1"></rect>
+            <rect x="16" y="9" width="3" height="11" rx="1"></rect>
+        </svg>
+        <span data-am="ስታቲስቲክስ" data-en="Stats">Stats</span>
+    </a>
+
+    <button type="button" class="bottom-nav-item" id="mobile-more-btn" data-mobile-more-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="mobile-more-popover">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="12" r="2"></circle>
+            <circle cx="12" cy="12" r="2"></circle>
+            <circle cx="19" cy="12" r="2"></circle>
+        </svg>
+        <span data-am="ተጨማሪ" data-en="More">More</span>
+    </button>
+</nav>
