@@ -47,35 +47,40 @@ def _amharic_output_contract(
     if is_translation:
         header = (
             "LANGUAGE & TRANSLATION GOAL (ENGLISH -> AMHARIC):\n"
-            f"Write the {target} entirely in natural, fluent, everyday Amharic using Ethiopic script (ፊደል).\n"
+            f"Write the {target} entirely in natural, fluent, everyday Amharic using standard Ethiopic script (ፊደል).\n"
             "Write as a native Amharic author explaining the same ideas clearly to an Amharic reader.\n"
         )
     else:
         header = (
             "LANGUAGE GOAL (AMHARIC):\n"
-            f"Write the {target} in natural, fluent, correctly spaced Amharic using Ethiopic script (ፊደል).\n"
+            f"Write the {target} in natural, fluent, correctly spaced Amharic using standard Ethiopic script (ፊደል).\n"
         )
 
     if allow_english:
         script_rules = (
             f"Keep meaningful English words, names, citations, acronyms, and technical terms where they belong naturally, "
-            f"and keep pipeline metadata ({meta_fields}) and image tags ![...](...) unchanged.\n"
+            f"use standard Western digits 0-9 (e.g., 1, 2, 3.2, 6.1, 7.3), and keep pipeline metadata ({meta_fields}) "
+            "and image tags ![...](...) unchanged.\n"
         )
     else:
         script_rules = (
-            f"Every word of prose, every heading, every table cell, and every title in the {target} must be written in "
-            "pure Ethiopic script (Amharic), standard digits (0-9), Ethiopic punctuation (፡ ። ፣ ፤ ፥ ፦), and Markdown syntax.\n"
+            f"Every single word of prose, every heading, every table cell, and every title in the {target} must use "
+            "standard modern Amharic Ethiopic letters (such as ሀ-ፖ, e.g., ፕሮሰሰር, ፕሪቪሌጅ, ሞጁል, ኮንትሮለር), "
+            "standard Western digits 0-9 (always write 6.1, 7.2, 7.3, 3.2, 7.0 — always ASCII 0-9), "
+            "Ethiopic punctuation (፡ ። ፣ ፤ ፥ ፦), and Markdown syntax.\n"
             f"Keep non-Amharic text only inside pipeline metadata ({meta_fields}), image tags ![...](...), URLs, or code blocks.\n"
         )
 
     freedom_rules = (
         "FULL EDITORIAL FREEDOM:\n"
-        "- If a word, phrase, or sentence is unclear, awkward, corrupted, or hard to translate literally, "
-        "do NOT copy it or force a broken word. You have full freedom to discard it, rewrite it cleanly, "
-        "or supply the most logical Amharic meaning that fits the surrounding context.\n"
-        "- Translate technical concepts into clear Amharic or write them phonetically in Ethiopic script.\n"
-        "- Before returning your answer, read every word and every table cell once silently to confirm "
-        "every single word is natural Amharic.\n"
+        "- If any word, loanword, phrase, or number feels uncertain, awkward, corrupted, or hard to translate, "
+        "do NOT copy broken text or substitute characters from another alphabet or numeral system. "
+        "You have full freedom to remove it, rewrite the sentence cleanly, or supply the most logical natural "
+        "Amharic word or meaning that fits the surrounding context.\n"
+        "- For technical loanwords, write the entire word from the very first letter to the last letter in "
+        "Amharic Ethiopic script (for example: 'processor' -> 'ፕሮሰሰር', 'privileges' -> 'ፕሪቪሌጆች', 'module' -> 'ሞጁል').\n"
+        "- Before answering, scan every character in your output (headings, table cells, numbers, and loanwords) "
+        "and rewrite any word that is not pure Amharic or any digit that is not ASCII 0-9.\n"
     )
     return header + script_rules + freedom_rules
 

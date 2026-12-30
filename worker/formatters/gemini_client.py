@@ -627,7 +627,7 @@ class GeminiFormatter:
             payload_obj["systemInstruction"] = {
                 "parts": [{"text": system_instruction.strip()}]
             }
-        body = json.dumps(payload_obj).encode("utf-8")
+        body = json.dumps(payload_obj, ensure_ascii=False).encode("utf-8")
 
         primary_model = self._config.model
         fallback_model = self._config.fallback_model
@@ -932,7 +932,7 @@ class GeminiFormatter:
         system_instruction, user_prompt = translate_toc_titles_messages(entries)
         raw = self.generate_text(
             user_prompt,
-            temperature=0.1,
+            temperature=0.0,
             response_schema=TRANSLATED_TOC_TITLES_SCHEMA,
             request_label="toc_title_translation",
             system_instruction=system_instruction,
@@ -972,7 +972,7 @@ class GeminiFormatter:
         )
         raw = self.generate_text(
             user_prompt,
-            temperature=0.0 if request_attempt > 1 else 0.1,
+            temperature=0.0,
             response_schema=TRANSLATION_PART_SCHEMA,
             request_label=f"chapter_part_translation={part.part_id}",
             semantic_attempt=request_attempt,

@@ -161,8 +161,9 @@ def amharic_translation_part_messages(
         + "\nPIPELINE CONTRACT:\n"
         "- Keep the supplied part identity and boundaries as provided.\n"
         "- Translate title_en into a concise, natural Amharic chapter title (title_am) using pure Ethiopic script.\n"
+        "- Always use standard Western digits 0-9 for section, table, and version numbers (e.g., 6.1, 7.2, 3.2).\n"
         "- You have full freedom to remove unclear noise, rephrase awkward wording, and write the clearest "
-        "logical Amharic meaning supported by the surrounding text.\n"
+        "logical Amharic meaning supported by the surrounding text rather than outputting non-Amharic characters.\n"
         "- Preserve Markdown structure, fenced/inline code, URLs, and image tags ![...](...) verbatim.\n"
         "- Return only the requested JSON object, copy part_id and source_hash exactly, and put only "
         "the Amharic translation in translation."
@@ -389,14 +390,14 @@ def translate_toc_titles_messages(entries: Sequence[Any]) -> tuple[str, str]:
     lines = [f"{entry.index}: {entry.title}" for entry in entries]
     system_instruction = (
         "Translate each English book chapter title into concise, natural Amharic "
-        "using pure Ethiopic script (ፊደል) for a chapter navigation sidebar.\n"
+        "using pure Ethiopic script (ፊደል) and standard Western digits 0-9 for a chapter navigation sidebar.\n"
         "Rules:\n"
         "1. Return ONLY a JSON array of objects with 'index' (integer) and 'title_am' (non-empty string).\n"
         "2. Keep every index from the input list in the same order.\n"
-        "3. Every word in 'title_am' must be written in clear, natural Amharic (Ethiopic script). "
-        "Write technical terms or proper names naturally in Amharic or phonetically in Ethiopic script.\n"
+        "3. Write every single letter of every word in 'title_am' in standard Amharic Ethiopic script "
+        "(even the very first letter of loanwords and technical terms). Use standard ASCII digits 0-9 if numbered.\n"
         "4. If a source title is unclear or damaged, rewrite it into the most logical natural Amharic title "
-        "from context instead of copying broken or foreign text."
+        "from context instead of copying broken or non-Amharic text."
     )
     user_prompt = "Chapter Titles:\n" + "\n".join(lines)
     return system_instruction, user_prompt
