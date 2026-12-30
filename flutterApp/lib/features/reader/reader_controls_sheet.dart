@@ -1,6 +1,10 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../app/app_theme.dart';
+import '../library/platform_widgets.dart';
 
 enum _ControlPage { page, fonts, size }
 
@@ -15,9 +19,18 @@ const readerThemeIds = [
 ];
 
 const readerProThemeIds = ['aurora', 'ember', 'camellia', 'midnight'];
+const readerFontFamilyIds = ['serif', 'sans', 'editorial', 'humanist'];
+const readerProFontFamilyIds = ['sans', 'editorial', 'humanist'];
 const readerFontSizePercents = ['86%', '93%', '100%', '109%', '119%'];
 const readerFontScaleValues = [0.86, 0.93, 1.0, 1.09, 1.19];
 const readerFontSizeRemValues = [0.98, 1.06, 1.14, 1.24, 1.36];
+
+String readerFontFamilyFace(String id) => switch (id) {
+  'sans' => 'sans-serif',
+  'editorial' => 'serif',
+  'humanist' => 'sans-serif-light',
+  _ => 'serif',
+};
 
 class ReaderControlsSheet extends StatefulWidget {
   const ReaderControlsSheet({
@@ -25,7 +38,7 @@ class ReaderControlsSheet extends StatefulWidget {
     required this.language,
     required this.theme,
     required this.fontSizeIndex,
-    required this.useSans,
+    required this.fontFamily,
     required this.focusMode,
     required this.isPro,
     required this.isCheckingPro,
@@ -41,14 +54,14 @@ class ReaderControlsSheet extends StatefulWidget {
   final String language;
   final String theme;
   final int fontSizeIndex;
-  final bool useSans;
+  final String fontFamily;
   final bool focusMode;
   final bool isPro;
   final bool isCheckingPro;
   final String? proCheckError;
   final ValueChanged<String> onThemeSelected;
   final ValueChanged<int> onFontSizeSelected;
-  final ValueChanged<bool> onFontSelected;
+  final ValueChanged<String> onFontSelected;
   final ValueChanged<bool> onFocusModeSelected;
   final VoidCallback onExplorePro;
   final VoidCallback onReset;
@@ -59,7 +72,6 @@ class ReaderControlsSheet extends StatefulWidget {
 
 class _ReaderControlsSheetState extends State<ReaderControlsSheet> {
   _ControlPage _page = _ControlPage.page;
-  bool _proRedirectStarted = false;
 
   String _text(String en, String am) => localized(widget.language, en, am);
 
@@ -69,9 +81,13 @@ class _ReaderControlsSheetState extends State<ReaderControlsSheet> {
       widget.onExplorePro();
       return;
     }
-    if (_proRedirectStarted) return;
-    _proRedirectStarted = true;
-    widget.onExplorePro();
+    unawaited(
+      showNebabProDialog(
+        context,
+        language: widget.language,
+        onOpenPro: widget.onExplorePro,
+      ),
+    );
   }
 
   @override
@@ -228,7 +244,7 @@ class _ReaderControlsSheetState extends State<ReaderControlsSheet> {
       _sectionLabel(_text('Page theme', 'የገጽ ገጽታ'), palette),
       const SizedBox(height: 5),
       SizedBox(
-        height: 284,
+        height: 240,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: readerThemeIds.length,
@@ -236,8 +252,14 @@ class _ReaderControlsSheetState extends State<ReaderControlsSheet> {
           itemBuilder: (context, index) {
             final theme = readerThemeIds[index];
             return _ThemeChoice(
-              width: MediaQuery.sizeOf(context).width < 600 ? 260 : 270,
+              width: MediaQuery.sizeOf(context).width < 600 ? 196 : 216,
               label: _themeLabel(theme),
+              kicker: _text('Chapter 1', 'ምዕራፍ 1'),
+              headingSample: _text('The Quiet Hour', 'ጸጥታ የሰፈነበት ንባብ'),
+              bodySample: _text(
+                'Words settle on the page, clear and unhurried.',
+                'ቃላት በገጹ ላይ በግልጽ እና በእርጋታ ይቀመጣሉ።',
+              ),
               palette: ReaderThemes.of(theme),
               selected: theme == widget.theme,
               isLocked: readerProThemeIds.contains(theme) && !widget.isPro,
@@ -327,41 +349,54 @@ class _ReaderControlsSheetState extends State<ReaderControlsSheet> {
     ],
   );
 
-  Widget _buildFontsPanel(ReaderPalette palette) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _sectionLabel(_text('Typeface', 'የፊደል ቅርጽ'), palette),
-      SizedBox(
-        height: 145,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          children: [
-            _FontChoice(
-              width: 225,
-              title: _text('Serif', 'ሰሪፍ'),
-              sampleFamily: 'serif',
-              selected: !widget.useSans,
-              locked: false,
-              palette: palette,
-              onTap: () => widget.onFontSelected(false),
-            ),
-            const SizedBox(width: 8),
-            _FontChoice(
-              width: 225,
-              title: _text('Sans-serif', 'ሳንስ-ሰሪፍ'),
-              sampleFamily: 'sans-serif',
-              selected: widget.useSans,
-              locked: !widget.isPro,
-              palette: palette,
-              onTap: widget.isPro
-                  ? () => widget.onFontSelected(true)
-                  : _requestPro,
-            ),
-          ],
+  Widget _buildFontsPanel(ReaderPalette palette) {
+    final fonts = [
+      (id: 'serif', title: _text('Serif', 'ሰሪፍ'), pro: false),
+      (id: 'sans', title: _text('Sans-serif', 'ሳንስ-ሰሪፍ'), pro: true),
+      (id: 'editorial', title: _text('Editorial', 'መጽሐፋዊ'), pro: true),
+      (id: 'humanist', title: _text('Humanist', 'ሂውማኒስት'), pro: true),
+    ];
+    final cardWidth = MediaQuery.sizeOf(context).width < 600 ? 196.0 : 216.0;
+    final backgroundAsset = ReaderThemes.backgroundAsset(
+      widget.theme,
+      landscape: false,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionLabel(_text('Typeface', 'የፊደል ቅርጽ'), palette),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 220,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: fonts.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            itemBuilder: (context, index) {
+              final item = fonts[index];
+              return _FontChoice(
+                width: cardWidth,
+                title: item.title,
+                headingSample: _text('The Quiet Hour', 'ጸጥታ የሰፈነበት ንባብ'),
+                bodySample: _text(
+                  'Words settle on the page, clear and unhurried.',
+                  'ቃላት በገጹ ላይ በግልጽ እና በእርጋታ ይቀመጣሉ።',
+                ),
+                sampleFamily: readerFontFamilyFace(item.id),
+                backgroundAsset: backgroundAsset,
+                selected: widget.fontFamily == item.id,
+                locked: item.pro && !widget.isPro,
+                palette: palette,
+                onTap: item.pro && !widget.isPro
+                    ? _requestPro
+                    : () => widget.onFontSelected(item.id),
+              );
+            },
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 
   Widget _buildSizePanel(ReaderPalette palette) {
     final index = widget.fontSizeIndex
@@ -381,7 +416,7 @@ class _ReaderControlsSheetState extends State<ReaderControlsSheet> {
                 'Aa',
                 style: TextStyle(
                   color: palette.heading,
-                  fontFamily: widget.useSans ? 'sans-serif' : 'serif',
+                  fontFamily: readerFontFamilyFace(widget.fontFamily),
                   fontSize: 42 * scale,
                   fontWeight: FontWeight.w700,
                 ),
@@ -481,6 +516,9 @@ class _ThemeChoice extends StatelessWidget {
   const _ThemeChoice({
     required this.width,
     required this.label,
+    required this.kicker,
+    required this.headingSample,
+    required this.bodySample,
     required this.palette,
     required this.selected,
     required this.isLocked,
@@ -490,6 +528,9 @@ class _ThemeChoice extends StatelessWidget {
 
   final double width;
   final String label;
+  final String kicker;
+  final String headingSample;
+  final String bodySample;
   final ReaderPalette palette;
   final bool selected;
   final bool isLocked;
@@ -501,56 +542,93 @@ class _ThemeChoice extends StatelessWidget {
     width: width,
     child: Material(
       color: palette.raised,
-      borderRadius: BorderRadius.circular(11),
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.all(7),
+          padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(
             border: Border.all(
               color: selected ? palette.accent : palette.rule,
               width: selected ? 2 : 1,
             ),
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(14),
           ),
           child: Column(
             children: [
               Expanded(
                 child: Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: palette.paper,
-                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(color: palette.rule),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        'Aa',
+                        kicker,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.accent,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        headingSample,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: palette.heading,
                           fontFamily: 'serif',
-                          fontSize: 32,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          height: 1.25,
                         ),
                       ),
-                      Text(
-                        'Quiet reading',
-                        style: TextStyle(
-                          color: palette.ink,
-                          fontFamily: 'serif',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                      const SizedBox(height: 8),
+                      Container(
+                        width: 28,
+                        height: 1,
+                        color: palette.rule,
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: Text(
+                          bodySample,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.ink,
+                            fontFamily: 'serif',
+                            fontSize: 12,
+                            height: 1.45,
+                          ),
                         ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          _PaletteDot(color: palette.paper, border: palette.rule),
+                          const SizedBox(width: 6),
+                          _PaletteDot(color: palette.heading, border: palette.rule),
+                          const SizedBox(width: 6),
+                          _PaletteDot(color: palette.ink, border: palette.rule),
+                          const SizedBox(width: 6),
+                          _PaletteDot(color: palette.accent, border: palette.rule),
+                        ],
                       ),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -561,21 +639,22 @@ class _ThemeChoice extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: palette.heading,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),
                   if (isProTheme) ...[
-                    const SizedBox(width: 7),
+                    const SizedBox(width: 6),
                     const _ProBadge(),
                   ],
                   if (!isLocked && selected) ...[
-                    const SizedBox(width: 5),
+                    const SizedBox(width: 6),
                     Icon(Icons.check_circle, size: 15, color: palette.accent),
                   ],
                 ],
               ),
+              const SizedBox(height: 2),
             ],
           ),
         ),
@@ -584,11 +663,32 @@ class _ThemeChoice extends StatelessWidget {
   );
 }
 
+class _PaletteDot extends StatelessWidget {
+  const _PaletteDot({required this.color, required this.border});
+
+  final Color color;
+  final Color border;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 12,
+    height: 12,
+    decoration: BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      border: Border.all(color: border),
+    ),
+  );
+}
+
 class _FontChoice extends StatelessWidget {
   const _FontChoice({
     required this.width,
     required this.title,
+    required this.headingSample,
+    required this.bodySample,
     required this.sampleFamily,
+    required this.backgroundAsset,
     required this.selected,
     required this.locked,
     required this.palette,
@@ -597,7 +697,10 @@ class _FontChoice extends StatelessWidget {
 
   final double width;
   final String title;
+  final String headingSample;
+  final String bodySample;
   final String sampleFamily;
+  final String? backgroundAsset;
   final bool selected;
   final bool locked;
   final ReaderPalette palette;
@@ -608,44 +711,96 @@ class _FontChoice extends StatelessWidget {
     width: width,
     child: Material(
       color: palette.paper,
-      borderRadius: BorderRadius.circular(11),
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(14),
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            border: Border.all(
-              color: selected ? palette.accent : palette.rule,
-              width: selected ? 2 : 1,
-            ),
-            borderRadius: BorderRadius.circular(11),
-          ),
-          child: Row(
-            children: [
-              Text(
-                'Aa',
-                style: TextStyle(
-                  color: palette.heading,
-                  fontFamily: sampleFamily,
-                  fontSize: 30,
-                  fontWeight: FontWeight.w700,
-                ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (backgroundAsset != null)
+              Positioned.fill(
+                child: SvgPicture.asset(backgroundAsset!, fit: BoxFit.cover),
               ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    color: palette.heading,
-                    fontWeight: FontWeight.w800,
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: selected ? palette.accent : palette.rule,
+                  width: selected ? 2 : 1,
+                ),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          headingSample,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.heading,
+                            fontFamily: sampleFamily,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            height: 1.3,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          bodySample,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.ink,
+                            fontFamily: sampleFamily,
+                            fontSize: 13.5,
+                            height: 1.55,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.heading,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      if (locked) ...[
+                        const SizedBox(width: 6),
+                        const _ProBadge(),
+                      ],
+                      if (!locked && selected) ...[
+                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.check_circle,
+                          size: 15,
+                          color: palette.accent,
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
               ),
-              if (locked) const _ProBadge(),
-              if (selected) Icon(Icons.check_circle, color: palette.accent),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     ),

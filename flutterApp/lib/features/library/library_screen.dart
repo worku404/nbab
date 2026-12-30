@@ -709,6 +709,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                         embedded: true,
                         onOpenDraftChapter: _openDraftChapter,
                       ),
+                _buildStatsScreen(),
               ],
             ),
           ),
@@ -717,6 +718,13 @@ class _LibraryScreenState extends State<LibraryScreen>
       bottomNavigationBar: PlatformBottomNav(
         selectedIndex: _selectedTab,
         language: widget.language,
+        isDark: widget.isDark,
+        isPro: _isPro,
+        onThemeChanged: widget.onThemeChanged,
+        onLanguageChanged: widget.onLanguageChanged,
+        onOpenBookmarks: () => unawaited(_openBookmarks()),
+        onOpenPro: () => unawaited(_openProComparison()),
+        onOpenAdmin: () => unawaited(_openAdmin()),
         onSelected: _selectTab,
       ),
     );
@@ -726,6 +734,66 @@ class _LibraryScreenState extends State<LibraryScreen>
     await launchUrl(
       widget.api.resolveUri('/pro'),
       mode: LaunchMode.externalApplication,
+    );
+  }
+
+  Future<void> _openAdmin() async {
+    await launchUrl(
+      widget.api.resolveUri('/admin'),
+      mode: LaunchMode.externalApplication,
+    );
+  }
+
+  Widget _buildStatsScreen() {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(
+              radius: 28,
+              backgroundColor: colors.surfaceContainerHighest,
+              child: Icon(
+                Icons.bar_chart_rounded,
+                size: 28,
+                color: colors.primary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              localized(
+                widget.language,
+                'Stats coming soon',
+                'ስታቲስቲክስ በቅርቡ ይመጣል',
+              ),
+              style: theme.textTheme.titleLarge,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              localized(
+                widget.language,
+                'Your reading progress and insights will appear here.',
+                'የንባብ ሂደትዎ እና ስታቲስቲክስ እዚህ ይታያል።',
+              ),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 18),
+            FilledButton.tonal(
+              onPressed: () => _selectTab(1),
+              child: Text(
+                localized(widget.language, 'Browse Library', 'ወደ መጻሕፍት ሂድ'),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -784,45 +852,23 @@ class _LibraryScreenState extends State<LibraryScreen>
             sliver: SliverToBoxAdapter(
               child: Column(
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              localized(
-                                widget.language,
-                                'The library',
-                                'መጻሕፍት',
-                              ),
-                              style: Theme.of(context).textTheme.headlineSmall
-                                  ?.copyWith(fontSize: 24, height: 1.15),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '$count ${localized(widget.language, 'books', 'መጻሕፍት')}',
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(color: colors.onSurfaceVariant),
-                            ),
-                          ],
+                      Text(
+                        localized(
+                          widget.language,
+                          'The library',
+                          'መጻሕፍት',
                         ),
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(fontSize: 24, height: 1.15),
                       ),
-                      OutlinedButton.icon(
-                        onPressed: () => _selectTab(2),
-                        icon: const Icon(Icons.add, size: 17),
-                        label: Text(
-                          localized(widget.language, 'Upload PDF', 'PDF ይጫኑ'),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 11),
-                          minimumSize: const Size(44, 42),
-                          textStyle: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$count ${localized(widget.language, 'books', 'መጻሕፍት')}',
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(color: colors.onSurfaceVariant),
                       ),
                     ],
                   ),

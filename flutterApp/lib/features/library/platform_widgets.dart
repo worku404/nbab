@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -91,10 +93,8 @@ class PlatformHeader extends StatelessWidget {
                 ),
                 child: const Text('Pro'),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 8),
             ],
-            _LanguageSelector(language: language, onChanged: onLanguageChanged),
-            const SizedBox(width: 8),
             PopupMenuButton<String>(
               tooltip: displayName.isEmpty
                   ? localized(language, 'Sign in', 'ግባ')
@@ -189,111 +189,128 @@ class PlatformHeader extends StatelessWidget {
   }
 }
 
-class _LanguageSelector extends StatelessWidget {
-  const _LanguageSelector({required this.language, required this.onChanged});
-
-  final String language;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Container(
-      height: 40,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        border: Border.all(color: colors.outline),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _languageOption(context, 'am', 'አማ'),
-          _languageOption(context, 'en', 'EN'),
-        ],
-      ),
-    );
-  }
-
-  Widget _languageOption(BuildContext context, String value, String label) {
-    final theme = Theme.of(context);
-    final selected = value == language;
-    final colors = theme.colorScheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      splashFactory: InkRipple.splashFactory,
-      onTap: () => onChanged(value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        constraints: const BoxConstraints(minWidth: 34, minHeight: 32),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? colors.onSurface : Colors.transparent,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? colors.onSurface : Colors.transparent,
-          ),
-        ),
-        child: AnimatedDefaultTextStyle(
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOutCubic,
-          style: (theme.textTheme.labelMedium ?? const TextStyle()).copyWith(
-            color: selected ? colors.surface : colors.onSurfaceVariant,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            fontSize: 12,
-          ),
-          child: Text(label),
-        ),
-      ),
-    );
-  }
-}
-
 class PlatformBottomNav extends StatelessWidget {
   const PlatformBottomNav({
     required this.selectedIndex,
     required this.onSelected,
     required this.language,
+    required this.isDark,
+    required this.onThemeChanged,
+    required this.onLanguageChanged,
+    this.isPro = false,
+    this.isAdmin = false,
+    this.onOpenBookmarks,
+    this.onOpenPro,
+    this.onOpenAdmin,
     super.key,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onSelected;
   final String language;
+  final bool isDark;
+  final VoidCallback onThemeChanged;
+  final ValueChanged<String> onLanguageChanged;
+  final bool isPro;
+  final bool isAdmin;
+  final VoidCallback? onOpenBookmarks;
+  final VoidCallback? onOpenPro;
+  final VoidCallback? onOpenAdmin;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final items = [
-      (Icons.home_outlined, Icons.home_filled, 'Home', 'መነሻ'),
-      (Icons.menu_book_outlined, Icons.menu_book, 'Books', 'መጻሕፍት'),
-      (Icons.cloud_upload_outlined, Icons.cloud_upload, 'Upload', 'ጫን'),
-    ];
     return SafeArea(
       top: false,
-      child: Container(
-        height: 62,
-        decoration: BoxDecoration(
-          color: colors.surface.withValues(alpha: 0.97),
-          border: Border(top: BorderSide(color: colors.outline)),
-        ),
-        child: Row(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
           children: [
-            for (var index = 0; index < items.length; index++)
-              Expanded(
-                child: _BottomNavItem(
-                  index: index,
-                  selectedIndex: selectedIndex,
-                  item: items[index],
-                  language: language,
-                  onSelected: onSelected,
+            Container(
+              height: 62,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                border: Border.all(color: colors.outline),
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.14),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _BottomNavItem(
+                      active: selectedIndex == 0,
+                      outlineIcon: Icons.home_outlined,
+                      filledIcon: Icons.home_rounded,
+                      label: localized(language, 'Home', 'መነሻ'),
+                      onTap: () => onSelected(0),
+                    ),
+                  ),
+                  Expanded(
+                    child: _BottomNavItem(
+                      active: selectedIndex == 1,
+                      outlineIcon: Icons.menu_book_outlined,
+                      filledIcon: Icons.menu_book_rounded,
+                      label: localized(language, 'Library', 'መጻሕፍት'),
+                      onTap: () => onSelected(1),
+                    ),
+                  ),
+                  const SizedBox(width: 62),
+                  Expanded(
+                    child: _BottomNavItem(
+                      active: selectedIndex == 3,
+                      outlineIcon: Icons.bar_chart_outlined,
+                      filledIcon: Icons.bar_chart_rounded,
+                      label: localized(language, 'Stats', 'ስታቲስቲክስ'),
+                      onTap: () => onSelected(3),
+                    ),
+                  ),
+                  Expanded(
+                    child: _BottomNavMoreButton(
+                      language: language,
+                      isDark: isDark,
+                      isPro: isPro,
+                      isAdmin: isAdmin,
+                      onThemeChanged: onThemeChanged,
+                      onLanguageChanged: onLanguageChanged,
+                      onOpenBookmarks: onOpenBookmarks,
+                      onOpenPro: onOpenPro,
+                      onOpenAdmin: onOpenAdmin,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Positioned(
+              top: -14,
+              child: Material(
+                color: colors.primary,
+                shape: const CircleBorder(),
+                elevation: 4,
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => onSelected(2),
+                  child: SizedBox(
+                    width: 54,
+                    height: 54,
+                    child: Icon(
+                      Icons.add_rounded,
+                      size: 28,
+                      color: colors.onPrimary,
+                    ),
+                  ),
                 ),
               ),
+            ),
           ],
         ),
       ),
@@ -303,73 +320,218 @@ class PlatformBottomNav extends StatelessWidget {
 
 class _BottomNavItem extends StatelessWidget {
   const _BottomNavItem({
-    required this.index,
-    required this.selectedIndex,
-    required this.item,
-    required this.language,
-    required this.onSelected,
+    required this.active,
+    required this.outlineIcon,
+    required this.filledIcon,
+    required this.label,
+    required this.onTap,
   });
 
-  final int index;
-  final int selectedIndex;
-  final (IconData, IconData, String, String) item;
-  final String language;
-  final ValueChanged<int> onSelected;
+  final bool active;
+  final IconData outlineIcon;
+  final IconData filledIcon;
+  final String label;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final active = index == selectedIndex;
     final colors = Theme.of(context).colorScheme;
-    final color = active ? colors.primary : colors.onSurfaceVariant;
-    return InkWell(
-      splashFactory: InkRipple.splashFactory,
-      highlightColor: colors.primary.withValues(alpha: 0.06),
-      onTap: () => onSelected(index),
-      child: Stack(
-        alignment: Alignment.topCenter,
-        children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
-            width: active ? 28 : 0,
-            height: 3,
-            decoration: BoxDecoration(
-              color: active ? colors.primary : Colors.transparent,
-              borderRadius: const BorderRadius.vertical(
-                bottom: Radius.circular(3),
+    final color = active ? colors.onSurface : colors.onSurfaceVariant;
+    return Material(
+      color: active ? colors.surfaceContainerHighest : Colors.transparent,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: SizedBox(
+          height: 52,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(active ? filledIcon : outlineIcon, size: 20, color: color),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 10.5,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> showNebabProDialog(
+  BuildContext context, {
+  required String language,
+  VoidCallback? onOpenPro,
+}) => showDialog<void>(
+  context: context,
+  builder: (dialogContext) => AlertDialog(
+    icon: const Icon(Icons.bookmark_rounded),
+    title: Text(localized(language, 'Nebab Pro', 'ንባብ Pro')),
+    content: Text(
+      localized(
+        language,
+        'Unlock My Bookmarks, reading themes, fonts, and Pro tools with Nebab Pro.',
+        'ዕልባቶችን እና ሌሎች የPro አገልግሎቶችን ለመክፈት Nebab Pro ይቀላቀሉ።',
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(dialogContext).pop(),
+        child: Text(localized(language, 'Close', 'ዝጋ')),
+      ),
+      if (onOpenPro != null)
+        FilledButton(
+          onPressed: () {
+            Navigator.of(dialogContext).pop();
+            onOpenPro();
+          },
+          child: Text(
+            localized(
+              language,
+              'Nebab Pro — Plans & Pricing',
+              'ንባብ Pro — ዕቅዶች እና ዋጋ',
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.only(top: 8, bottom: 4),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                AnimatedScale(
-                  scale: active ? 1.05 : 1.0,
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOutCubic,
-                  child: Icon(
-                    active ? item.$2 : item.$1,
-                    size: 21,
-                    color: color,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOutCubic,
+        ),
+    ],
+  ),
+);
+
+class _BottomNavMoreButton extends StatelessWidget {
+  const _BottomNavMoreButton({
+    required this.language,
+    required this.isDark,
+    required this.isPro,
+    required this.isAdmin,
+    required this.onThemeChanged,
+    required this.onLanguageChanged,
+    this.onOpenBookmarks,
+    this.onOpenPro,
+    this.onOpenAdmin,
+  });
+
+  final String language;
+  final bool isDark;
+  final bool isPro;
+  final bool isAdmin;
+  final VoidCallback onThemeChanged;
+  final ValueChanged<String> onLanguageChanged;
+  final VoidCallback? onOpenBookmarks;
+  final VoidCallback? onOpenPro;
+  final VoidCallback? onOpenAdmin;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return PopupMenuButton<String>(
+      tooltip: localized(language, 'More', 'ተጨማሪ'),
+      offset: const Offset(0, -196),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      onSelected: (value) {
+        if (value == 'bookmarks') {
+          if (isPro) {
+            onOpenBookmarks?.call();
+          } else {
+            unawaited(
+              showNebabProDialog(
+                context,
+                language: language,
+                onOpenPro: onOpenPro,
+              ),
+            );
+          }
+        } else if (value == 'admin') {
+          onOpenAdmin?.call();
+        } else if (value == 'theme') {
+          onThemeChanged();
+        } else if (value == 'lang') {
+          onLanguageChanged(language == 'en' ? 'am' : 'en');
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem<String>(
+          value: 'bookmarks',
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.bookmark_outline_rounded, size: 20),
+              if (!isPro) ...[
+                const SizedBox(width: 8),
+                Text(
+                  'Pro',
                   style: TextStyle(
-                    color: color,
+                    color: colors.primary,
                     fontSize: 11,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                    fontWeight: FontWeight.w700,
                   ),
-                  child: Text(localized(language, item.$3, item.$4)),
                 ),
               ],
-            ),
+            ],
           ),
-        ],
+        ),
+        if (isAdmin)
+          const PopupMenuItem<String>(
+            value: 'admin',
+            child: Icon(Icons.admin_panel_settings_outlined, size: 20),
+          ),
+        PopupMenuItem<String>(
+          value: 'theme',
+          child: Icon(
+            isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+            size: 20,
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'lang',
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.language_rounded, size: 20),
+              const SizedBox(width: 6),
+              Text(
+                language == 'en' ? 'EN' : 'አማ',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+      child: SizedBox(
+        height: 52,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.more_horiz_rounded,
+              size: 20,
+              color: colors.onSurfaceVariant,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              localized(language, 'More', 'ተጨማሪ'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.onSurfaceVariant,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

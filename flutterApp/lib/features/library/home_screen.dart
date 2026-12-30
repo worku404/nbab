@@ -135,22 +135,26 @@ class HomeScreen extends StatelessWidget {
                     action: localized(language, 'View all books', 'ሁሉንም ይመልከቱ'),
                     onAction: onBrowse,
                   ),
-                  const SizedBox(height: 12),
-                  ...recentBooks
-                      .take(4)
-                      .map(
-                        (book) => Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: _RecentBookCard(
-                            api: api,
-                            database: database,
-                            accountId: accountId,
-                            language: language,
-                            book: book,
-                            onTap: () => onContinueBook(book),
-                          ),
-                        ),
-                      ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    height: 274,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: recentBooks.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 16),
+                      itemBuilder: (context, index) {
+                        final book = recentBooks[index];
+                        return _RecentBookCard(
+                          api: api,
+                          database: database,
+                          accountId: accountId,
+                          language: language,
+                          book: book,
+                          onTap: () => onContinueBook(book),
+                        );
+                      },
+                    ),
+                  ),
                 ],
                 const SizedBox(height: 26),
                 _SectionHeader(
@@ -168,35 +172,25 @@ class HomeScreen extends StatelessWidget {
                   onAction: onBrowse,
                 ),
                 if (books.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final width = constraints.maxWidth;
-                      final columns = width >= 700 ? 3 : 2;
-                      final cardWidth = (width - 12 * (columns - 1)) / columns;
-                      return GridView.builder(
-                        itemCount: recommendations.length,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: columns,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                          mainAxisExtent: cardWidth / (4 / 3.4) + 132,
-                        ),
-                        itemBuilder: (context, index) {
-                          final book = recommendations[index];
-                          return BookCard(
-                            api: api,
-                            database: database,
-                            accountId: accountId,
-                            book: book,
-                            language: language,
-                            onTap: () => onOpenBook(book),
-                          );
-                        },
-                      );
-                    },
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    height: 264,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: recommendations.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 16),
+                      itemBuilder: (context, index) {
+                        final book = recommendations[index];
+                        return _NextBookShelfCard(
+                          api: api,
+                          database: database,
+                          accountId: accountId,
+                          language: language,
+                          book: book,
+                          onTap: () => onOpenBook(book),
+                        );
+                      },
+                    ),
                   ),
                 ] else if (!loading)
                   Padding(
@@ -267,7 +261,6 @@ class _FeaturePanel extends StatelessWidget {
         ? AppTheme.darkGilt
         : AppTheme.gilt;
     final title = localizedBookText(book, 'title', language);
-    final author = localizedBookText(book, 'author', language);
     final slug = book['slug'] as String? ?? '';
     final imageUrl =
         book['cover_url'] as String? ?? book['cover_thumb_url'] as String?;
@@ -318,156 +311,108 @@ class _FeaturePanel extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Row(
-                  children: [
-                    Container(width: 34, height: 2, color: gilt),
-                    const SizedBox(width: 8),
-                    Text(
-                      continuing
-                          ? localized(
-                              language,
-                              'CONTINUE READING',
-                              'ንባብዎን ይቀጥሉ',
-                            )
-                          : localized(
-                              language,
-                              'BILINGUAL READING ROOM',
-                              'ንባብ ቤተ-መጻሕፍት',
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 140,
+                        height: 140,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            SizedBox.expand(
+                              child: CircularProgressIndicator(
+                                value: ((book['_progress_percent'] ??
+                                                book['progress_percent'] ??
+                                                0)
+                                            as num)
+                                        .clamp(0, 100) /
+                                    100,
+                                strokeWidth: 11,
+                                strokeCap: StrokeCap.round,
+                                backgroundColor:
+                                    colors.surfaceContainerHighest,
+                                color: colors.primary,
+                              ),
                             ),
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: colors.primary,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: language == 'en' ? 1.2 : 0,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  continuing
-                      ? localized(
-                          language,
-                          'Pick up where you left off',
-                          'በተዉት ቦታ ይቀጥሉ',
-                        )
-                      : localized(
-                          language,
-                          'Read books in your language',
-                          'መጽሐፍትን በራስዎ ቋንቋ ያንብቡ',
+                            Text(
+                              '${((book['_progress_percent'] ?? book['progress_percent'] ?? 0) as num).toInt().clamp(0, 100)}%',
+                              style: theme.textTheme.headlineMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontSize: 29,
-                    height: language == 'am' ? 1.35 : 1.12,
-                    letterSpacing: language == 'am' ? 0 : -0.8,
-                    fontWeight: FontWeight.w500,
+                      ),
+                      const SizedBox(height: 14),
+                      FilledButton(
+                        onPressed: onPrimary,
+                        child: Text(
+                          continuing
+                              ? localized(
+                                  language,
+                                  'Continue reading',
+                                  'ማንበብ ይቀጥሉ',
+                                )
+                              : localized(
+                                  language,
+                                  'Browse the library',
+                                  'መጽሐፍትን ይመልከቱ',
+                                ),
+                        ),
+                      ),
+                      if (showSignIn) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton(
+                          onPressed: onSignIn,
+                          child: Text(
+                            localized(
+                              language,
+                              'Log in to save progress',
+                              'እድገትን ለማስቀመጥ ይግቡ',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  continuing
-                      ? localized(
-                          language,
-                          'Your recent reading is ready when you are',
-                          'በቅርቡ ያነበቡት መጽሐፍ እዚህ አለ',
-                        )
-                      : localized(
-                          language,
-                          'A growing library of Amharic and English books',
-                          'የአማርኛና የእንግሊዝኛ መጽሐፍት በአንድ ቦታ',
+                const SizedBox(width: 14),
+                Expanded(
+                  child: InkWell(
+                    onTap: onPrimary,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        BookCover(
+                          key: ValueKey('feature-$slug-$imageUrl'),
+                          api: api,
+                          database: database,
+                          accountId: accountId,
+                          bookSlug: slug,
+                          remoteUrl: imageUrl,
+                          width: 136,
+                          height: 176,
+                          fit: BoxFit.cover,
                         ),
-                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.65),
-                ),
-                const SizedBox(height: 22),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    FilledButton(
-                      onPressed: onPrimary,
-                      child: Text(
-                        continuing
-                            ? localized(
-                                language,
-                                'Continue reading',
-                                'ማንበብ ይቀጥሉ',
-                              )
-                            : localized(
-                                language,
-                                'Browse the library',
-                                'መጽሐፍትን ይመልከቱ',
-                              ),
-                      ),
-                    ),
-                    if (showSignIn)
-                      OutlinedButton(
-                        onPressed: onSignIn,
-                        child: Text(
-                          localized(
-                            language,
-                            'Log in to save progress',
-                            'እድገትን ለማስቀመጥ ይግቡ',
+                        const SizedBox(height: 10),
+                        Text(
+                          title.isEmpty ? 'Nebab' : title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                      ),
-                    OutlinedButton(
-                      onPressed: onUpload,
-                      child: Text(localized(language, 'Upload PDF', 'PDF ይጫኑ')),
+                      ],
                     ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                InkWell(
-                  onTap: onPrimary,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      BookCover(
-                        key: ValueKey('feature-$slug-$imageUrl'),
-                        api: api,
-                        database: database,
-                        accountId: accountId,
-                        bookSlug: slug,
-                        remoteUrl: imageUrl,
-                        width: 124,
-                        height: 160,
-                        fit: BoxFit.cover,
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 7),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title.isEmpty ? 'Nebab' : title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleLarge?.copyWith(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                author,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
                 ),
               ],
@@ -629,101 +574,134 @@ class _RecentBookCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final total = (book['_total_chapters'] as num?)?.toInt() ?? 0;
-    final completed = (book['_completed_count'] as num?)?.toInt() ?? 0;
-    final percent = (book['_progress_percent'] as num?)?.toInt() ?? 0;
+    final percent = ((book['_progress_percent'] ?? book['progress_percent'] ?? 0)
+            as num)
+        .toInt()
+        .clamp(0, 100);
     final slug = book['slug'] as String? ?? '';
 
-    return Material(
-      color: colors.surface,
-      borderRadius: BorderRadius.circular(16),
+    return SizedBox(
+      width: 148,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            border: Border.all(color: colors.outline),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Row(
-            children: [
-              BookCover(
-                api: api,
-                database: database,
-                accountId: accountId,
-                bookSlug: slug,
-                remoteUrl:
-                    book['cover_thumb_url'] as String? ??
-                    book['cover_url'] as String?,
-                width: 74,
-                height: 98,
-                fit: BoxFit.cover,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      localizedBookText(book, 'title', language),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
+        borderRadius: BorderRadius.circular(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            BookCover(
+              api: api,
+              database: database,
+              accountId: accountId,
+              bookSlug: slug,
+              remoteUrl:
+                  book['cover_thumb_url'] as String? ??
+                  book['cover_url'] as String?,
+              width: 148,
+              height: 192,
+              fit: BoxFit.cover,
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: percent / 100,
+                      minHeight: 10,
+                      backgroundColor: colors.surfaceContainerHighest,
+                      color: colors.primary,
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      localizedBookText(book, 'author', language),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        value: total > 0
-                            ? (completed / total).clamp(0.0, 1.0)
-                            : 0,
-                        minHeight: 7,
-                        backgroundColor: colors.surfaceContainerHighest,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      total > 0
-                          ? '$completed/$total · $percent%'
-                          : localized(
-                              language,
-                              'Reading in progress',
-                              'በንባብ ላይ',
-                            ),
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontSize: 11,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      localized(language, 'Continue reading →', 'ማንበብ ይቀጥሉ →'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.primary,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
+                const SizedBox(width: 8),
+                Text(
+                  '$percent%',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              localizedBookText(book, 'title', language),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
-            ],
-          ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NextBookShelfCard extends StatelessWidget {
+  const _NextBookShelfCard({
+    required this.api,
+    required this.database,
+    required this.accountId,
+    required this.language,
+    required this.book,
+    required this.onTap,
+  });
+
+  final MobileApiClient api;
+  final LocalDatabase database;
+  final String accountId;
+  final String language;
+  final Map<String, dynamic> book;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final slug = book['slug'] as String? ?? '';
+
+    return SizedBox(
+      width: 148,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            BookCover(
+              api: api,
+              database: database,
+              accountId: accountId,
+              bookSlug: slug,
+              remoteUrl:
+                  book['cover_thumb_url'] as String? ??
+                  book['cover_url'] as String?,
+              width: 148,
+              height: 192,
+              fit: BoxFit.cover,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              localizedBookText(book, 'title', language),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              localizedBookText(book, 'author', language),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
       ),
     );

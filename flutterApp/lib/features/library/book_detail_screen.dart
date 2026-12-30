@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -843,6 +845,16 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
       bottomNavigationBar: PlatformBottomNav(
         selectedIndex: 1,
         language: widget.language,
+        isDark: widget.isDark,
+        isPro: widget.isPro,
+        onThemeChanged: widget.onThemeChanged,
+        onLanguageChanged: widget.onLanguageChanged,
+        onOpenPro: () => unawaited(
+          launchUrl(
+            widget.api.resolveUri('/pro'),
+            mode: LaunchMode.externalApplication,
+          ),
+        ),
         onSelected: widget.onTabSelected,
       ),
     );

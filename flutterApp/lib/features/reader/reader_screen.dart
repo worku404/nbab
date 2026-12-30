@@ -101,7 +101,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   double _restoreFraction = 0;
   int _fontSizeIndex = 2;
   String _readerTheme = 'system';
-  bool _sansFont = false;
+  String _readerFontFamily = 'serif';
   bool _languageUnavailable = false;
   bool _backgroundMusicPlaying = false;
   bool _backgroundMusicLoading = false;
@@ -230,7 +230,7 @@ class _ReaderScreenState extends State<ReaderScreen>
           _readerPersonalizationError = null;
           _focusMode = false;
           _fontSizeIndex = 2;
-          _sansFont = false;
+          _readerFontFamily = 'serif';
         });
         if (readerProThemeIds.contains(_readerTheme)) {
           unawaited(_setReaderTheme('system'));
@@ -263,7 +263,9 @@ class _ReaderScreenState extends State<ReaderScreen>
         _readerPersonalizationLoaded = true;
         _focusMode = saved[0] == 'on';
         _fontSizeIndex = sizeIndex;
-        _sansFont = saved[2] == 'sans';
+        _readerFontFamily = readerFontFamilyIds.contains(saved[2])
+            ? saved[2]!
+            : 'serif';
       });
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -338,7 +340,9 @@ class _ReaderScreenState extends State<ReaderScreen>
     setState(() {
       _focusMode = allowed && saved[0] == 'on';
       _fontSizeIndex = sizeIndex;
-      _sansFont = allowed && saved[2] == 'sans';
+      _readerFontFamily = allowed && readerFontFamilyIds.contains(saved[2])
+          ? saved[2]!
+          : 'serif';
     });
   }
 
@@ -365,12 +369,14 @@ class _ReaderScreenState extends State<ReaderScreen>
     );
   }
 
-  void _setReaderFontFamily(bool useSans) {
-    if (useSans && !_readerPersonalizationAllowed) return;
-    setState(() => _sansFont = useSans);
-    unawaited(
-      _saveReaderPreference(_readerFontFamilyKey, useSans ? 'sans' : 'serif'),
-    );
+  void _setReaderFontFamily(String family) {
+    if (!readerFontFamilyIds.contains(family)) return;
+    if (readerProFontFamilyIds.contains(family) &&
+        !_readerPersonalizationAllowed) {
+      return;
+    }
+    setState(() => _readerFontFamily = family);
+    unawaited(_saveReaderPreference(_readerFontFamilyKey, family));
   }
 
   void _setFocusMode(bool enabled) {
@@ -1052,7 +1058,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         MarkdownStyleSheet.fromTheme(legacy.Theme.of(readerContext)).copyWith(
           p: TextStyle(
             color: colors.onSurface,
-            fontFamily: _sansFont ? 'sans-serif' : 'serif',
+            fontFamily: readerFontFamilyFace(_readerFontFamily),
             fontSize: 18 * _fontScale,
             height: 1.75,
           ),
@@ -1080,7 +1086,7 @@ class _ReaderScreenState extends State<ReaderScreen>
           ),
           blockquote: TextStyle(
             color: palette.quoteText,
-            fontFamily: _sansFont ? 'sans-serif' : 'serif',
+            fontFamily: readerFontFamilyFace(_readerFontFamily),
             fontSize: 18 * _fontScale,
             height: 1.75,
           ),
@@ -1112,14 +1118,14 @@ class _ReaderScreenState extends State<ReaderScreen>
           ),
           tableHead: TextStyle(
             color: palette.inkBold,
-            fontFamily: _sansFont ? 'sans-serif' : 'serif',
+            fontFamily: readerFontFamilyFace(_readerFontFamily),
             fontSize: 15 * _fontScale,
             fontWeight: FontWeight.w700,
             height: 1.45,
           ),
           tableBody: TextStyle(
             color: palette.ink,
-            fontFamily: _sansFont ? 'sans-serif' : 'serif',
+            fontFamily: readerFontFamilyFace(_readerFontFamily),
             fontSize: 15 * _fontScale,
             height: 1.45,
           ),
@@ -1848,7 +1854,7 @@ class _ReaderScreenState extends State<ReaderScreen>
             language: widget.language,
             theme: _activeReaderTheme,
             fontSizeIndex: _fontSizeIndex,
-            useSans: _sansFont,
+            fontFamily: _readerFontFamily,
             focusMode: _focusMode,
             isPro: _readerPersonalizationAllowed,
             isCheckingPro: _readerPersonalizationChecking,
@@ -1861,8 +1867,8 @@ class _ReaderScreenState extends State<ReaderScreen>
               _setReaderSize(index);
               setSheetState(() {});
             },
-            onFontSelected: (useSans) {
-              _setReaderFontFamily(useSans);
+            onFontSelected: (family) {
+              _setReaderFontFamily(family);
               setSheetState(() {});
             },
             onFocusModeSelected: (enabled) {
@@ -1901,7 +1907,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   void _resetReaderControls() {
     setState(() {
       _fontSizeIndex = 2;
-      _sansFont = false;
+      _readerFontFamily = 'serif';
       _focusMode = false;
     });
     unawaited(_setReaderTheme('system'));
