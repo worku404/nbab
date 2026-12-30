@@ -9,6 +9,7 @@ import '../../core/api/mobile_api_client.dart';
 import '../../core/books/bookmark_repository.dart';
 import '../../core/books/book_repository.dart';
 import '../../core/books/chapter_edit_service.dart';
+import '../../core/pro/pro_feature_repository.dart';
 import '../../core/storage/local_database.dart';
 import '../reader/edit_chapter_screen.dart';
 import '../reader/reader_screen.dart';
@@ -65,6 +66,7 @@ class _LibraryScreenState extends State<LibraryScreen>
   bool _loading = true;
   bool _refreshing = false;
   bool _inProgressOnly = false;
+  bool _isPro = false;
   int _selectedTab = 0;
   String? _error;
 
@@ -91,6 +93,7 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (oldWidget.accountId != widget.accountId) {
       _books = const [];
       _recentBooks = const [];
+      _isPro = false;
       _loading = true;
       _initialize();
     } else if (oldWidget.language != widget.language) {
@@ -114,6 +117,7 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (state == AppLifecycleState.resumed) {
       _refresh(showErrors: false);
       _syncPendingEdits();
+      unawaited(_loadProStatus());
     }
   }
 
@@ -124,7 +128,24 @@ class _LibraryScreenState extends State<LibraryScreen>
   Future<void> _initialize() async {
     await _loadCachedBooks();
     await _syncPendingEdits();
-    if (widget.api.isConfigured) await _refresh(showErrors: false);
+    if (widget.api.isConfigured) {
+      unawaited(_loadProStatus());
+      await _refresh(showErrors: false);
+    }
+  }
+
+  Future<void> _loadProStatus() async {
+    if (!widget.api.isConfigured || widget.username == null) {
+      if (mounted && _isPro) setState(() => _isPro = false);
+      return;
+    }
+    try {
+      final isPro = await ProFeatureRepository(api: widget.api)
+          .hasReaderFocusTools();
+      if (mounted && _isPro != isPro) setState(() => _isPro = isPro);
+    } on Exception {
+      // Leave current state unchanged if the status check fails offline.
+    }
   }
 
   Future<void> _syncPendingEdits() async {
@@ -301,6 +322,7 @@ class _LibraryScreenState extends State<LibraryScreen>
           accountId: widget.accountId,
           username: widget.username,
           book: book,
+          isPro: _isPro,
           chapterEditService: widget.chapterEditService,
           language: widget.language,
           isDark: widget.isDark,
@@ -651,6 +673,7 @@ class _LibraryScreenState extends State<LibraryScreen>
             isDark: widget.isDark,
             onThemeChanged: widget.onThemeChanged,
             accountName: widget.username,
+            isPro: _isPro,
             onOpenPro: _openProComparison,
             onSignIn: () => unawaited(widget.onSignIn()),
             onSignOut: _logout,

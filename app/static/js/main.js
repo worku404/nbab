@@ -1162,8 +1162,46 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  // --- More reading actions menu ---
+  const readerMoreWrap = document.getElementById("reader-more-wrap");
+  const readerMoreToggle = document.getElementById("reader-more-toggle");
+  const readerMoreMenu = document.getElementById("reader-more-menu");
+
+  function closeReaderMoreMenu() {
+    if (!readerMoreMenu || !readerMoreToggle) return;
+    readerMoreMenu.classList.add("hidden");
+    readerMoreToggle.setAttribute("aria-expanded", "false");
+  }
+
+  if (readerMoreToggle && readerMoreMenu) {
+    readerMoreToggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const willOpen = readerMoreMenu.classList.contains("hidden");
+      readerMoreMenu.classList.toggle("hidden", !willOpen);
+      readerMoreToggle.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    });
+
+    document.addEventListener("click", (event) => {
+      if (
+        !readerMoreMenu.classList.contains("hidden") &&
+        readerMoreWrap &&
+        !readerMoreWrap.contains(event.target)
+      ) {
+        closeReaderMoreMenu();
+      }
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !readerMoreMenu.classList.contains("hidden")) {
+        closeReaderMoreMenu();
+        readerMoreToggle.focus();
+      }
+    });
+  }
+
   // --- Share ---
   shareBtn.addEventListener("click", () => {
+    closeReaderMoreMenu();
     const shareUrl = `${window.location.origin}/books/${bookSlug}/read?chapter=${currentChapterId}`;
     const activeBookTitle = currentLang === "en" ? bookTitleEn : bookTitleAm;
     if (navigator.share) {

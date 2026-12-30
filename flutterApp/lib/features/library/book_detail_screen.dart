@@ -19,6 +19,7 @@ class BookDetailScreen extends StatefulWidget {
     required this.accountId,
     required this.username,
     required this.book,
+    this.isPro = false,
     required this.chapterEditService,
     required this.language,
     required this.isDark,
@@ -35,6 +36,7 @@ class BookDetailScreen extends StatefulWidget {
   final String accountId;
   final String? username;
   final Map<String, dynamic> book;
+  final bool isPro;
   final ChapterEditService chapterEditService;
   final String language;
   final bool isDark;
@@ -354,6 +356,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
             isDark: widget.isDark,
             onThemeChanged: widget.onThemeChanged,
             accountName: widget.username,
+            isPro: widget.isPro,
             onOpenPro: _openProComparison,
             onSignIn: widget.onSignIn,
             onSignOut: widget.onSignOut,

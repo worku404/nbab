@@ -18,6 +18,7 @@ class PlatformHeader extends StatelessWidget {
     required this.onThemeChanged,
     required this.accountName,
     required this.onOpenPro,
+    this.isPro = false,
     required this.onSignIn,
     required this.onSignOut,
     super.key,
@@ -29,6 +30,7 @@ class PlatformHeader extends StatelessWidget {
   final VoidCallback onThemeChanged;
   final String? accountName;
   final VoidCallback onOpenPro;
+  final bool isPro;
   final VoidCallback onSignIn;
   final VoidCallback onSignOut;
 
@@ -76,19 +78,21 @@ class PlatformHeader extends StatelessWidget {
               ),
             ],
             const Spacer(),
-            FilledButton.tonal(
-              onPressed: onOpenPro,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(54, 38),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                textStyle: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.2,
+            if (!isPro) ...[
+              FilledButton.tonal(
+                onPressed: onOpenPro,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(54, 38),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  textStyle: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.2,
+                  ),
                 ),
+                child: const Text('Pro'),
               ),
-              child: const Text('Pro'),
-            ),
-            const SizedBox(width: 4),
+              const SizedBox(width: 4),
+            ],
             _LanguageSelector(language: language, onChanged: onLanguageChanged),
             const SizedBox(width: 8),
             PopupMenuButton<String>(
