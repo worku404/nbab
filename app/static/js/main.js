@@ -10,6 +10,13 @@ document.addEventListener("DOMContentLoaded", () => {
     let activeTarget = null;
     let showTimer = 0;
     let hideTimer = 0;
+    const mobileOrTouchQuery = window.matchMedia(
+      "(hover: none), (pointer: coarse), (max-width: 767px)",
+    );
+
+    function isTooltipDisabled() {
+      return mobileOrTouchQuery.matches;
+    }
 
     function upgradeTitle(element) {
       if (!(element instanceof Element)) return;
@@ -55,6 +62,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function showTooltip(target) {
       if (
+        isTooltipDisabled() ||
         !target.isConnected ||
         !target.dataset.tooltip ||
         !target.dataset.tooltip.trim()
@@ -107,7 +115,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     document.addEventListener("pointerover", (event) => {
-      if (event.pointerType === "touch") return;
+      if (event.pointerType === "touch" || isTooltipDisabled()) return;
       const target = tooltipTarget(event.target);
       if (
         !target ||
@@ -133,6 +141,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     document.addEventListener("focusin", (event) => {
+      if (isTooltipDisabled()) return;
       const target = tooltipTarget(event.target);
       if (!target) return;
       dismissTooltip();

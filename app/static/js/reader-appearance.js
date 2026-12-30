@@ -1,23 +1,29 @@
 const FONT_SIZES = [0.98, 1.06, 1.14, 1.24, 1.36];
 const DEFAULTS = { font: "serif", focus: "off" };
 const SETTINGS = {
-  font: { key: "nebab_reader_font_family", attribute: "readerFont", values: ["serif", "sans"] },
+  font: { key: "nebab_reader_font_family", attribute: "readerFont", values: ["serif", "sans", "editorial", "humanist"] },
   focus: { key: "nebab_reader_focus_mode", attribute: "readerFocus", values: ["off", "on"], requiresPro: true },
 };
 
 const COPY = {
   en: {
     settings: "Reading controls", title: "Make reading yours", pageTab: "Page", fontsTab: "Fonts", sizeTab: "Size",
-    light: "Linen", dark: "Ink", twilight: "Twilight", aurora: "Aurora", ember: "Ember", camellia: "Camellia", midnight: "Midnight", preview: "Quiet reading",
+    light: "Linen", dark: "Ink", twilight: "Twilight", aurora: "Aurora", ember: "Ember", camellia: "Camellia", midnight: "Midnight",
+    previewKicker: "Chapter 1", previewHeading: "The Quiet Hour", previewBody: "Words settle on the page, clear and unhurried.",
     paper: "Page theme", focus: "Focus mode", turnOn: "Turn on", turnOff: "Turn off", font: "Typeface",
-    serif: "Serif", sans: "Sans-serif", serifPreview: "Traditional book lettering", sansPreview: "Clean, modern lettering · Pro",
+    serif: "Serif", sans: "Sans-serif", editorial: "Editorial", humanist: "Humanist",
+    serifPreview: "Traditional book lettering", sansPreview: "Clean, modern lettering · Pro",
+    editorialPreview: "Modern e-reader serif · Pro", humanistPreview: "Warm reading sans · Pro",
     textSize: "Text size", reset: "Reset reading controls", close: "Close reading controls",
   },
   am: {
     settings: "የንባብ ቅንብሮች", title: "ንባብዎን ያስተካክሉ", pageTab: "ገጽ", fontsTab: "ፊደል", sizeTab: "መጠን",
-    light: "ሊነን", dark: "ቀለም", twilight: "ትዋላይት", aurora: "አውሮራ", ember: "እምበር", camellia: "ካሜሊያ", midnight: "ሚድናይት", preview: "ጸጥ ንባብ",
+    light: "ሊነን", dark: "ቀለም", twilight: "ትዋላይት", aurora: "አውሮራ", ember: "እምበር", camellia: "ካሜሊያ", midnight: "ሚድናይት",
+    previewKicker: "ምዕራፍ 1", previewHeading: "ጸጥታ የሰፈነበት ንባብ", previewBody: "ቃላት በገጹ ላይ በግልጽ እና በእርጋታ ይቀመጣሉ።",
     paper: "የገጽ ገጽታ", focus: "የትኩረት ሁኔታ", turnOn: "አብራ", turnOff: "አጥፋ", font: "የፊደል ቅርጽ",
-    serif: "ሰሪፍ", sans: "ሳንስ-ሰሪፍ", serifPreview: "ባህላዊ የመጽሐፍ ፊደል", sansPreview: "ንጹሕ ዘመናዊ ፊደል · Pro",
+    serif: "ሰሪፍ", sans: "ሳንስ-ሰሪፍ", editorial: "መጽሐፋዊ", humanist: "ሂውማኒስት",
+    serifPreview: "ባህላዊ የመጽሐፍ ፊደል", sansPreview: "ንጹሕ ዘመናዊ ፊደል · Pro",
+    editorialPreview: "ዘመናዊ የመጽሐፍ ሰሪፍ · Pro", humanistPreview: "ግልጽ የንባብ ፊደል · Pro",
     textSize: "የጽሑፍ መጠን", reset: "ቅንብሮችን መልስ", close: "ዝጋ",
   },
 };
@@ -53,6 +59,11 @@ function persist(key, value) {
 }
 
 function redirectToPro() {
+  if (typeof window.openNebabProModal === "function") {
+    close();
+    window.openNebabProModal();
+    return;
+  }
   if (proRedirectStarted) return;
   proRedirectStarted = true;
   window.location.assign("/pro");
@@ -70,7 +81,7 @@ function setFontSize(index) {
 function setSetting(name, value) {
   const setting = SETTINGS[name];
   if (!setting || !setting.values.includes(value)) return;
-  if ((setting.requiresPro && !proEnabled) || (name === "font" && value === "sans" && !proEnabled)) return redirectToPro();
+  if ((setting.requiresPro && !proEnabled) || (name === "font" && value !== "serif" && !proEnabled)) return redirectToPro();
   values[name] = value;
   document.documentElement.dataset[setting.attribute] = value;
   if (name === "focus" && value === "on") {

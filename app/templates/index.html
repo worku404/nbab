@@ -61,7 +61,7 @@
                         [
                             "nebab_reader_font_family",
                             "readerFont",
-                            ["serif", "sans"],
+                            ["serif", "sans", "editorial", "humanist"],
                             "serif",
                             readerPersonalizationEnabled,
                         ],
@@ -87,7 +87,17 @@
 
         <meta name="reader-appearance-pro" content="{{ 'true' if reader_personalization_enabled else 'false' }}" />
 
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link
+            rel="stylesheet"
+            href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400..600;1,7..72,400..600&family=Noto+Sans+Ethiopic:wght@400;500;600&family=Noto+Serif+Ethiopic:wght@400;500;600&family=Source+Sans+3:ital,wght@0,400..600;1,400..600&display=swap"
+        />
 
+        <link
+            rel="stylesheet"
+            href="{{ url_for('static', filename='css/tokens.css', v='1.0.0') }}"
+        />
         <link
             rel="stylesheet"
             href="{{ url_for('static', filename='css/style.css', v='4.4.0') }}"
@@ -921,6 +931,8 @@
             </svg>
         </button>
 
+        {% include "_pro_modal.html" %}
+        <script defer src="{{ url_for('static', filename='js/pro-modal.js', v='1.0.0') }}"></script>
         <script defer src="{{ url_for('static', filename='js/reader-chapter-stream.js', v='1.0.1') }}"></script>
         <script defer src="{{ url_for('static', filename='js/reader-bookmarks.js', v='1.0.0') }}"></script>
         <script defer src="{{ url_for('static', filename='js/main.js', v='3.12.2') }}"></script>

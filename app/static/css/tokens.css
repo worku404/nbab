@@ -1,0 +1,235 @@
+/* ==========================================================================
+   NEBAB (ንባብ) — Design Tokens (Single Source of Truth)
+   Surfaces, inks, accents, typography, elevation, geometry, and theme previews.
+   ========================================================================== */
+
+:root {
+    color-scheme: light;
+
+    /* Core surfaces — warm uncoated archival book stock */
+    --paper: #f7f3eb;
+    --paper-raised: #fffcf7;
+    --paper-sunk: #ece4d5;
+    --paper-tint: #f2ece0;
+    --spine: #efe8da;
+
+    /* Typography inks */
+    --ink: #1e1915;
+    --ink-soft: #4f453b;
+    --ink-faint: #7b6e60;
+    --ink-muted: #5c5044;
+    --ink-heading: #38251c;
+    --ink-bold: #241a14;
+    --ink-italic: #60483b;
+
+    /* Letterpress hairline rules */
+    --rule: #dfd5c5;
+    --rule-strong: #c6b9a3;
+
+    /* Signature accent */
+    --lapis: #b53d24;
+    --lapis-strong: #922d18;
+    --on-lapis: #fffdf9;
+    --lapis-wash: rgba(181, 61, 36, 0.09);
+    --lapis-ring: rgba(181, 61, 36, 0.24);
+
+    /* Earned / Milestone accent — Highland Antique Brass */
+    --gilt: #8a6518;
+    --gilt-wash: rgba(138, 101, 24, 0.12);
+    --on-gilt: #fffdf8;
+
+    /* Botanical status accents */
+    --sage: #2c6e49;
+    --sage-wash: rgba(44, 110, 73, 0.11);
+    --heart: #b83249;
+    --heart-wash: rgba(184, 50, 73, 0.1);
+    --danger: #b42318;
+    --danger-wash: rgba(180, 35, 24, 0.08);
+
+    /* Elevation & scrim */
+    --scrim: rgba(24, 18, 13, 0.52);
+    --shadow-card:
+        0 2px 10px -4px rgba(38, 28, 18, 0.09), 0 1px 2px rgba(38, 28, 18, 0.05);
+    --shadow-float:
+        0 18px 44px -16px rgba(28, 20, 12, 0.28),
+        0 4px 12px rgba(28, 20, 12, 0.08);
+    --shadow-book:
+        6px 10px 22px -8px rgba(32, 22, 12, 0.28),
+        2px 3px 6px rgba(32, 22, 12, 0.12);
+    --shadow-press: 0 1px 2px rgba(32, 22, 12, 0.08);
+
+    /* Subtle tactile paper grain (pure inline SVG, zero external request) */
+    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E");
+
+    /* Typography stacks */
+    --font-display: Georgia, "Times New Roman", serif;
+    --font-read: Georgia, "Times New Roman", serif;
+    --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+
+    /* Dynamic reader controls */
+    --reader-font-family: var(--font-read);
+    --reader-font-size: 1.14rem;
+    --reader-line-height: 1.9;
+    --reader-measure: 42rem;
+    --reader-background-image: none;
+    --reader-link: var(--lapis);
+    --reader-code-bg: var(--paper-raised);
+    --reader-code-ink: var(--ink);
+    --reader-code-border: var(--rule);
+
+    /* Geometry */
+    --sidebar-width: 296px;
+    --header-height: 64px;
+    --measure: var(--reader-measure);
+    --radius-s: 8px;
+    --radius-m: 12px;
+    --radius-l: 18px;
+    --radius-pill: 999px;
+
+    /* Motion */
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --t: 180ms var(--ease);
+}
+
+/* Reader typeface presets */
+:root[data-reader-font="sans"] {
+    --reader-font-family:
+        "Menbere", "Noto Sans Ethiopic", "Noto Serif Ethiopic", Arial,
+        sans-serif;
+}
+
+:root[data-reader-font="editorial"] {
+    --reader-font-family:
+        "Literata", "Noto Serif Ethiopic", Georgia, serif;
+}
+
+:root[data-reader-font="humanist"] {
+    --reader-font-family:
+        "Source Sans 3", "Noto Sans Ethiopic", system-ui, sans-serif;
+}
+
+/* Legacy sepia setting remains available to the platform-wide theme toggle. */
+[data-theme="sepia"] {
+    color-scheme: light;
+    --paper: #efe4ce;
+    --paper-raised: #f7eedb;
+    --paper-sunk: #e2d3b6;
+    --paper-tint: #e9dec5;
+    --spine: #e6d8bc;
+    --ink: #2a1f14;
+    --ink-soft: #594633;
+    --ink-faint: #7e6952;
+    --ink-muted: #65513c;
+    --rule: #d3c2a3;
+    --rule-strong: #b9a37f;
+    --lapis: #9e341d;
+    --lapis-strong: #7e2613;
+    --on-lapis: #fffbf3;
+    --lapis-wash: rgba(158, 52, 29, 0.11);
+    --lapis-ring: rgba(158, 52, 29, 0.26);
+    --gilt: #7c5810;
+    --gilt-wash: rgba(124, 88, 16, 0.14);
+}
+
+/* Dark ("Ink") base tokens */
+[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #14110f;
+    --paper-raised: #1c1815;
+    --paper-sunk: #26201c;
+    --paper-tint: #181411;
+    --spine: #100e0c;
+    --ink: #f2ece1;
+    --ink-soft: #c4b9aa;
+    --ink-faint: #8f8476;
+    --ink-muted: #aea293;
+    --ink-heading: #ebcfae;
+    --rule: #2e2721;
+    --rule-strong: #433930;
+
+    --lapis: #e46b4f;
+    --lapis-strong: #f08268;
+    --on-lapis: #180b08;
+    --lapis-wash: rgba(228, 107, 79, 0.14);
+    --lapis-ring: rgba(228, 107, 79, 0.3);
+
+    --gilt: #dfb35b;
+    --gilt-wash: rgba(223, 179, 91, 0.15);
+    --on-gilt: #1c1507;
+
+    --sage: #6ec494;
+    --sage-wash: rgba(110, 196, 148, 0.14);
+    --heart: #f0738a;
+    --heart-wash: rgba(240, 115, 138, 0.14);
+    --danger: #f97a70;
+    --danger-wash: rgba(249, 122, 112, 0.12);
+
+    --scrim: rgba(0, 0, 0, 0.68);
+    --shadow-card: 0 4px 16px -6px rgba(0, 0, 0, 0.45);
+    --shadow-float:
+        0 22px 48px -16px rgba(0, 0, 0, 0.72), 0 4px 14px rgba(0, 0, 0, 0.38);
+    --shadow-book: 8px 14px 28px -8px rgba(0, 0, 0, 0.65);
+    --shadow-press: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+/* Theme preview card tokens (shared across all selectable themes) */
+[data-preview-theme="linen"] {
+    --preview-paper: #f7f3eb;
+    --preview-ink: #1e1915;
+    --preview-heading: #38251c;
+    --preview-accent: #b53d24;
+    --preview-rule: #dfd5c5;
+}
+
+[data-preview-theme="ink"] {
+    --preview-paper: #14110f;
+    --preview-ink: #e4ddd0;
+    --preview-heading: #ebcfae;
+    --preview-accent: #e46b4f;
+    --preview-rule: #2e2721;
+}
+
+[data-preview-theme="twilight"] {
+    --preview-paper: #171925;
+    --preview-ink: #dedbe9;
+    --preview-heading: #ece3cc;
+    --preview-accent: #b6a8e8;
+    --preview-rule: #383b4a;
+    --preview-bg: url("/static/images/themes/twilight-mobile.svg");
+}
+
+[data-preview-theme="aurora"] {
+    --preview-paper: #0b1220;
+    --preview-ink: #dce8f2;
+    --preview-heading: #e8f6f5;
+    --preview-accent: #5eead4;
+    --preview-rule: #24344d;
+    --preview-bg: url("/static/images/themes/aurora-mobile.svg");
+}
+
+[data-preview-theme="ember"] {
+    --preview-paper: #170f16;
+    --preview-ink: #efe2dc;
+    --preview-heading: #fce9cc;
+    --preview-accent: #f7a96c;
+    --preview-rule: #422b38;
+    --preview-bg: url("/static/images/themes/ember-mobile.svg");
+}
+
+[data-preview-theme="camellia"] {
+    --preview-paper: #faf7f2;
+    --preview-ink: #26232b;
+    --preview-heading: #1d1924;
+    --preview-accent: #4f6ec4;
+    --preview-rule: #dfd6ca;
+    --preview-bg: url("/static/images/themes/camellia-mobile.svg");
+}
+
+[data-preview-theme="midnight"] {
+    --preview-paper: #050914;
+    --preview-ink: #dce6f2;
+    --preview-heading: #e8edff;
+    --preview-accent: #8ea9ff;
+    --preview-rule: #26334f;
+    --preview-bg: url("/static/images/themes/midnight-mobile.svg");
+}

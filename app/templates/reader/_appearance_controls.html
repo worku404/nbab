@@ -26,7 +26,18 @@
         <div class="theme-swatches" aria-label="Page themes">
             {% for theme_id, theme_name in [('light', 'Linen'), ('dark', 'Ink'), ('twilight', 'Twilight'), ('aurora', 'Aurora'), ('ember', 'Ember'), ('camellia', 'Camellia'), ('midnight', 'Midnight')] %}
             <button type="button" class="theme-swatch-btn{% if theme_id not in ('light', 'dark', 'twilight') and not reader_personalization_enabled %} is-pro-locked{% endif %}" data-set-theme="{{ theme_id }}"{% if theme_id not in ('light', 'dark', 'twilight') and not reader_personalization_enabled %} data-pro-required="true"{% endif %} aria-pressed="false" aria-label="{{ theme_name }}{% if theme_id not in ('light', 'dark', 'twilight') and not reader_personalization_enabled %} · Pro{% endif %}">
-                <span class="theme-preview" data-preview-theme="{{ 'linen' if theme_id == 'light' else 'ink' if theme_id == 'dark' else theme_id }}" aria-hidden="true"><strong>Aa</strong><span data-appearance-i18n="preview">Quiet reading</span></span>
+                <span class="theme-preview" data-preview-theme="{{ 'linen' if theme_id == 'light' else 'ink' if theme_id == 'dark' else theme_id }}" aria-hidden="true">
+                    <span class="theme-preview-kicker" data-appearance-i18n="previewKicker">Chapter 1</span>
+                    <strong class="theme-preview-heading" data-appearance-i18n="previewHeading">The Quiet Hour</strong>
+                    <span class="theme-preview-rule"></span>
+                    <span class="theme-preview-body" data-appearance-i18n="previewBody">Words settle on the page, clear and unhurried.</span>
+                    <span class="theme-preview-palette">
+                        <span class="theme-preview-dot theme-preview-dot-paper"></span>
+                        <span class="theme-preview-dot theme-preview-dot-heading"></span>
+                        <span class="theme-preview-dot theme-preview-dot-ink"></span>
+                        <span class="theme-preview-dot theme-preview-dot-accent"></span>
+                    </span>
+                </span>
                 <span class="theme-name"><span data-appearance-i18n="{{ theme_id }}">{{ theme_name }}</span>{% if theme_id not in ('light', 'dark', 'twilight') and not reader_personalization_enabled %}<small class="pro-lock-tag">Pro</small>{% endif %}</span>
             </button>
             {% endfor %}
@@ -42,12 +53,23 @@
 <section class="appearance-panel" role="tabpanel" id="appearance-panel-fonts" aria-labelledby="appearance-tab-fonts" data-appearance-panel="fonts" hidden>
     <span class="appearance-label" data-appearance-i18n="font">Typeface</span>
     <div class="appearance-font-options">
-        <button type="button" class="appearance-font-card" data-appearance-setting="font" data-value="serif" aria-pressed="false">
-            <span class="font-sample font-sample-serif">Aa</span><span class="font-choice-label"><strong data-appearance-i18n="serif">Serif</strong><small data-appearance-i18n="serifPreview">Traditional book lettering</small></span>
+        {% for font_id, font_title_key, font_title, is_pro in [
+            ('serif', 'serif', 'Serif', false),
+            ('sans', 'sans', 'Sans-serif', true),
+            ('editorial', 'editorial', 'Editorial', true),
+            ('humanist', 'humanist', 'Humanist', true)
+        ] %}
+        <button type="button" class="appearance-font-card{% if is_pro and not reader_personalization_enabled %} is-pro-locked{% endif %}" data-appearance-setting="font" data-value="{{ font_id }}"{% if is_pro and not reader_personalization_enabled %} data-pro-required="true"{% endif %} aria-pressed="false">
+            <span class="font-specimen font-specimen-{{ font_id }}" aria-hidden="true">
+                <span class="font-specimen-heading" data-appearance-i18n="previewHeading">The Quiet Hour</span>
+                <span class="font-specimen-body" data-appearance-i18n="previewBody">Words settle on the page, clear and unhurried.</span>
+            </span>
+            <span class="font-card-head">
+                <strong data-appearance-i18n="{{ font_title_key }}">{{ font_title }}</strong>
+                {% if is_pro and not reader_personalization_enabled %}<small class="pro-lock-tag">Pro</small>{% endif %}
+            </span>
         </button>
-        <button type="button" class="appearance-font-card{% if not reader_personalization_enabled %} is-pro-locked{% endif %}" data-appearance-setting="font" data-value="sans"{% if not reader_personalization_enabled %} data-pro-required="true"{% endif %} aria-pressed="false">
-            <span class="font-sample font-sample-sans">Aa</span><span class="font-choice-label"><strong data-appearance-i18n="sans">Sans-serif</strong><small data-appearance-i18n="sansPreview">Clean, modern lettering</small></span>{% if not reader_personalization_enabled %}<small class="pro-lock-tag">Pro</small>{% endif %}
-        </button>
+        {% endfor %}
     </div>
 </section>
 
