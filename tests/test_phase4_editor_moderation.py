@@ -299,14 +299,6 @@ def test_delete_book_cleans_storage_records_history_and_quota(phase4_app):
             "INSERT INTO chapter_progress (username, book_slug, chapter_id) VALUES (?, ?, ?)",
             ("alice", "alice-draft", 1),
         ).close()
-        phase4_app.db_service.execute(
-            "INSERT INTO chapter_likes (book_slug, chapter_id, like_count) VALUES (?, ?, ?)",
-            ("alice-draft", 1, 1),
-        ).close()
-        phase4_app.db_service.execute(
-            "INSERT INTO user_chapter_likes (username, book_slug, chapter_id) VALUES (?, ?, ?)",
-            ("alice", "alice-draft", 1),
-        ).close()
         phase4_app.db_service.commit()
         assert phase4_app.pdf_job_repository.count_recent_jobs("alice") == 1
         assert len(phase4_app.pdf_job_repository.list_user_jobs("alice")) == 1
@@ -334,8 +326,6 @@ def test_delete_book_cleans_storage_records_history_and_quota(phase4_app):
             "book_likes",
             "user_book_likes",
             "chapter_progress",
-            "chapter_likes",
-            "user_chapter_likes",
             "book_chapters",
         ):
             cur = phase4_app.db_service.execute(

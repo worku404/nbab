@@ -238,8 +238,6 @@ document.addEventListener("DOMContentLoaded", () => {
   let viewLawBody = document.getElementById("view-law-body");
   const readerChapters = document.getElementById("reader-chapters");
 
-  const likeBtn = document.getElementById("like-btn");
-  const likesCountEl = document.getElementById("likes-count");
   const shareBtn = document.getElementById("share-btn");
   const shareBtnText = document.getElementById("share-btn-text");
   const toast = document.getElementById("toast-notification");
@@ -1065,9 +1063,7 @@ document.addEventListener("DOMContentLoaded", () => {
       typeof data.format !== "string" ||
       typeof data.language !== "string" ||
       typeof data.exact_language !== "boolean" ||
-      (typeof data.body_html !== "string" && data.body_html !== null) ||
-      !Number.isInteger(data.likes) ||
-      typeof data.liked !== "boolean"
+      (typeof data.body_html !== "string" && data.body_html !== null)
     ) {
       throw new Error(
         `Chapter ${chapterId} response is missing required reader data.`,
@@ -1140,11 +1136,6 @@ document.addEventListener("DOMContentLoaded", () => {
       data.exact_language === false || data.language_unavailable === true,
     );
     chapter.dataset.hasBody = String(Boolean(data.body));
-    if (Number.isInteger(data.likes))
-      chapter.dataset.likes = String(data.likes);
-    if (typeof data.liked === "boolean")
-      chapter.dataset.liked = String(data.liked);
-
     const header = document.createElement("header");
     header.className = "reader-header";
     const label = document.createElement("span");
@@ -1239,10 +1230,6 @@ document.addEventListener("DOMContentLoaded", () => {
       if (active) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     });
-    if (chapter.dataset.likes !== undefined)
-      likesCountEl.textContent = chapter.dataset.likes;
-    if (chapter.dataset.liked !== undefined)
-      likeBtn.classList.toggle("liked", chapter.dataset.liked === "true");
     updateChapterCompletionStatus();
     updateReadProgress();
     if (changed) chapterStream.onActiveChapterChanged(chapterId);
@@ -1295,58 +1282,6 @@ document.addEventListener("DOMContentLoaded", () => {
       if (loadingDot) loadingDot.classList.remove("loading");
     }
   }
-
-  // --- Likes API ---
-  likeBtn.addEventListener("click", async () => {
-    if (!isLoggedIn) {
-      showToast(
-        currentLang === "en"
-          ? "Please log in to like this chapter"
-          : "ይህንን ክፍል ለመውደድ እባክዎ ይግቡ",
-      );
-      openAuthModal();
-      return;
-    }
-    try {
-      const response = await fetch(
-        `/api/books/${bookSlug}/chapters/${currentChapterId}/like`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-        },
-      );
-      if (response.status === 401) {
-        isLoggedIn = false;
-        renderUserProgressContainer();
-        openAuthModal();
-        return;
-      }
-      if (!response.ok) throw new Error("Failed to toggle like");
-      const data = await response.json();
-      likesCountEl.textContent = data.likes;
-      likeBtn.classList.toggle("liked", Boolean(data.liked));
-      const activeChapter = readerChapters.querySelector(
-        '.reader-chapter[data-chapter-id="' + currentChapterId + '"]',
-      );
-      if (activeChapter) {
-        activeChapter.dataset.likes = String(data.likes);
-        activeChapter.dataset.liked = String(Boolean(data.liked));
-      }
-      showToast(
-        data.liked
-          ? currentLang === "en"
-            ? "Liked!"
-            : "ወድደውታል!"
-          : currentLang === "en"
-            ? "Like removed"
-            : "ምርጫዎን ሰርዘዋል",
-      );
-    } catch (error) {
-      showToast(
-        currentLang === "en" ? "Failed to update like" : "ምርጫ ማዘመን አልተቻለም",
-      );
-    }
-  });
 
   if (backgroundMusicBtn && backgroundMusicPlayer) {
     backgroundMusicBtn.addEventListener("click", toggleBackgroundMusic);
@@ -1721,7 +1656,6 @@ document.addEventListener("DOMContentLoaded", () => {
           completedChapters = new Set(progressData.completed_chapters || []);
         }
         renderUserProgressContainer();
-        refreshCurrentLawLikes();
         closeAuthModal();
         showToast("በስኬት ገብተዋል! (Logged in successfully!)");
         loginForm.reset();
@@ -1757,7 +1691,6 @@ document.addEventListener("DOMContentLoaded", () => {
         username = data.username;
         completedChapters = new Set();
         renderUserProgressContainer();
-        refreshCurrentLawLikes();
         closeAuthModal();
         showToast("አካውንትዎ በስኬት ተፈጥሯል! (Account created!)");
         registerForm.reset();
@@ -1770,26 +1703,12 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  async function refreshCurrentLawLikes() {
-    try {
-      const response = await fetch(
-        `/api/books/${bookSlug}/chapters/${currentChapterId}?lang=${currentLang}`,
-      );
-      if (response.ok) {
-        const data = await response.json();
-        likesCountEl.textContent = data.likes;
-        likeBtn.classList.toggle("liked", Boolean(data.liked));
-      }
-    } catch (_) {}
-  }
-
   async function handleLogout() {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
       isLoggedIn = false;
       username = "";
       completedChapters = new Set();
-      likeBtn.classList.remove("liked");
       renderUserProgressContainer();
       showToast("ወጥተዋል! (Logged out)");
     } catch (_) {

@@ -1,4 +1,4 @@
-"""Reader engagement APIs: chapter/book likes and reading progress tracking."""
+"""Book likes and reading progress APIs."""
 
 from __future__ import annotations
 
@@ -61,31 +61,6 @@ def update_bookmark_api(slug, chapter_id):
         'book_slug': slug,
         'chapter_id': chapter_id,
         'bookmarked': bookmarked,
-    })
-
-
-@bp.route('/api/books/<slug>/chapters/<int:chapter_id>/like', methods=['POST'])
-def like_book_chapter_api(slug, chapter_id):
-    db_available, username, is_admin = _viewer_context()
-    if not db_available:
-        return jsonify({'error': 'የውሂብ ጎታው መስመር ላይ አይደለም። (Database is offline. Liking is temporarily unavailable.)'}), 503
-
-    chapter = current_app.book_service.get_chapter(
-        slug, chapter_id, viewer_username=username, is_admin=is_admin
-    )
-    if not chapter:
-        return jsonify({'error': 'Section not found'}), 404
-
-    if not username:
-        return jsonify({
-            'error': 'ሕጉን ለመውደድ እባክዎ ይግቡ (Please log in to like this law.)',
-            'auth_required': True
-        }), 401
-
-    likes_count, is_liked = current_app.likes_service.toggle_like(username, chapter_id, book_slug=slug)
-    return jsonify({
-        'likes': likes_count,
-        'liked': is_liked
     })
 
 

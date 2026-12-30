@@ -45,32 +45,8 @@ def _add_column_if_missing(
 
 def run_migrations(cursor: Any, *, is_postgres: bool) -> None:
     """Apply all unapplied schema migrations in order."""
-    # One-time idempotent backfill of legacy single-book 48-Laws records
+    # One-time idempotent backfill of legacy single-book reading progress
     if not _migration_applied(cursor, "v2_multibook_backfill"):
-        if _table_exists(cursor, "section_likes", is_postgres=is_postgres):
-            if is_postgres:
-                cursor.execute("""
-                    INSERT INTO chapter_likes (book_slug, chapter_id, like_count)
-                    SELECT 'the-48-laws-of-power', section_id, like_count FROM section_likes
-                    ON CONFLICT (book_slug, chapter_id) DO NOTHING
-                """)
-            else:
-                cursor.execute("""
-                    INSERT OR IGNORE INTO chapter_likes (book_slug, chapter_id, like_count)
-                    SELECT 'the-48-laws-of-power', section_id, like_count FROM section_likes
-                """)
-        if _table_exists(cursor, "user_likes", is_postgres=is_postgres):
-            if is_postgres:
-                cursor.execute("""
-                    INSERT INTO user_chapter_likes (username, book_slug, chapter_id, created_at)
-                    SELECT username, 'the-48-laws-of-power', section_id, created_at FROM user_likes
-                    ON CONFLICT (username, book_slug, chapter_id) DO NOTHING
-                """)
-            else:
-                cursor.execute("""
-                    INSERT OR IGNORE INTO user_chapter_likes (username, book_slug, chapter_id, created_at)
-                    SELECT username, 'the-48-laws-of-power', section_id, created_at FROM user_likes
-                """)
         if _table_exists(cursor, "user_progress", is_postgres=is_postgres):
             if is_postgres:
                 cursor.execute("""
@@ -348,3 +324,8 @@ def run_migrations(cursor: Any, *, is_postgres: bool) -> None:
             ON user_bookmarks (username, created_at DESC)
         """)
         _record_migration(cursor, "v15_user_bookmarks")
+
+    if not _migration_applied(cursor, "v16_remove_chapter_likes"):
+        cursor.execute("DROP TABLE IF EXISTS user_chapter_likes")
+        cursor.execute("DROP TABLE IF EXISTS chapter_likes")
+        _record_migration(cursor, "v16_remove_chapter_likes")

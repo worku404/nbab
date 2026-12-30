@@ -76,16 +76,6 @@ def read_book(slug):
         # Update last_read_at and last_chapter_id if already enrolled
         current_app.user_service.touch_book_activity(username, slug, chapter_id)
 
-    if db_available and username:
-        likes_count = current_app.likes_service.get_likes(chapter_id, book_slug=slug)
-        has_liked = current_app.likes_service.has_liked(username, chapter_id, book_slug=slug)
-    elif db_available:
-        likes_count = current_app.likes_service.get_likes(chapter_id, book_slug=slug)
-        has_liked = False
-    else:
-        likes_count = 0
-        has_liked = False
-
     book_meta = {
         'slug': slug,
         'title_en': book['title_en'],
@@ -102,8 +92,6 @@ def read_book(slug):
         book=book_meta,
         sections=sections,
         active_section=active_section,
-        likes_count=likes_count,
-        has_liked=has_liked,
         username=username,
         completed_chapters=completed_chapters,
         bookmarked_chapter_ids=bookmarked_chapter_ids,
@@ -138,15 +126,7 @@ def _chapter_json_payload(slug: str, chapter_id: int, lang: str):
             }), 404
         return jsonify({'error': 'Chapter not found.', 'code': 'CHAPTER_NOT_FOUND'}), 404
     if db_available and username:
-        likes_count = current_app.likes_service.get_likes(chapter_id, book_slug=slug)
-        has_liked = current_app.likes_service.has_liked(username, chapter_id, book_slug=slug)
         current_app.user_service.touch_book_activity(username, slug, chapter_id)
-    elif db_available:
-        likes_count = current_app.likes_service.get_likes(chapter_id, book_slug=slug)
-        has_liked = False
-    else:
-        likes_count = 0
-        has_liked = False
 
     payload = {
         'id': chapter['id'],
@@ -159,8 +139,6 @@ def _chapter_json_payload(slug: str, chapter_id: int, lang: str):
         'language': chapter['language'],
         'exact_language': chapter.get('exact_language', True),
         'available_languages': book.get('languages', []),
-        'likes': likes_count,
-        'liked': has_liked,
         'reading_seconds': chapter.get('reading_seconds', 0)
     }
     revision = hashlib.sha256(

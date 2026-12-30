@@ -57,24 +57,6 @@ def ensure_base_schema(cursor: Any, *, is_postgres: bool) -> None:
             )
         """)
         cursor.execute("""
-            CREATE TABLE IF NOT EXISTS chapter_likes (
-                book_slug VARCHAR(120) NOT NULL,
-                chapter_id INTEGER NOT NULL,
-                like_count INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (book_slug, chapter_id)
-            )
-        """)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS user_chapter_likes (
-                username VARCHAR(255) NOT NULL,
-                book_slug VARCHAR(120) NOT NULL,
-                chapter_id INTEGER NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY (username, book_slug, chapter_id),
-                FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
-            )
-        """)
-        cursor.execute("""
             CREATE TABLE IF NOT EXISTS schema_migrations (
                 name VARCHAR(120) PRIMARY KEY,
                 applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -195,24 +177,6 @@ def ensure_base_schema(cursor: Any, *, is_postgres: bool) -> None:
             chapter_id INTEGER NOT NULL,
             completed INTEGER NOT NULL DEFAULT 1,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (username, book_slug, chapter_id),
-            FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
-        )
-    """)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS chapter_likes (
-            book_slug TEXT NOT NULL,
-            chapter_id INTEGER NOT NULL,
-            like_count INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (book_slug, chapter_id)
-        )
-    """)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS user_chapter_likes (
-            username TEXT NOT NULL,
-            book_slug TEXT NOT NULL,
-            chapter_id INTEGER NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (username, book_slug, chapter_id),
             FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
         )

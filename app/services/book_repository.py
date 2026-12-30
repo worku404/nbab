@@ -782,8 +782,6 @@ class DatabaseBookRepository:
                 "book_likes",
                 "user_book_likes",
                 "chapter_progress",
-                "chapter_likes",
-                "user_chapter_likes",
             ):
                 cur = self.db_service.execute(
                     f"DELETE FROM {table} WHERE book_slug = ?", (clean_slug,)

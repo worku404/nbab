@@ -2701,10 +2701,6 @@ html[lang="am"] .upload-eyebrow {
     transform: translateY(-1px);
 }
 
-.reader-bookmark-btn.reader-bookmark-locked {
-    color: var(--gilt);
-}
-
 .bookmark-marker {
     margin-inline-start: auto;
     color: var(--gilt);
@@ -3011,14 +3007,7 @@ html[lang="am"] .upload-eyebrow {
     }
 }
 
-/* Standalone action buttons and predictable responsive action-menu placement */
-.reader-controls #like-btn {
-    min-width: 68px;
-    height: 46px;
-    padding-inline: 0.75rem;
-    border-radius: var(--radius-pill);
-}
-
+/* Standalone action button and predictable responsive action-menu placement */
 .reader-controls .reader-more-toggle {
     width: 46px;
     min-width: 46px;
@@ -3038,10 +3027,6 @@ html[lang="am"] .upload-eyebrow {
 }
 
 @media (max-width: 767px) {
-    .reader-controls #like-btn {
-        flex: 0 0 auto;
-    }
-
     .reader-controls .reader-more-toggle {
         flex: 0 0 auto;
     }
