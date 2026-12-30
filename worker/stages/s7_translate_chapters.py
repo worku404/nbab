@@ -5,16 +5,24 @@ from __future__ import annotations
 from typing import Any
 
 from app.services.pdf_jobs import PdfJobError
-from worker.chapters.chapter_accumulator import ChapterContinuationAccumulator, ClosedChapter
-from worker.chapters.chapter_contract import ChapterPart
+from worker.chapters.chapter_accumulator import (
+    ChapterContinuationAccumulator,
+    ClosedChapter,
+    smart_join_parts,
+)
+from worker.chapters.chapter_builder import ChapterBuilder
+from worker.chapters.chapter_contract import ChapterPart, calculate_source_hash
 from worker.chapters.chapter_errors import ChunkValidationError
 from worker.chapters.chapter_validation import validate_translation_response
 from worker.formatters.formatter_errors import (
     FormatterMalformedResponseError,
     FormatterRecoverableRequestError,
+    FormatterTruncatedResponseError,
 )
 from worker.stages.events import emit_event
 from worker.stages.s6_format_chunks import process_chunk_with_recovery, validation_kind
+
+MAX_TRANSLATION_BISECT_DEPTH = 3
 
 
 def closed_chapters_to_checkpoint(chapters: list[ClosedChapter]) -> list[dict[str, Any]]:
@@ -69,10 +77,57 @@ def closed_chapters_from_checkpoint(value: Any) -> list[ClosedChapter]:
     return chapters
 
 
+def _split_translation_part(part: ChapterPart) -> tuple[ChapterPart, ChapterPart] | None:
+    """Split an oversized English translation part into two balanced ChapterParts."""
+    halves = ChapterBuilder.bisect_chunk(part.source_markdown)
+    if halves is None:
+        return None
+    left_md, right_md = halves[0].strip(), halves[1].strip()
+    if not left_md or not right_md:
+        return None
+    left_part = ChapterPart(
+        job_id=part.job_id,
+        chapter_id=part.chapter_id,
+        source_chapter_index=part.source_chapter_index,
+        part_index=part.part_index,
+        part_count=part.part_count,
+        title_en=part.title_en,
+        source_markdown=left_md,
+        source_hash=calculate_source_hash(
+            source_chapter_index=part.source_chapter_index,
+            part_index=part.part_index,
+            source_markdown=left_md,
+        ),
+        start_page=part.start_page,
+        end_page=part.end_page,
+        review_note=part.review_note,
+    )
+    right_part = ChapterPart(
+        job_id=part.job_id,
+        chapter_id=part.chapter_id,
+        source_chapter_index=part.source_chapter_index,
+        part_index=part.part_index,
+        part_count=part.part_count,
+        title_en=part.title_en,
+        source_markdown=right_md,
+        source_hash=calculate_source_hash(
+            source_chapter_index=part.source_chapter_index,
+            part_index=part.part_index,
+            source_markdown=right_md,
+        ),
+        start_page=part.start_page,
+        end_page=part.end_page,
+        review_note=part.review_note,
+    )
+    return left_part, right_part
+
+
 def translate_chapter_part_with_retry(
     processor: Any,
     job_id: str,
     part: ChapterPart,
+    *,
+    depth: int = 0,
 ) -> tuple[str, str]:
     formatter = processor._translation_formatter
     retry_reason: str | None = None
@@ -85,6 +140,36 @@ def translate_chapter_part_with_retry(
                 retry_reason=retry_reason,
             )
             return validate_translation_response(response)
+        except FormatterTruncatedResponseError:
+            if depth < MAX_TRANSLATION_BISECT_DEPTH:
+                halves = _split_translation_part(part)
+                if halves is not None:
+                    left_part, right_part = halves
+                    emit_event(
+                        processor,
+                        job_id,
+                        "translation_part_bisected",
+                        "translation",
+                        "Splitting an oversized English chapter part in half after hitting the output token limit",
+                        {
+                            "chapter_id": part.chapter_id,
+                            "source_chapter_index": part.source_chapter_index,
+                            "part_index": part.part_index,
+                            "part_count": part.part_count,
+                            "depth": depth + 1,
+                            "left_chars": len(left_part.source_markdown),
+                            "right_chars": len(right_part.source_markdown),
+                            "failure_kind": "max_tokens",
+                        },
+                    )
+                    left_title, left_body = translate_chapter_part_with_retry(
+                        processor, job_id, left_part, depth=depth + 1
+                    )
+                    _right_title, right_body = translate_chapter_part_with_retry(
+                        processor, job_id, right_part, depth=depth + 1
+                    )
+                    return left_title, smart_join_parts(left_body, right_body)
+            raise
         except (FormatterMalformedResponseError, ChunkValidationError) as exc:
             if attempt == 2:
                 raise

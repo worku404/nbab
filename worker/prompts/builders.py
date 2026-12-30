@@ -305,11 +305,13 @@ def structured_chunk_messages(
         + "\n"
         + body_policy
         + "\nCHAPTER MAPPING & OUTPUT FORMAT:\n"
-        "1. Use the Allowed TOC Chapter Window below to assign segments. OCR may distort, wrap, or omit printed "
-        "chapter headings—use wording, topic shift, and TOC order together.\n"
+        "1. Use the Allowed TOC Chapter Window below to assign segments. Every entry listed in the window is a "
+        "required section boundary—including decimal-numbered headings such as 1.1, 1.2, or 2.1. Do NOT skip or "
+        "merge a listed entry into the open chapter just because it looks like a subsection. OCR may distort, wrap, "
+        "or omit printed headings—use wording, topic shift, and TOC order together.\n"
         + continuation_rule
-        + "3. A repeated running header, author line, or cross-reference is NOT a new chapter. When uncertain mid-book, "
-        + "continue the open chapter instead of inventing a split.\n"
+        + "3. A repeated running header, author line, or cross-reference is NOT a new chapter. When uncertain mid-book "
+        + "about an unlisted heading, continue the open chapter instead of inventing a split.\n"
         + chapter_start_rule
         + "5. Keep chapter_index values strictly non-decreasing and within the Allowed TOC Chapter Window.\n"
         + "6. Front matter BEFORE Chapter 1 (cover, title page, copyright, dedication, preface, foreword, TOC) and back "

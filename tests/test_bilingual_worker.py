@@ -1426,6 +1426,111 @@ def test_parse_translated_chapter_part_plain_text_and_failures() -> None:
         )
 
 
+def test_translation_bisects_on_max_tokens_instead_of_retrying_same_part() -> None:
+    from worker.formatters.formatter_errors import FormatterTruncatedResponseError
+    from worker.prompts import structured_chunk_messages
+
+    paragraphs = [
+        f"Paragraph {idx} explains the pharmacy locator system design in enough detail to split cleanly."
+        for idx in range(1, 13)
+    ]
+    source_markdown = "\n\n".join(paragraphs)
+    part = ChapterPart(
+        job_id="bisect-job",
+        chapter_id=1,
+        source_chapter_index=1,
+        part_index=1,
+        part_count=1,
+        title_en="Abstract",
+        source_markdown=source_markdown,
+        source_hash=calculate_source_hash(
+            source_chapter_index=1,
+            part_index=1,
+            source_markdown=source_markdown,
+        ),
+        start_page=1,
+        end_page=4,
+    )
+
+    class TruncateOnceOversizedFormatter:
+        def __init__(self) -> None:
+            self.seen_lengths: list[int] = []
+
+        def translate_chapter_part(self, chapter_part: ChapterPart, **kwargs: Any) -> dict[str, str]:
+            length = len(chapter_part.source_markdown)
+            self.seen_lengths.append(length)
+            if length > 700:
+                raise FormatterTruncatedResponseError("MAX_TOKENS")
+            return {
+                "title_am": "ማጠቃለያ",
+                "translation": f"የተተረጎመ ({length})።",
+            }
+
+    events: list[tuple[Any, ...]] = []
+
+    class RecordingJobRepo:
+        def add_event(self, *args: Any) -> None:
+            events.append(args)
+
+    formatter = TruncateOnceOversizedFormatter()
+    processor = SimpleNamespace(
+        _translation_formatter=formatter,
+        _ensure_not_cancelled=lambda _job_id: None,
+        _job_repo=RecordingJobRepo(),
+    )
+
+    title_am, translated_body = _translate_chapter_part_with_retry(
+        processor, "bisect-job", part
+    )
+    assert title_am == "ማጠቃለያ"
+    assert len(formatter.seen_lengths) == 3
+    assert formatter.seen_lengths[0] == len(source_markdown)
+    assert all(size < len(source_markdown) for size in formatter.seen_lengths[1:])
+    assert translated_body.count("የተተረጎመ") == 2
+    assert any(event[1] == "translation_part_bisected" for event in events)
+
+    tiny_part = ChapterPart(
+        job_id="bisect-job",
+        chapter_id=2,
+        source_chapter_index=2,
+        part_index=1,
+        part_count=1,
+        title_en="Short",
+        source_markdown="Too short to bisect.",
+        source_hash=calculate_source_hash(
+            source_chapter_index=2,
+            part_index=1,
+            source_markdown="Too short to bisect.",
+        ),
+        start_page=1,
+        end_page=1,
+    )
+    tiny_processor = SimpleNamespace(
+        _translation_formatter=SimpleNamespace(
+            translate_chapter_part=lambda *_a, **_k: (_ for _ in ()).throw(
+                FormatterTruncatedResponseError("MAX_TOKENS")
+            )
+        ),
+        _ensure_not_cancelled=lambda _job_id: None,
+        _job_repo=RecordingJobRepo(),
+    )
+    with pytest.raises(FormatterTruncatedResponseError):
+        _translate_chapter_part_with_retry(tiny_processor, "bisect-job", tiny_part)
+
+    sys_msg, _user_msg = structured_chunk_messages(
+        chunk_md="1.1 Background of the Organization",
+        open_index=1,
+        window_entries=[TocEntry(index=2, label="1.1", title="Background", page_hint=5)],
+        chunk_index=0,
+        total_chunks=1,
+        language_mode="english",
+        source_mode="native",
+        marker_delimited=True,
+    )
+    assert "decimal-numbered headings such as 1.1, 1.2" in sys_msg
+    assert "Do NOT skip or merge a listed entry" in sys_msg
+
+
 def test_bilingual_chunk_rejects_different_chapter_identities() -> None:
     with pytest.raises(ChunkValidationError, match="do not match"):
         _validate_segment_alignment([1, 3], [1, 2])
