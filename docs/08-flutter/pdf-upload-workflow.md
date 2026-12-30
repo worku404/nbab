@@ -37,14 +37,14 @@ The exact storage and dispatcher adapters depend on backend `PDF_RUNTIME`; the a
 1. Opens the Android file picker for one `.pdf` file.
 2. Requires an accessible path, non-zero size, size at or below 25 MiB, `.pdf` filename, and `%PDF-` header.
 3. Asks the user to confirm; the prompt warns that transfer may use mobile data.
-4. Copies the file into app-private `pending_pdfs/` and records filename, byte size, source-language choice, account ID, state and local path in `pending_pdf_uploads`.
+4. Copies the file into app-private `pending_pdfs/` and records filename, byte size, processing mode, account ID, state and local path in `pending_pdf_uploads`.
 5. Starts synchronization if the API is configured.
 
-The local extension/header checks are convenience checks, not complete safety or content validation. Flask and the worker remain responsible for processing validation and job policy. The source-language value sent by the client is `auto`, `am`, or `en`; the backend determines the applicable processing/translation path.
+The local extension/header checks are convenience checks, not complete safety or content validation. Flask and the worker remain responsible for processing validation and job policy. The worker automatically detects whether the PDF is Amharic or English and rejects unsupported languages.
 
 ## Network protocol
 
-1. `POST /api/uploads/presign` includes `filename`, `file_size_bytes`, `content_type: application/pdf`, and `source_language`.
+1. `POST /api/uploads/presign` includes `filename`, `file_size_bytes`, `content_type: application/pdf`, and `processing_mode`.
 2. Flask creates an owned job and returns `job_id` and `upload_url` (plus backend metadata such as size limit and destination). Remote upload URLs currently expire after 900 seconds.
 3. The client streams a `PUT` to the exact returned URL, reports progress, and uses `Content-Type: application/pdf`. In a remote-storage deployment, the URL is a presigned storage request. A local runtime may return the Flask local-upload route instead.
 4. `POST /api/uploads/<job_id>/start` tells Flask to verify the object and dispatch processing.

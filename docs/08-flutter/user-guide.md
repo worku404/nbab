@@ -42,7 +42,7 @@ The mobile app does not currently provide every website book-management/moderati
 ## Upload a PDF
 
 1. Sign in and open the Upload tab/action.
-2. Choose the source language when offered, then select one PDF.
+2. Select one Amharic or English PDF. The backend detects the language automatically and rejects other languages.
 3. Review the filename/size confirmation. Upload may use mobile data.
 4. Keep the app available for upload progress. When uploaded, the backend processes the file asynchronously; the client refreshes status while active and when reopened/resumed.
 5. On completion, the app automatically downloads the resulting book for offline reading when the backend returns a book identifier.

@@ -29,7 +29,7 @@
 | `GET <chapter.download_url>` | Public if the book/chapter is visible | Fetches chapter JSON. The current Flask manifest points to `/api/books/<slug>/chapters/<id>?lang=<language>`. Client sends `If-None-Match` when it has a cached ETag. |
 | `GET /api/books/<slug>/assets/<filename>` | Public if visible; private-book access checked | Fetches protected book images. Remote mode can return a redirect to a short-lived storage URL. |
 | `PUT /api/books/<slug>/chapters/<id>` | Signed in; owner of editable database book or admin | Sends `{ "title", "body_markdown", "language" }` from the local edit queue. Flask independently enforces edit permission. |
-| `POST /api/uploads/presign` | Signed in; DB/storage available; backend limits apply | Requests a new PDF job and upload URL with filename, byte size, `application/pdf`, and source language. |
+| `POST /api/uploads/presign` | Signed in; DB/storage available; backend limits apply | Requests a new PDF job and upload URL with filename, byte size, `application/pdf`, and `processing_mode`. Language is auto-detected on the worker (Amharic or English only). |
 | `POST /api/uploads/<job_id>/presign` | Job owner or admin; job must still accept upload | Refreshes an expired upload URL. |
 | `PUT <upload_url>` | URL capability; no permanent storage key | Sends PDF bytes directly to the URL returned by Flask. The URL may target object storage or the local-storage route. |
 | `POST /api/uploads/<job_id>/start` | Job owner or admin | Tells Flask the upload finished; Flask verifies the object and dispatches processing. |

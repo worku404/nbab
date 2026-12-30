@@ -8,12 +8,12 @@
 - Select a `.pdf` file no larger than 25 MiB. The browser checks the file extension, size, and `%PDF-` header before upload.
 - The worker rejects non-admin PDFs over 250 pages after it opens the uploaded document. (Administrators bypass file-size, page-count, and daily upload limits.)
 - Use `/summarize` (or the **Summarize book instead** button on `/upload` and mobile) to generate a new book where each chapter is condensed into key takeaways with on-demand GitHub callouts.
-- Choose source language `auto`, `en`, or `am`. Processing and translation follow the source-language path; English source documents can produce English/Amharic content.
+- Only **Amharic** and **English** books are supported. The worker detects the language automatically and rejects PDFs that are neither Amharic nor English.
 - Ordinary accounts may have one active job and up to two eligible jobs within a rolling 24-hour period. Administrators bypass these limits.
 
 ## Upload and monitor
 
-1. Open `/upload` and choose the source-language option and PDF.
+1. Open `/upload` and choose a PDF.
 2. Start the upload. The browser requests an upload slot, sends the PDF directly to the configured remote storage or local storage, then asks the app to start processing.
 3. The site opens a job status page. It displays the current stage, progress estimate, event history, and any chapters already available.
 4. Keep the page/link if you need to return. You can cancel an active job, or retry a failed/cancelled job if the source PDF remains available and the current limits permit it.

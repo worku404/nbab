@@ -36,9 +36,11 @@ Statuses are `uploading`, `queued`, `extracting`, `formatting`, `cancelling`, `c
 - Job events are stored in `pdf_job_events` and exposed as a paginated/incremental sequence by the status API.
 - Job ownership is checked on status, cancel, retry, presign refresh, and start; administrators may access other users' jobs.
 
-## Source language and providers
+## Language detection and providers
 
-The upload UI offers `auto`, `en`, and `am` source-language choices. The worker uses Groq to structure extracted source text. When the source is not Amharic, the bilingual path uses Gemini to create Amharic chapter content. The current upload API does not accept a client-selected `translate_to_amharic=true`; language processing is selected from the source-language path.
+The website and Flutter upload flows no longer offer a manual source-language selector. Every uploaded PDF is classified automatically as **Amharic** or **English** (dominance threshold `0.75` over all alphabetic characters in `worker/language_detection.py`). PDFs that are neither Amharic nor English (or lack sufficient readable text) are rejected with `UNSUPPORTED_LANGUAGE_ERROR`.
+
+Every job starts on **Gemini** for TOC detection, metadata extraction, and Amharic cleanup/summarization. When the worker detects an English PDF, it routes English chunk cleanup/summarization to **Groq** (using the shared plain-text segment marker contract in `worker/formatters/segment_markers.py`) and uses **Gemini** for TOC detection, metadata, and Amharic translation. The current upload API does not accept a client-selected `translate_to_amharic=true`.
 
 The GitHub workflow installs Python dependencies and English/Amharic Tesseract packages. It supplies database, B2, Groq, and Gemini secrets to the worker. For local processing, install `worker/requirements.txt` and the platform's Tesseract engine/language data yourself.
 
