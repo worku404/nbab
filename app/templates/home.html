@@ -14,16 +14,15 @@
     {% if recommended_books %}
 
     <section class="home-feature" aria-labelledby="home-feature-title">
-        <div class="home-feature-copy">
-            {% if recent_books %}
-            <span class="home-feature-eyebrow" data-am="ንባብዎን ይቀጥሉ" data-en="CONTINUE READING">CONTINUE READING</span>
-            <h1 id="home-feature-title" data-am="በተዉት ቦታ ይቀጥሉ" data-en="Pick up where you left off">Pick up where you left off</h1>
-            <p data-am="በቅርቡ ያነበቡት መጽሐፍ እዚህ አለ" data-en="Your recent reading is ready when you are">Your recent reading is ready when you are</p>
-            {% else %}
-            <span class="home-feature-eyebrow" data-am="ንባብ ቤተ-መጻሕፍት" data-en="BILINGUAL READING ROOM">BILINGUAL READING ROOM</span>
-            <h1 id="home-feature-title" data-am="መጽሐፍትን በራስዎ ቋንቋ ያንብቡ" data-en="Read books in your language">Read books in your language</h1>
-            <p data-am="የአማርኛና የእንግሊዝኛ መጽሐፍት በአንድ ቦታ" data-en="A growing library of Amharic and English books">A growing library of Amharic and English books</p>
-            {% endif %}
+        {% set progress_pct = featured_book.progress_percent if recent_books else 0 %}
+        <div class="home-feature-progress">
+            <div class="home-progress-ring" style="--progress: {{ progress_pct }}" role="img" aria-label="{{ progress_pct }}%">
+                <svg viewBox="0 0 120 120" aria-hidden="true">
+                    <circle class="home-progress-track" cx="60" cy="60" r="52" />
+                    <circle class="home-progress-fill" cx="60" cy="60" r="52" pathLength="100" />
+                </svg>
+                <span class="home-progress-value">{{ progress_pct }}%</span>
+            </div>
             <div class="home-feature-actions">
                 {% if recent_books %}
                 <a class="btn-lapis" href="/books/{{ featured_book.slug }}/read?chapter={{ featured_book.last_chapter_id }}" data-am="ማንበብ ይቀጥሉ" data-en="Continue reading">Continue reading</a>
@@ -31,18 +30,16 @@
                 <a class="btn-lapis" href="/books" data-am="መጽሐፍትን ይመልከቱ" data-en="Browse the library">Browse the library</a>
                 {% endif %}
                 {% if not username and db_available %}
-                <button type="button" class="btn-outline js-open-auth" data-am="ይግቡ / ይመዝገቡ" data-en="Log in to save progress">Log in to save progress</button>
+                <button type="button" class="btn-outline js-open-auth" data-am="እድገትን ለማስቀመጥ ይግቡ" data-en="Log in to save progress">Log in to save progress</button>
                 {% elif not db_available %}
                 <span class="db-offline-badge" data-am="የንባብ እድገት ማስቀመጥ አይገኝም" data-en="Reading progress is unavailable">Reading progress is unavailable</span>
                 {% endif %}
-                <a class="btn-outline" href="/upload" data-am="PDF ይጫኑ" data-en="Upload a PDF">Upload a PDF</a>
             </div>
         </div>
-        <a class="home-feature-book" href="/books/{{ featured_book.slug }}" aria-label="{{ featured_book.title_en }}">
+        <a class="home-feature-book" href="/books/{{ featured_book.slug }}/read?chapter={{ featured_book.last_chapter_id if recent_books else 1 }}" aria-label="{{ featured_book.title_en }}">
             <img src="{{ featured_book.cover_url }}" alt="" width="260" height="336" loading="eager" fetchpriority="high">
             <span class="home-feature-book-caption">
-                <strong data-am="{{ featured_book.title_am }}" data-en="{{ featured_book.title_en }}">{{ featured_book.title_am }}</strong>
-                <span data-am="{{ featured_book.author_am }}" data-en="{{ featured_book.author_en }}">{{ featured_book.author_am }}</span>
+                <strong id="home-feature-title" data-am="{{ featured_book.title_am }}" data-en="{{ featured_book.title_en }}">{{ featured_book.title_am }}</strong>
             </span>
         </a>
     </section>
@@ -64,19 +61,15 @@
             </div>
             <a href="/books" class="section-link" data-am="ሁሉንም ይመልከቱ" data-en="View all books">View all books</a>
         </div>
-        <div class="recent-grid">
+        <div class="home-shelf-rail">
             {% for book in recent_books %}
-            <a href="/books/{{ book.slug }}/read?chapter={{ book.last_chapter_id }}" class="recent-card">
-                <img src="{{ book.cover_thumb_url }}" alt="{{ book.title_en }}" class="recent-cover" width="84" height="110" loading="lazy">
-                <span class="recent-info">
-                    <strong class="book-card-title" data-am="{{ book.title_am }}" data-en="{{ book.title_en }}">{{ book.title_am }}</strong>
-                    <span class="book-card-author" data-am="{{ book.author_am }}" data-en="{{ book.author_en }}">{{ book.author_am }}</span>
-                    <span class="card-progress-wrap">
-                        <span class="progress-bar-tube" aria-hidden="true"><span class="progress-bar-fill" style="width: {{ book.progress_percent }}%"></span></span>
-                        <span class="card-progress-label">{{ book.completed_count }}/{{ book.total_chapters }} · {{ book.progress_percent }}%</span>
-                    </span>
-                    <span class="recent-cta" data-am="ማንበብ ይቀጥሉ →" data-en="Continue reading →">Continue reading →</span>
+            <a href="/books/{{ book.slug }}/read?chapter={{ book.last_chapter_id }}" class="home-shelf-card">
+                <img src="{{ book.cover_thumb_url }}" alt="{{ book.title_en }}" class="home-shelf-cover" width="176" height="228" loading="lazy">
+                <span class="home-shelf-progress">
+                    <span class="home-shelf-bar" aria-hidden="true"><span class="home-shelf-bar-fill" style="width: {{ book.progress_percent }}%"></span></span>
+                    <span class="home-shelf-pct">{{ book.progress_percent }}%</span>
                 </span>
+                <strong class="home-shelf-title" data-am="{{ book.title_am }}" data-en="{{ book.title_en }}">{{ book.title_am }}</strong>
             </a>
             {% endfor %}
         </div>
@@ -91,20 +84,12 @@
             </div>
             <a href="/books" class="section-link" data-am="ሁሉንም መጽሐፍት" data-en="All books">All books</a>
         </div>
-        <div class="book-grid">
+        <div class="home-shelf-rail">
             {% for book in recommended_books %}
-            <a href="/books/{{ book.slug }}" class="book-card">
-                <div class="book-cover-frame">
-                    <img src="{{ book.cover_thumb_url }}" alt="{{ book.title_en }}" class="book-cover-img" width="240" height="310" loading="lazy">
-                </div>
-                <div class="book-card-body">
-                    <h3 class="book-card-title" data-am="{{ book.title_am }}" data-en="{{ book.title_en }}">{{ book.title_am }}</h3>
-                    <p class="book-card-author" data-am="{{ book.author_am }}" data-en="{{ book.author_en }}">{{ book.author_am }}</p>
-                    <div class="book-card-meta">
-                        <span class="meta-item" data-am="{{ book.read_time_am }}" data-en="{{ book.read_time_en or book.read_time_am }}">{{ book.read_time_am }}</span>
-                        <span class="meta-item" aria-label="Likes">{{ book.likes_count }} <span aria-hidden="true">♥</span></span>
-                    </div>
-                </div>
+            <a href="/books/{{ book.slug }}" class="home-shelf-card">
+                <img src="{{ book.cover_thumb_url }}" alt="{{ book.title_en }}" class="home-shelf-cover" width="176" height="228" loading="lazy">
+                <strong class="home-shelf-title" data-am="{{ book.title_am }}" data-en="{{ book.title_en }}">{{ book.title_am }}</strong>
+                <span class="home-shelf-author" data-am="{{ book.author_am }}" data-en="{{ book.author_en }}">{{ book.author_am }}</span>
             </a>
             {% else %}
             <p class="empty-prompt-text" data-am="በአሁኑ ጊዜ መጽሐፍት የሉም" data-en="There are no books to show yet">There are no books to show yet</p>
