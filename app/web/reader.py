@@ -67,6 +67,14 @@ def read_book(slug):
     completed_chapters = []
     bookmarked_chapter_ids = []
     is_pro = bool(username and current_app.pro_service.is_pro(username))
+    reader_personalization_enabled = is_pro or bool(
+        db_available
+        and username
+        and current_app.pro_service.has_feature(
+            username,
+            current_app.pro_service.READER_FOCUS_TOOLS,
+        )
+    )
     if username and db_available:
         completed_chapters = current_app.user_service.get_progress(username, book_slug=slug)
         if is_pro:
@@ -96,6 +104,7 @@ def read_book(slug):
         completed_chapters=completed_chapters,
         bookmarked_chapter_ids=bookmarked_chapter_ids,
         is_pro=is_pro,
+        reader_personalization_enabled=reader_personalization_enabled,
         db_available=db_available,
         ui_lang=ui_lang
     )

@@ -29,11 +29,21 @@
     try {
       const readerTheme = localStorage.getItem(READER_THEME_STORAGE_KEY);
       if (readerTheme === "system") return systemPreferredTheme();
-      if (Object.prototype.hasOwnProperty.call(themeFiles, readerTheme))
+      if (Object.prototype.hasOwnProperty.call(themeFiles, readerTheme) &&
+          (isProTheme(readerTheme) === false || readerAppearanceProEnabled()))
         return readerTheme;
 
     } catch (_) {}
     return systemPreferredTheme();
+  }
+
+  function readerAppearanceProEnabled() {
+    return document.querySelector('meta[name="reader-appearance-pro"]')?.content === "true";
+  }
+
+  function isProTheme(theme) {
+    return !["light", "dark", "twilight"].includes(theme) &&
+      Object.prototype.hasOwnProperty.call(themeFiles, theme);
   }
 
   function themeStylesheet(theme) {
@@ -60,6 +70,7 @@
 
   function setTheme(theme, persist = true) {
     if (!Object.prototype.hasOwnProperty.call(themeFiles, theme)) return;
+    if (isProTheme(theme) && !readerAppearanceProEnabled()) return;
     const revision = ++requestRevision;
 
     if (theme === "light") {
@@ -109,8 +120,13 @@
   }
 
   function bindThemeButtons() {
-    document.querySelectorAll("[data-set-theme]").forEach((button) => {
-      button.addEventListener("click", () => setTheme(button.dataset.setTheme));
+    document.addEventListener("click", (event) => {
+      const button = event.target instanceof Element
+        ? event.target.closest("[data-set-theme]")
+        : null;
+      if (!button) return;
+      if (button.hasAttribute("data-pro-required") && !readerAppearanceProEnabled()) return;
+      setTheme(button.dataset.setTheme);
     });
     syncThemeButtons(activeTheme);
   }

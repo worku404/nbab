@@ -455,231 +455,36 @@ document.addEventListener("DOMContentLoaded", () => {
     targetBody.replaceChildren(fragment);
   }
 
-  // --- Interactive Reading Appearance ---
-  const FONT_SIZES = [0.98, 1.06, 1.14, 1.24, 1.36];
-
-  let fontIdx = 2;
-  const savedFs = parseFloat(
-    localStorage.getItem("nebab_reader_font_size") || "",
-  );
-  if (Number.isFinite(savedFs)) {
-    const closest = FONT_SIZES.reduce(
-      (best, val, idx) =>
-        Math.abs(val - savedFs) < Math.abs(FONT_SIZES[best] - savedFs)
-          ? idx
-          : best,
-      2,
-    );
-    fontIdx = closest;
-  }
-
+  // Appearance controls are imported only after the reader asks to open Aa.
   const appearanceToggle = document.getElementById("appearance-toggle");
-  const appearancePopover = document.getElementById("appearance-popover");
-  const fontDecBtn = document.getElementById("font-dec-btn");
-  const fontIncBtn = document.getElementById("font-inc-btn");
-  const fontReadout = document.getElementById("font-size-readout");
-
-  const appearanceResetBtn = document.getElementById("appearance-reset");
-  const appearanceSettingButtons = Array.from(
-    document.querySelectorAll("[data-appearance-setting]"),
-  );
-  const APPEARANCE_DEFAULTS = { font: "serif" };
-  const APPEARANCE_SETTINGS = {
-    font: {
-      key: "nebab_reader_font_family",
-      attribute: "readerFont",
-      values: ["serif", "sans"],
-    },
-  };
-  const APPEARANCE_TEXT = {
-    en: {
-      toggle: "Reading appearance",
-      settings: "Reading settings",
-      paper: "Paper surface",
-      linen: "Linen",
-      ink: "Ink",
-      twilight: "Twilight",
-      aurora: "Aurora",
-      ember: "Ember",
-      camellia: "Camellia",
-      midnight: "Midnight",
-      font: "Typeface",
-      serif: "Serif",
-      sans: "Sans-serif",
-      textSize: "Text size",
-      decreaseSize: "Decrease text size",
-      increaseSize: "Increase text size",
-      reset: "Reset appearance",
-      previousNext: "Prev / Next",
-    },
-    am: {
-      toggle: "\u12e8\u1295\u1263\u1265 \u1308\u132d\u1273",
-      settings: "\u12e8\u1295\u1263\u1265 \u1265\u1245\u1265\u122e\u127d",
-      paper: "\u12e8\u12c8\u1228\u1240\u1275 \u1308\u132d\u1273",
-      linen: "\u120a\u1290\u1295",
-      ink: "\u1240\u1208\u121d",
-      twilight: "\u1275\u12cb\u120b\u12ed\u1275",
-      aurora: "\u12a0\u12cd\u122e\u122b",
-      ember: "\u12a5\u121d\u1260\u122d",
-      camellia: "\u12ab\u121c\u120a\u12eb",
-      midnight: "\u121a\u12f5\u1293\u12ed\u1275",
-      font: "\u12e8\u134a\u12f0\u120d \u1265\u122d\u132d",
-      serif: "\u1230\u122a\u134d",
-      sans: "\u1233\u1295\u1235-\u1230\u122a\u134d",
-      textSize: "\u12e8\u132d\u1241\u134d \u1218\u1320\u1295",
-      decreaseSize: "\u12e8\u132d\u1241\u134d \u1218\u1320\u1295 \u1240\u1295\u1235",
-      increaseSize: "\u12e8\u132d\u1241\u134d \u1218\u1320\u1295 \u1328\u121d\u122d",
-      reset: "\u12e8\u1308\u132d\u1273 \u1245\u1295\u1265\u122e\u127d\u1295 \u12c8\u12f0 \u1290\u1263\u122a \u1218\u1218\u1208\u1235",
-      previousNext: "\u1240\u12f3\u121a / \u1240\u1323\u12ed",
-    },
-  };
-  const appearanceValues = {};
-  Object.entries(APPEARANCE_SETTINGS).forEach(([name, setting]) => {
-    const saved = localStorage.getItem(setting.key);
-    appearanceValues[name] = setting.values.includes(saved)
-      ? saved
-      : APPEARANCE_DEFAULTS[name];
-    document.documentElement.dataset[setting.attribute] =
-      appearanceValues[name];
-  });
-
-  function applyFontSize() {
-    const rem = FONT_SIZES[fontIdx] + "rem";
-    document.documentElement.style.setProperty("--reader-font-size", rem);
-    localStorage.setItem("nebab_reader_font_size", rem);
-    if (fontReadout)
-      fontReadout.textContent =
-        Math.round((FONT_SIZES[fontIdx] / 1.14) * 100) + "%";
-  }
-
-  function syncAppearanceSettings() {
-    appearanceSettingButtons.forEach((btn) => {
-      const selected =
-        appearanceValues[btn.dataset.appearanceSetting] === btn.dataset.value;
-      btn.classList.toggle("active", selected);
-      btn.setAttribute("aria-pressed", selected ? "true" : "false");
+  const focusExitButton = document.getElementById("reader-focus-exit");
+  let appearanceModulePromise = null;
+  if (focusExitButton) {
+    focusExitButton.addEventListener("click", () => {
+      document.documentElement.dataset.readerFocus = "off";
+      try {
+        localStorage.setItem("nebab_reader_focus_mode", "off");
+      } catch (_) {}
+      window.ReaderAppearance?.sync?.();
+      appearanceToggle?.focus();
     });
   }
-
-  function setAppearanceSetting(name, value) {
-    const setting = APPEARANCE_SETTINGS[name];
-    if (!setting || !setting.values.includes(value)) return;
-    appearanceValues[name] = value;
-    document.documentElement.dataset[setting.attribute] = value;
-    localStorage.setItem(setting.key, value);
-    syncAppearanceSettings();
-  }
-
-  function updateAppearanceLanguage() {
-    const text = APPEARANCE_TEXT[currentLang] || APPEARANCE_TEXT.am;
-    document.querySelectorAll("[data-appearance-i18n]").forEach((element) => {
-      const value = text[element.dataset.appearanceI18n];
-      if (value) element.textContent = value;
-    });
-    document
-      .querySelectorAll("[data-appearance-i18n-aria]")
-      .forEach((element) => {
-        const value = text[element.dataset.appearanceI18nAria];
-        if (value) element.setAttribute("aria-label", value);
-      });
-  }
-
-  const moreActionsToggle = document.getElementById("reader-more-toggle");
-  const moreActionsMenu = document.getElementById("reader-more-menu");
-
-  if (moreActionsToggle && moreActionsMenu) {
-    function closeMoreActions(restoreFocus = false) {
-      moreActionsMenu.classList.add("hidden");
-      moreActionsToggle.setAttribute("aria-expanded", "false");
-      if (restoreFocus) moreActionsToggle.focus();
-    }
-    moreActionsToggle.addEventListener("click", (event) => {
+  if (appearanceToggle) {
+    appearanceToggle.addEventListener("click", async (event) => {
       event.stopPropagation();
-      const hidden = moreActionsMenu.classList.toggle("hidden");
-      moreActionsToggle.setAttribute(
-        "aria-expanded",
-        hidden ? "false" : "true",
-      );
-    });
-    moreActionsMenu.addEventListener("click", (event) => {
-      if (event.target.closest("button")) closeMoreActions();
-    });
-    document.addEventListener("click", (event) => {
-      if (
-        !moreActionsMenu.classList.contains("hidden") &&
-        !event.target.closest("#reader-more-wrap")
-      ) {
-        closeMoreActions();
-      }
-    });
-    document.addEventListener("keydown", (event) => {
-      if (
-        event.key === "Escape" &&
-        !moreActionsMenu.classList.contains("hidden")
-      ) {
-        closeMoreActions(true);
+      try {
+        appearanceModulePromise ||= import(appearanceToggle.dataset.appearanceModule);
+        const module = await appearanceModulePromise;
+        module.open();
+      } catch (_) {
+        showToast(
+          currentLang === "en"
+            ? "Reading controls could not be opened. Please try again."
+            : "\u12e8\u1295\u1263\u1265 \u1265\u1245\u1265\u122e\u127d\u1295 \u1218\u12ad\u1348\u1275 \u12a0\u120d\u1270\u127b\u1208\u121d\u1362 \u12a5\u1295\u12f0\u1308\u1293 \u12ed\u121e\u12ad\u1229\u1362",
+        );
       }
     });
   }
-
-  if (appearanceToggle && appearancePopover) {
-    function closeAppearance() {
-      appearancePopover.classList.add("hidden");
-      appearanceToggle.setAttribute("aria-expanded", "false");
-    }
-    appearanceToggle.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const hidden = appearancePopover.classList.toggle("hidden");
-      appearanceToggle.setAttribute("aria-expanded", hidden ? "false" : "true");
-    });
-    document.addEventListener("click", (e) => {
-      if (
-        !appearancePopover.classList.contains("hidden") &&
-        !e.target.closest("#appearance-wrap")
-      ) {
-        closeAppearance();
-      }
-    });
-    document.addEventListener("keydown", (e) => {
-      if (
-        e.key === "Escape" &&
-        !appearancePopover.classList.contains("hidden")
-      ) {
-        closeAppearance();
-        appearanceToggle.focus();
-      }
-    });
-  }
-
-  appearanceSettingButtons.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      setAppearanceSetting(btn.dataset.appearanceSetting, btn.dataset.value);
-    });
-  });
-  if (appearanceResetBtn) {
-    appearanceResetBtn.addEventListener("click", () => {
-      Object.entries(APPEARANCE_DEFAULTS).forEach(([name, value]) =>
-        setAppearanceSetting(name, value),
-      );
-      if (window.ReaderThemeManager) window.ReaderThemeManager.reset();
-      fontIdx = 2;
-      applyFontSize();
-    });
-  }
-  if (fontDecBtn) {
-    fontDecBtn.addEventListener("click", () => {
-      fontIdx = Math.max(0, fontIdx - 1);
-      applyFontSize();
-    });
-  }
-  if (fontIncBtn) {
-    fontIncBtn.addEventListener("click", () => {
-      fontIdx = Math.min(FONT_SIZES.length - 1, fontIdx + 1);
-      applyFontSize();
-    });
-  }
-  applyFontSize();
-  syncAppearanceSettings();
 
   // --- Sidebar Chapter Quick-Filter ---
   const sidebarFilter = document.getElementById("sidebar-chapter-filter");
@@ -741,7 +546,6 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function updateLanguageUI() {
-    updateAppearanceLanguage();
     updateBackgroundMusicUI();
     if (currentLang === "en") {
       if (langBtnText)
@@ -756,6 +560,11 @@ document.addEventListener("DOMContentLoaded", () => {
         langBtn.setAttribute("title", "Switch to English / ወደ እንግሊዝኛ ቀይር");
       document.documentElement.setAttribute("lang", "am");
     }
+    window.dispatchEvent(
+      new CustomEvent("nebab:reader-language-change", {
+        detail: { language: currentLang },
+      }),
+    );
   }
 
   function updateGlobalStaticTexts() {

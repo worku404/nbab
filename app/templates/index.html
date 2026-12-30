@@ -54,7 +54,8 @@
                     if (l === "am" || l === "en")
                         document.documentElement.setAttribute("lang", l);
                     var root = document.documentElement;
-                    var fs = localStorage.getItem("nebab_reader_font_size");
+                    var readerPersonalizationEnabled = {{ 'true' if reader_personalization_enabled else 'false' }};
+                    var fs = readerPersonalizationEnabled ? localStorage.getItem("nebab_reader_font_size") : null;
                     if (fs) root.style.setProperty("--reader-font-size", fs);
                     var settings = [
                         [
@@ -62,11 +63,20 @@
                             "readerFont",
                             ["serif", "sans"],
                             "serif",
+                            readerPersonalizationEnabled,
+                        ],
+                        [
+                            "nebab_reader_focus_mode",
+                            "readerFocus",
+                            ["off", "on"],
+                            "off",
+                            readerPersonalizationEnabled,
                         ],
                     ];
                     settings.forEach(function (setting) {
                         var saved = localStorage.getItem(setting[0]);
                         root.dataset[setting[1]] =
+                            (setting.length < 5 || setting[4]) &&
                             setting[2].indexOf(saved) !== -1
                                 ? saved
                                 : setting[3];
@@ -75,6 +85,8 @@
             })();
         </script>
 
+        <meta name="reader-appearance-pro" content="{{ 'true' if reader_personalization_enabled else 'false' }}" />
+
 
         <link
             rel="stylesheet"
@@ -82,17 +94,20 @@
         />
         <link
             rel="stylesheet"
-            href="{{ url_for('static', filename='css/reading-room.css', v='3.10.3') }}"
+            href="{{ url_for('static', filename='css/reading-room.css', v='3.10.6') }}"
         />
         <script
             defer
-            src="{{ url_for('static', filename='js/theme.js', v='3.10.0') }}"
+            src="{{ url_for('static', filename='js/theme.js', v='3.11.0') }}"
             data-theme-css-base="{{ url_for('static', filename='css/themes') }}"
-            data-version="3.10.0"
+            data-version="3.11.0"
         ></script>
     </head>
 
-    <body class="reader-page">
+    <body
+        class="reader-page"
+        data-reader-appearance-pro="{{ 'true' if reader_personalization_enabled else 'false' }}"
+    >
         <a class="skip-link" href="#reader-viewport">Skip to reading</a>
 
         <div class="app-container">
@@ -440,258 +455,16 @@
                                 aria-label="Reading appearance"
                                 title="Reading appearance"
                                 data-appearance-i18n-aria="toggle"
+                                data-appearance-module="{{ url_for('static', filename='js/reader-appearance.js', v='1.1.0') }}"
                             >
                                 Aa
                             </button>
-                            <div
-                                class="appearance-popover hidden"
-                                id="appearance-popover"
-                                role="dialog"
-                                aria-label="Reading settings"
-                                data-appearance-i18n-aria="settings"
-                            >
-                                <div
-                                    class="appearance-group"
-                                    role="group"
-                                    aria-labelledby="appearance-paper-label"
-                                >
-                                    <span
-                                        class="appearance-label"
-                                        id="appearance-paper-label"
-                                        data-appearance-i18n="paper"
-                                        >Paper surface</span
-                                    >
-                                    <div class="theme-swatches">
-                                        <button
-                                            type="button"
-                                            class="theme-swatch-btn"
-                                            data-set-theme="light"
-                                            aria-pressed="false"
-                                        >
-                                            <span
-                                                class="theme-preview"
-                                                data-preview-theme="linen"
-                                                aria-hidden="true"
-                                                ><strong>Aa</strong
-                                                ><span
-                                                    >Quiet reading</span
-                                                ></span
-                                            >
-                                            <span
-                                                class="theme-name"
-                                                data-appearance-i18n="linen"
-                                                >Linen</span
-                                            >
-                                        </button>
-
-                                        <button
-                                            type="button"
-                                            class="theme-swatch-btn"
-                                            data-set-theme="dark"
-                                            aria-pressed="false"
-                                        >
-                                            <span
-                                                class="theme-preview"
-                                                data-preview-theme="ink"
-                                                aria-hidden="true"
-                                                ><strong>Aa</strong
-                                                ><span
-                                                    >Quiet reading</span
-                                                ></span
-                                            >
-                                            <span
-                                                class="theme-name"
-                                                data-appearance-i18n="ink"
-                                                >Ink</span
-                                            >
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="theme-swatch-btn"
-                                            data-set-theme="twilight"
-                                            aria-pressed="false"
-                                        >
-                                            <span
-                                                class="theme-preview"
-                                                data-preview-theme="twilight"
-                                                aria-hidden="true"
-                                                ><strong>Aa</strong
-                                                ><span
-                                                    >Quiet reading</span
-                                                ></span
-                                            >
-                                            <span
-                                                class="theme-name"
-                                                data-appearance-i18n="twilight"
-                                                >Twilight</span
-                                            >
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="theme-swatch-btn"
-                                            data-set-theme="aurora"
-                                            aria-pressed="false"
-                                        >
-                                            <span
-                                                class="theme-preview"
-                                                data-preview-theme="aurora"
-                                                aria-hidden="true"
-                                                ><strong>Aa</strong
-                                                ><span>Quiet reading</span></span
-                                            >
-                                            <span
-                                                class="theme-name"
-                                                data-appearance-i18n="aurora"
-                                                >Aurora</span
-                                            >
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="theme-swatch-btn"
-                                            data-set-theme="ember"
-                                            aria-pressed="false"
-                                        >
-                                            <span
-                                                class="theme-preview"
-                                                data-preview-theme="ember"
-                                                aria-hidden="true"
-                                                ><strong>Aa</strong
-                                                ><span>Quiet reading</span></span
-                                            >
-                                            <span
-                                                class="theme-name"
-                                                data-appearance-i18n="ember"
-                                                >Ember</span
-                                            >
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="theme-swatch-btn"
-                                            data-set-theme="camellia"
-                                            aria-pressed="false"
-                                        >
-                                            <span
-                                                class="theme-preview"
-                                                data-preview-theme="camellia"
-                                                aria-hidden="true"
-                                                ><strong>Aa</strong
-                                                ><span>Quiet reading</span></span
-                                            >
-                                            <span
-                                                class="theme-name"
-                                                data-appearance-i18n="camellia"
-                                                >Camellia</span
-                                            >
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="theme-swatch-btn"
-                                            data-set-theme="midnight"
-                                            aria-pressed="false"
-                                        >
-                                            <span
-                                                class="theme-preview"
-                                                data-preview-theme="midnight"
-                                                aria-hidden="true"
-                                                ><strong>Aa</strong
-                                                ><span>Quiet reading</span></span
-                                            >
-                                            <span
-                                                class="theme-name"
-                                                data-appearance-i18n="midnight"
-                                                >Midnight</span
-                                            >
-                                        </button>
-                                    </div>
-                                </div>
-                                <div
-                                    class="appearance-group"
-                                    role="group"
-                                    aria-labelledby="appearance-font-label"
-                                >
-                                    <span
-                                        class="appearance-label"
-                                        id="appearance-font-label"
-                                        data-appearance-i18n="font"
-                                        >Typeface</span
-                                    >
-                                    <div
-                                        class="appearance-options appearance-options--two"
-                                    >
-                                        <button
-                                            type="button"
-                                            class="appearance-option"
-                                            data-appearance-setting="font"
-                                            data-value="serif"
-                                            aria-pressed="false"
-                                            data-appearance-i18n="serif"
-                                        >
-                                            Serif
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="appearance-option"
-                                            data-appearance-setting="font"
-                                            data-value="sans"
-                                            aria-pressed="false"
-                                            data-appearance-i18n="sans"
-                                        >
-                                            Sans-serif
-                                        </button>
-                                    </div>
-                                </div>
-                                <div
-                                    class="appearance-group"
-                                    role="group"
-                                    aria-labelledby="appearance-size-label"
-                                >
-                                    <span
-                                        class="appearance-label"
-                                        id="appearance-size-label"
-                                        data-appearance-i18n="textSize"
-                                        >Text size</span
-                                    >
-                                    <div class="size-stepper">
-                                        <button
-                                            type="button"
-                                            class="size-step-btn"
-                                            id="font-dec-btn"
-                                            aria-label="Decrease text size"
-                                            data-appearance-i18n-aria="decreaseSize"
-                                        >
-                                            A−
-                                        </button>
-                                        <span
-                                            class="size-step-value"
-                                            id="font-size-readout"
-                                            >100%</span
-                                        >
-                                        <button
-                                            type="button"
-                                            class="size-step-btn"
-                                            id="font-inc-btn"
-                                            aria-label="Increase text size"
-                                            data-appearance-i18n-aria="increaseSize"
-                                        >
-                                            A+
-                                        </button>
-                                    </div>
-                                </div>
-                                <button
-                                    type="button"
-                                    class="appearance-reset"
-                                    id="appearance-reset"
-                                    data-appearance-i18n="reset"
-                                >
-                                    Reset appearance
-                                </button>
-                                <div class="kbd-hint">
-                                    <span data-appearance-i18n="previousNext"
-                                        >Prev / Next</span
-                                    >
-                                    <span><kbd>←</kbd> <kbd>→</kbd></span>
-                                </div>
+                            <div class="appearance-popover hidden" id="appearance-popover" role="dialog" aria-label="Reading controls" data-appearance-i18n-aria="settings" aria-modal="false">
+                                <div class="appearance-loading" role="status" data-appearance-i18n="loading">Open reading controls</div>
                             </div>
+                            <template id="reader-controls-template">
+                                {% include "reader/_appearance_controls.html" %}
+                            </template>
                         </div>
 
                         <button
@@ -1133,8 +906,23 @@
             </div>
         </div>
 
+        <button
+            type="button"
+            class="reader-focus-exit"
+            id="reader-focus-exit"
+            aria-label="{{ 'Exit focus mode' if ui_lang == 'en' else 'ከትኩረት ሁኔታ ውጣ' }}"
+            title="{{ 'Exit focus mode' if ui_lang == 'en' else 'ከትኩረት ሁኔታ ውጣ' }}"
+        >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 3v3a2 2 0 0 1-2 2H3" />
+                <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
+                <path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+            </svg>
+        </button>
+
         <script defer src="{{ url_for('static', filename='js/reader-chapter-stream.js', v='1.0.1') }}"></script>
         <script defer src="{{ url_for('static', filename='js/reader-bookmarks.js', v='1.0.0') }}"></script>
-        <script defer src="{{ url_for('static', filename='js/main.js', v='3.12.0') }}"></script>
+        <script defer src="{{ url_for('static', filename='js/main.js', v='3.12.2') }}"></script>
     </body>
 </html>

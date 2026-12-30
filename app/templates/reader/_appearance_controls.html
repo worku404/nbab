@@ -1,0 +1,65 @@
+<header class="appearance-panel-header">
+    <div>
+        <span class="appearance-eyebrow" data-appearance-i18n="settings">Reading controls</span>
+        <h2 data-appearance-i18n="title">Make reading yours</h2>
+    </div>
+    <button class="appearance-close" type="button" data-appearance-close aria-label="Close reading controls" data-appearance-i18n-aria="close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+    </button>
+</header>
+
+<nav class="appearance-tabs" role="tablist" aria-label="Reading control groups">
+    <button type="button" role="tab" id="appearance-tab-page" aria-controls="appearance-panel-page" aria-selected="true" data-appearance-tab="page" data-appearance-i18n="pageTab">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5c3.2-.8 5.9-.3 8 1.3v12c-2.1-1.6-4.8-2.1-8-1.3zM20 5.5c-3.2-.8-5.9-.3-8 1.3v12c2.1-1.6 4.8-2.1 8-1.3z" /></svg><span>Page</span>
+    </button>
+    <button type="button" role="tab" id="appearance-tab-fonts" aria-controls="appearance-panel-fonts" aria-selected="false" data-appearance-tab="fonts" data-appearance-i18n="fontsTab">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19 10 5h4l6 14M6.5 13h11" /></svg><span>Fonts</span>
+    </button>
+    <button type="button" role="tab" id="appearance-tab-size" aria-controls="appearance-panel-size" aria-selected="false" data-appearance-tab="size" data-appearance-i18n="sizeTab">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V4h16v3M12 4v16M8 20h8" /></svg><span>Size</span>
+    </button>
+</nav>
+
+<section class="appearance-panel" role="tabpanel" id="appearance-panel-page" aria-labelledby="appearance-tab-page" data-appearance-panel="page">
+    <div class="appearance-group">
+        <span class="appearance-label" data-appearance-i18n="paper">Page theme</span>
+        <div class="theme-swatches" aria-label="Page themes">
+            {% for theme_id, theme_name in [('light', 'Linen'), ('dark', 'Ink'), ('twilight', 'Twilight'), ('aurora', 'Aurora'), ('ember', 'Ember'), ('camellia', 'Camellia'), ('midnight', 'Midnight')] %}
+            <button type="button" class="theme-swatch-btn{% if theme_id not in ('light', 'dark', 'twilight') and not reader_personalization_enabled %} is-pro-locked{% endif %}" data-set-theme="{{ theme_id }}"{% if theme_id not in ('light', 'dark', 'twilight') and not reader_personalization_enabled %} data-pro-required="true"{% endif %} aria-pressed="false" aria-label="{{ theme_name }}{% if theme_id not in ('light', 'dark', 'twilight') and not reader_personalization_enabled %} · Pro{% endif %}">
+                <span class="theme-preview" data-preview-theme="{{ 'linen' if theme_id == 'light' else 'ink' if theme_id == 'dark' else theme_id }}" aria-hidden="true"><strong>Aa</strong><span data-appearance-i18n="preview">Quiet reading</span></span>
+                <span class="theme-name"><span data-appearance-i18n="{{ theme_id }}">{{ theme_name }}</span>{% if theme_id not in ('light', 'dark', 'twilight') and not reader_personalization_enabled %}<small class="pro-lock-tag">Pro</small>{% endif %}</span>
+            </button>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="appearance-focus-row">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v5h5M20 20v-5h-5M5 19a8 8 0 0 0 13-3M19 5A8 8 0 0 0 6 8" /></svg>
+        <span class="appearance-label" data-appearance-i18n="focus">Focus mode</span>
+        <button type="button" class="appearance-option appearance-focus-toggle{% if not reader_personalization_enabled %} is-pro-locked{% endif %}" data-appearance-setting="focus" data-value="on"{% if not reader_personalization_enabled %} data-pro-required="true"{% endif %} aria-pressed="false" data-appearance-i18n="turnOn">Turn on</button>
+    </div>
+</section>
+
+<section class="appearance-panel" role="tabpanel" id="appearance-panel-fonts" aria-labelledby="appearance-tab-fonts" data-appearance-panel="fonts" hidden>
+    <span class="appearance-label" data-appearance-i18n="font">Typeface</span>
+    <div class="appearance-font-options">
+        <button type="button" class="appearance-font-card" data-appearance-setting="font" data-value="serif" aria-pressed="false">
+            <span class="font-sample font-sample-serif">Aa</span><span class="font-choice-label"><strong data-appearance-i18n="serif">Serif</strong><small data-appearance-i18n="serifPreview">Traditional book lettering</small></span>
+        </button>
+        <button type="button" class="appearance-font-card{% if not reader_personalization_enabled %} is-pro-locked{% endif %}" data-appearance-setting="font" data-value="sans"{% if not reader_personalization_enabled %} data-pro-required="true"{% endif %} aria-pressed="false">
+            <span class="font-sample font-sample-sans">Aa</span><span class="font-choice-label"><strong data-appearance-i18n="sans">Sans-serif</strong><small data-appearance-i18n="sansPreview">Clean, modern lettering</small></span>{% if not reader_personalization_enabled %}<small class="pro-lock-tag">Pro</small>{% endif %}
+        </button>
+    </div>
+</section>
+
+<section class="appearance-panel" role="tabpanel" id="appearance-panel-size" aria-labelledby="appearance-tab-size" data-appearance-panel="size" hidden>
+    <div class="appearance-size-readout"><span class="size-preview" aria-hidden="true">Aa</span><output id="appearance-size-output" for="appearance-size-slider">100%</output></div>
+    <label class="appearance-size-label" for="appearance-size-slider"><span data-appearance-i18n="textSize">Text size</span><span class="appearance-size-pro">Pro</span></label>
+    <input id="appearance-size-slider" class="appearance-size-slider" type="range" min="0" max="4" step="1" value="2" aria-label="Text size" data-appearance-i18n-aria="textSize">
+    <div class="appearance-size-scale" aria-hidden="true"><span>86%</span><span>93%</span><span>100%</span><span>109%</span><span>119%</span></div>
+</section>
+
+<footer class="appearance-panel-footer">
+    <button type="button" class="appearance-reset" id="appearance-reset" aria-label="Reset reading controls" title="Reset reading controls" data-appearance-i18n-aria="reset" data-appearance-i18n-title="reset">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.3 5.6M4 5v6h6" /></svg>
+    </button>
+</footer>
