@@ -24,6 +24,26 @@ class BookmarkService:
         cursor.close()
         return [int(row["chapter_id"]) for row in rows]
 
+    def list_for_user(self, username: str) -> list[dict[str, Any]]:
+        cursor = self.db_service.execute(
+            """
+            SELECT book_slug, chapter_id
+            FROM user_bookmarks
+            WHERE username = ?
+            ORDER BY created_at DESC, book_slug, chapter_id
+            """,
+            (username.strip(),),
+        )
+        rows = cursor.fetchall()
+        cursor.close()
+        return [
+            {
+                "book_slug": row["book_slug"],
+                "chapter_id": int(row["chapter_id"]),
+            }
+            for row in rows
+        ]
+
     def add(self, username: str, book_slug: str, chapter_id: int) -> bool:
         try:
             cursor = self.db_service.execute(

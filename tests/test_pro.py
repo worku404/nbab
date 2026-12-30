@@ -13,6 +13,13 @@ def _login(client, username: str) -> None:
         session["username"] = username
 
 
+def test_pro_page_and_navigation_are_visible_to_guests(app):
+    response = app.test_client().get('/pro')
+    assert response.status_code == 200
+    assert b'class="nav-pill nav-pill-pro' in response.data
+    assert b'id="platform-login-btn"' in response.data
+
+
 def test_entitlements_support_pro_bundle_and_individual_features(app):
     with app.app_context():
         app.user_service.create_user("pro_account", "password")
@@ -143,7 +150,9 @@ def test_admin_can_grant_and_revoke_pro_and_only_pro_users_see_badge(
     assert comparison.status_code == 200
     assert b"Standard and Pro" in comparison.data
     assert b"Bilingual book narration" in comparison.data
-    assert b"Bookmarks and highlights" in comparison.data
+    assert b"Chapter bookmarks" in comparison.data
+    assert b"Passage highlights and personal notes are planned" in comparison.data
+    assert b"Available" in comparison.data
     assert b"Pricing and checkout are not available yet" in comparison.data
 
 

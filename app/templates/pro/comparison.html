@@ -16,6 +16,7 @@
             <p data-am="Pro የበለጠ የPDF ነፃነትን እና ለንባብ የተዘጋጁ ተጨማሪ መሣሪያዎችን ያቀርባል።" data-en="Pro gives you more room for PDFs, with thoughtful tools for keeping and returning to what you read.">{{ 'Pro gives you more room for PDFs, with thoughtful tools for keeping and returning to what you read.' if ui_lang == 'en' else 'Pro የበለጠ የPDF ነፃነትን እና ለንባብ የተዘጋጁ ተጨማሪ መሣሪያዎችን ያቀርባል።' }}</p>
             <div class="pro-hero-actions">
                 <a class="btn-lapis pro-primary-link" href="{{ url_for('main.upload_page') }}" data-am="PDF ይስቀሉ" data-en="Go to PDF upload">{{ 'Go to PDF upload' if ui_lang == 'en' else 'PDF ይስቀሉ' }}</a>
+                {% if is_pro %}<a class="pro-text-link" href="{{ url_for('main.bookmarks_page') }}" data-am="የተቀመጡ ምዕራፎችን ይመልከቱ" data-en="View saved chapters">{{ 'View saved chapters' if ui_lang == 'en' else 'የተቀመጡ ምዕራፎችን ይመልከቱ' }}</a>{% endif %}
                 <a class="pro-text-link" href="#plan-comparison" data-am="ዕቅዶቹን ያነጻጽሩ ↓" data-en="Compare plans ↓">{{ 'Compare plans ↓' if ui_lang == 'en' else 'ዕቅዶቹን ያነጻጽሩ ↓' }}</a>
             </div>
         </div>
@@ -99,9 +100,9 @@
             </article>
             <article class="pro-feature-card">
                 <span class="pro-feature-index">02 <span>{{ 'SAVE' if ui_lang == 'en' else 'ያስቀምጡ' }}</span></span>
-                <h3 data-am="ዕልባቶች እና የተመረጡ ንባቦች" data-en="Bookmarks and highlights">{{ 'Bookmarks and highlights' if ui_lang == 'en' else 'ዕልባቶች እና የተመረጡ ንባቦች' }}</h3>
-                <p data-am="ምዕራፎችን ዕልባት ያድርጉ፣ አስፈላጊ ጽሑፎችን ምልክት ያድርጉ እና ማስታወሻ ይጨምሩ።" data-en="Bookmark chapters, mark important passages, and attach personal notes.">{{ 'Bookmark chapters, mark important passages, and attach personal notes.' if ui_lang == 'en' else 'ምዕራፎችን ዕልባት ያድርጉ፣ አስፈላጊ ጽሑፎችን ምልክት ያድርጉ እና ማስታወሻ ይጨምሩ።' }}</p>
-                <span class="pro-feature-status">{{ 'Planned' if ui_lang == 'en' else 'በዕቅድ ላይ' }}</span>
+                <h3 data-am="የምዕራፍ ዕልባቶች" data-en="Chapter bookmarks">{{ 'Chapter bookmarks' if ui_lang == 'en' else 'የምዕራፍ ዕልባቶች' }}</h3>
+                <p data-am="ምዕራፎችን ያስቀምጡና ከዕልባቶቼ ገጽ ይመለሱ። የጽሑፍ ምልክቶችና የግል ማስታወሻዎች በዕቅድ ላይ ናቸው።" data-en="Save chapters and return from My Bookmarks. Passage highlights and personal notes are planned.">{{ 'Save chapters and return from My Bookmarks. Passage highlights and personal notes are planned.' if ui_lang == 'en' else 'ምዕራፎችን ያስቀምጡና ከዕልባቶቼ ገጽ ይመለሱ። የጽሑፍ ምልክቶችና የግል ማስታወሻዎች በዕቅድ ላይ ናቸው።' }}</p>
+                <span class="pro-feature-status">{{ 'Available' if ui_lang == 'en' else 'ይገኛል' }}</span>
             </article>
             <article class="pro-feature-card">
                 <span class="pro-feature-index">03 <span>{{ 'FIND' if ui_lang == 'en' else 'ይፈልጉ' }}</span></span>

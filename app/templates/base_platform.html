@@ -130,6 +130,15 @@
                         aria-label="Pro plan comparison"
                         >Pro</a
                     >
+                    {% if nav_is_pro %}
+                    <a
+                        href="{{ url_for('main.bookmarks_page') }}"
+                        class="nav-pill {% if request.endpoint == 'main.bookmarks_page' %}active{% endif %}"
+                        data-am="ዕልባቶቼ"
+                        data-en="Bookmarks"
+                        >Bookmarks</a
+                    >
+                    {% endif %}
                     {% if not username %}
                     <a
                         href="https://github.com/worku404/nbab/releases/download/v0.1.0/Nebab-v0.1.0-arm64.apk"
@@ -308,6 +317,16 @@
                                 data-en="Upload PDF"
                                 >Upload PDF</a
                             >
+                            {% if nav_is_pro %}
+                            <a
+                                href="{{ url_for('main.bookmarks_page') }}"
+                                class="account-menu-item"
+                                role="menuitem"
+                                data-am="ዕልባቶቼ"
+                                data-en="My bookmarks"
+                                >My bookmarks</a
+                            >
+                            {% endif %}
                             {% if nav_is_admin %}
                             <a
                                 href="/admin"

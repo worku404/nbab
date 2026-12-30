@@ -1,0 +1,64 @@
+{% extends "base_platform.html" %}
+
+{% block title %}{{ 'My Bookmarks — Nebab Pro' if ui_lang == 'en' else 'ዕልባቶቼ — Nebab Pro' }}{% endblock %}
+{% block meta_desc %}{{ 'Return to chapters you saved across your books.' if ui_lang == 'en' else 'በመጻሕፍቶችዎ ውስጥ ያስቀመጧቸውን ምዕራፎች ይመለሱ።' }}{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/bookmarks.css', v='1.0.0') }}" />
+{% endblock %}
+
+{% block content %}
+<main id="platform-main" class="bookmarks-page">
+    <header class="bookmarks-heading">
+        <div>
+            <span class="bookmarks-eyebrow" data-am="የእርስዎ የንባብ ማስታወሻ" data-en="YOUR READING LIBRARY">{{ 'YOUR READING LIBRARY' if ui_lang == 'en' else 'የእርስዎ የንባብ ማስታወሻ' }}</span>
+            <h1 data-am="ዕልባቶቼ" data-en="My Bookmarks">{{ 'My Bookmarks' if ui_lang == 'en' else 'ዕልባቶቼ' }}</h1>
+            <p data-am="ያስቀመጧቸውን ምዕራፎች ከማንኛውም መጽሐፍ ይክፈቱ።" data-en="Open saved chapters from any of your books.">{{ 'Open saved chapters from any of your books.' if ui_lang == 'en' else 'ያስቀመጧቸውን ምዕራፎች ከማንኛውም መጽሐፍ ይክፈቱ።' }}</p>
+        </div>
+        <span class="bookmarks-count" aria-live="polite"><strong id="bookmark-count">{{ bookmark_count }}</strong> <span data-am="የተቀመጡ ምዕራፎች" data-en="saved chapters">{{ 'saved chapters' if ui_lang == 'en' else 'የተቀመጡ ምዕራፎች' }}</span></span>
+    </header>
+
+    <p class="bookmarks-feedback" id="bookmarks-feedback" role="status" aria-live="polite"></p>
+
+    <div class="bookmarks-groups" id="bookmarks-groups" {% if not bookmark_groups %}hidden{% endif %}>
+        {% for group in bookmark_groups %}
+        <section class="bookmark-book" data-book-group aria-labelledby="bookmark-book-{{ loop.index }}">
+                <header class="bookmark-book-heading">
+                    <h2 id="bookmark-book-{{ loop.index }}">{{ group['title'] }}</h2>
+                    <span>{{ group['items']|length }} {{ 'saved' if ui_lang == 'en' else 'ተቀምጧል' }}</span>
+            </header>
+            <ul class="bookmark-list">
+                    {% for item in group['items'] %}
+                <li class="bookmark-item" data-bookmark-item>
+                    <div class="bookmark-item-copy">
+                        <span class="bookmark-chapter-label">{{ item.label }}</span>
+                        <h3>
+                            {% if item.available %}
+                            <a href="{{ item.read_url }}">{{ item.title }}</a>
+                            {% else %}
+                            <span>{{ item.title }}</span>
+                            <small data-am="ይህ ምዕራፍ በተመረጠው ቋንቋ አይገኝም" data-en="This chapter is unavailable in this language">{{ 'This chapter is unavailable in this language' if ui_lang == 'en' else 'ይህ ምዕራፍ በተመረጠው ቋንቋ አይገኝም' }}</small>
+                            {% endif %}
+                        </h3>
+                    </div>
+                    <div class="bookmark-item-actions">
+                        {% if item.available %}
+                        <a class="bookmark-open" href="{{ item.read_url }}" data-am="አንብብ" data-en="Read">{{ 'Read' if ui_lang == 'en' else 'አንብብ' }}</a>
+                        {% endif %}
+                        <button class="bookmark-remove" type="button" data-remove-url="{{ item.remove_url }}" data-am="አስወግድ" data-en="Remove" aria-label="{{ 'Remove ' ~ item.title ~ ' bookmark' if ui_lang == 'en' else item.title ~ ' ዕልባት አስወግድ' }}">{{ 'Remove' if ui_lang == 'en' else 'አስወግድ' }}</button>
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endfor %}
+    </div>
+    <section class="bookmarks-empty" id="bookmarks-empty" {% if bookmark_groups %}hidden{% endif %}>
+        <span class="bookmarks-empty-icon" aria-hidden="true">⌑</span>
+        <h2 data-am="የተቀመጡ ምዕራፎች የሉም" data-en="No saved chapters yet">{{ 'No saved chapters yet' if ui_lang == 'en' else 'የተቀመጡ ምዕራፎች የሉም' }}</h2>
+        <p data-am="በንባብ ጊዜ የዕልባት ምልክቱን በመጫን ምዕራፍ ያስቀምጡ።" data-en="Save a chapter with the bookmark button while reading.">{{ 'Save a chapter with the bookmark button while reading.' if ui_lang == 'en' else 'በንባብ ጊዜ የዕልባት ምልክቱን በመጫን ምዕራፍ ያስቀምጡ።' }}</p>
+        <a class="btn-lapis bookmarks-browse" href="{{ url_for('main.books_catalog') }}" data-am="መጻሕፍትን ያስሱ" data-en="Browse books">{{ 'Browse books' if ui_lang == 'en' else 'መጻሕፍትን ያስሱ' }}</a>
+    </section>
+</main>
+<script defer src="{{ url_for('static', filename='js/bookmarks.js', v='1.0.0') }}"></script>
+{% endblock %}
