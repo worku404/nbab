@@ -44,6 +44,22 @@ def summarization_chunk_policy() -> str:
     return f"{summarization_policy()}\n{rich_formatting_policy()}"
 
 
+def amharic_summarization_chunk_policy() -> str:
+    """Pure Amharic per-chapter summarization and formatting policy with zero English words."""
+    return (
+        "የምዕራፍ ማጠቃለያ እና እንደገና አጻጻፍ መመሪያ (አስፈላጊ)፡\n"
+        "- በዚህ ቁራጭ ውስጥ ያለውን የምዕራፍ ጽሑፍ ወደ ዋና ዋና ሐሳቦች፣ ቁልፍ ጽንሰ-ሐሳቦች፣ ተግባራዊ እርምጃዎች እና "
+        "አስፈላጊ ምሳሌዎች አጠር አድርገህ እንደገና ጻፈው።\n"
+        "- ትክክለኛ መረጃን እና የቴክኒክ ጥራትን ሳታበላሽ ድግግሞሾችን፣ ረዣዥም መግለጫዎችን እና አላስፈላጊ ታሪኮችን አስወግድ።\n"
+        "- ብዙ ምዕራፎችን ወደ አንድ ምዕራፍ ፈጽሞ አትቀላቅል፤ እያንዳንዱን ምዕራፍ በራሱ የተመደበ የምዕራፍ ቁጥር ውስጥ ብቻ አጠቃልል።\n"
+        "- በምንጩ ውስጥ የሌለ አዲስ መረጃ፣ ምሳሌ ወይም አስተያየት አትፍጠር።\n"
+        "- ማጠቃለያውን በግልጽ ንዑስ ርዕሶች (###)፣ አጭር አንቀጾች እና ዝርዝሮች (- ወይም 1.) አደራጅ።\n"
+        "- አስፈላጊ ሲሆን ብቻ ቁልፍ ነጥቦችን ለማጉላት የGitHub ማስታወሻ ሳጥኖችን ተጠቀም፦ "
+        "> [!NOTE]፣ > [!TIP]፣ > [!IMPORTANT]፣ > [!WARNING]፣ > [!CAUTION] "
+        "(የውስጥ ይዘታቸውን ግን በአማርኛ ጻፍ)። ሁሉንም ቅርጾች በግድ በየቦታው አትጨምር፤ ርዕሰ ጉዳዩ ሲጠይቅ ብቻ ተጠቀም።\n"
+    )
+
+
 def validate_processing_mode(mode: str) -> str:
     """Validate and normalize a processing mode string using the shared ProcessingMode contract."""
     return ProcessingMode.validate(mode)

@@ -13,7 +13,11 @@ from worker.formatters.segment_markers import (
 )
 from worker.language_detection import LANGUAGE_AMHARIC
 from worker.prompts.policies import (
+    _amharic_chunk_boundary_policy,
+    _amharic_markdown_policy,
+    _amharic_noise_removal_policy,
     _amharic_output_contract,
+    _amharic_source_policy,
     _chunk_boundary_policy,
     _language_name,
     _markdown_policy,
@@ -24,6 +28,7 @@ from worker.prompts.policies import (
     _toc_language_policy,
 )
 from worker.prompts.summarization import (
+    amharic_summarization_chunk_policy,
     summarization_chunk_policy,
     validate_processing_mode,
 )
@@ -151,28 +156,29 @@ def amharic_translation_part_messages(
     *,
     retry_reason: Optional[str] = None,
 ) -> tuple[str, str]:
+    """Return pure Amharic `(system_instruction, user_prompt)` for chapter part translation."""
     system_instruction = (
-        "Translate finalized English source text into fluent, meaningful, faithful Amharic.\n"
+        "አንተ የመጽሐፍ ክፍሎችን ከእንግሊዝኛ ወደ አማርኛ የምትተረጉም ባለሙያ ተርጓሚ ነህ።\n"
+        "የተሰጠውን የመጽሐፍ ክፍል ወደ ተፈጥሯዊ፣ ግልጽ እና ታማኝ አማርኛ ተርጉም።\n\n"
         + _amharic_output_contract(
             is_translation=True,
-            allow_english=False,  # Ethiopic-only prose in English -> Amharic translation mode
+            allow_english=True,
             marker_delimited=False,
         )
-        + "\nPIPELINE CONTRACT:\n"
-        "- Keep the supplied part identity and boundaries as provided.\n"
-        "- Translate title_en into a concise, natural Amharic chapter title (title_am) using pure Ethiopic script.\n"
-        "- Always use standard Western digits 0-9 for section, table, and version numbers (e.g., 6.1, 7.2, 3.2).\n"
-        "- You have full freedom to remove unclear noise, rephrase awkward wording, and write the clearest "
-        "logical Amharic meaning supported by the surrounding text rather than outputting non-Amharic characters.\n"
-        "- Preserve Markdown structure, fenced/inline code, URLs, and image tags ![...](...) verbatim.\n"
-        "- Return only the requested JSON object, copy part_id and source_hash exactly, and put only "
-        "the Amharic translation in translation."
+        + "\nየአሰራር ሕጎች፡\n"
+        "- የክፍሉን ወሰን እና ቅደም ተከተል ሳትቀይር ጠብቅ።\n"
+        "- የእንግሊዝኛውን ርዕስ ወደ አጭር እና ተፈጥሯዊ የአማርኛ ምዕራፍ ርዕስ ተርጉም።\n"
+        "- የጽሑፉን አቀራረብ ምልክቶች (ንዑስ ርዕሶች ###፣ ዝርዝሮች -፣ ሰንጠረዦች |፣ ጥቅሶች >፣ "
+        "የኮድ ክፍሎች ```፣ የድረ-ገጽ አድራሻዎች እና የምስል መለያዎች ![...](...)) ሳታበላሽ እንዳሉ ጠብቅ።\n"
+        "- ግልጽ ያልሆኑ ቆሻሻ ጽሑፎችን አስወግድ፤ የተዘበራረቁ ዓረፍተ ነገሮችንም በአማርኛ አቀላጥፈህ ጻፍ።\n"
+        "- በተሰጠው የተዋቀረ የመልስ ቅርጽ ብቻ መልስ፤ የክፍል መለያውን እና የምንጭ ማረጋገጫውን ሳትቀይር እንዳሉ ገልብጥ፤ "
+        "በትርጉም ቦታው ላይ የአማርኛውን ትርጉም ብቻ አስቀምጥ።"
     )
     retry_issue = " ".join(str(retry_reason or "").split())[:500]
     retry_block = (
-        f"\nThe previous response failed validation: {retry_issue}\n"
-        "Replace every invalid character/word with inferred, meaningful Amharic (or delete "
-        "unrecoverable noise), preserve all recoverable ideas, and keep the same part_id and source_hash.\n"
+        f"\nየቀደመው መልስ ስህተት ነበረበት፡ {retry_issue}\n"
+        "የተሳሳቱ ወይም የሌላ ቋንቋ ፊደላትንና ያልተተረጎሙ ዓረፍተ ነገሮችን በትክክለኛ አማርኛ አስተካክል፤ "
+        "የክፍል መለያውን እና የምንጭ ማረጋገጫውን ሳትቀይር ጠብቅ።\n"
         if retry_issue
         else ""
     )
@@ -189,8 +195,10 @@ def amharic_translation_part_messages(
         separators=(",", ":"),
     )
     user_prompt = (
-        "Translate title_en and source_text in this finalized chapter part. Return title_am and translation.\n"
+        "የሚከተለውን JSON (title_en እና source_text) ወደ ተፈጥሯዊ አማርኛ ተርጉም። "
+        "part_id እና source_hashን ሳትቀይር እንዳሉ ገልብጥ፤ title_am እና translationን መልስ።\n"
         + retry_block
+        + f"\nየክፍል ቅደም ተከተል፡ {part.part_index} / {part.part_count}\n"
         + "\nSOURCE PART JSON:\n"
         + payload
     )
@@ -217,6 +225,25 @@ def structured_chunk_messages(
     """Return `(system_instruction, user_prompt)` separating policy rules from chunk text."""
     mode = validate_processing_mode(processing_mode)
     is_summarize = mode == ProcessingMode.SUMMARIZE
+    use_amharic_prompt = translate_to_amharic or language_mode == LANGUAGE_AMHARIC
+
+    if use_amharic_prompt:
+        return _amharic_structured_chunk_messages(
+            chunk_md=chunk_md,
+            open_index=open_index,
+            window_entries=window_entries,
+            chunk_index=chunk_index,
+            total_chunks=total_chunks,
+            source_mode=source_mode,
+            retry_reason=retry_reason,
+            text_only_scanned_pdf=text_only_scanned_pdf,
+            previous_tail=previous_tail,
+            page_hint_slack_pages=page_hint_slack_pages,
+            translate_to_amharic=translate_to_amharic,
+            is_summarize=is_summarize,
+            marker_delimited=marker_delimited,
+        )
+
     window_lines: list[str] = []
     for entry in window_entries:
         if entry.page_hint is not None:
@@ -234,28 +261,12 @@ def structured_chunk_messages(
         else "None (before Chapter 1 starts; pre-Chapter-1 front matter must use chapter_index = null)"
     )
     retry_issue = " ".join(str(retry_reason or "").split())[:500]
-    if retry_issue:
-        if translate_to_amharic:
-            retry_guidance = (
-                "Correct it by replacing invalid/non-Amharic or nonsense tokens with inferred, "
-                "meaningful Amharic (Ethiopic script only) and deleting unrecoverable noise—keep all "
-                "recoverable ideas."
-            )
-        elif language_mode == LANGUAGE_AMHARIC:
-            retry_guidance = (
-                "Correct it by replacing corrupted/nonsense tokens with inferred, meaningful Amharic, "
-                "preserving intentional English words/names/citations/terms, and deleting unrecoverable "
-                "noise—keep all recoverable ideas."
-            )
-        else:
-            retry_guidance = (
-                "Correct it by fixing corrupted tokens and deleting unrecoverable noise—keep all "
-                "recoverable ideas."
-            )
-        retry_block = f"\nPREVIOUS RESPONSE ISSUE: {retry_issue}. {retry_guidance}\n"
-    else:
-        retry_block = ""
-
+    retry_block = (
+        f"\nPREVIOUS RESPONSE ISSUE: {retry_issue}. "
+        "Correct it by fixing corrupted tokens and deleting unrecoverable noise—keep all recoverable ideas.\n"
+        if retry_issue
+        else ""
+    )
     tail_block = (
         f'\nREAD-ONLY CONTEXT FROM END OF PREVIOUS CHUNK (for continuity only—DO NOT repeat in output):\n'
         f'"""\n{previous_tail}\n"""\n'
@@ -263,31 +274,16 @@ def structured_chunk_messages(
         else ""
     )
 
-    if is_summarize and translate_to_amharic:
-        task_intro = (
-            "You are summarizing and rewriting one sequential English chunk from a book onto the "
-            "Table of Contents window, focusing on the main ideas per chapter and translating the "
-            "summarized body content into fluent Amharic.\n\n"
-        )
-    elif is_summarize:
+    if is_summarize:
         task_intro = (
             "You are summarizing and rewriting one sequential chunk from a book onto the Table of "
             "Contents window, focusing on the main ideas within each chapter without collapsing chapters.\n\n"
-        )
-    elif translate_to_amharic:
-        task_intro = (
-            "You are cleaning one sequential English chunk from a book, mapping it onto the Table of Contents window, "
-            "and translating its cleaned body content into fluent Amharic.\n\n"
         )
     else:
         task_intro = (
             "You are cleaning one sequential chunk from a book and mapping its body content onto the Table of Contents window.\n\n"
         )
-    body_policy = (
-        summarization_chunk_policy()
-        if is_summarize
-        else _markdown_policy()
-    )
+    body_policy = summarization_chunk_policy() if is_summarize else _markdown_policy()
     continuation_rule = (
         "2. Text continuing the currently open chapter uses a segment for open_index and omits the SOURCE_START marker.\n"
         if marker_delimited
@@ -307,7 +303,7 @@ def structured_chunk_messages(
         task_intro
         + _prose_language_policy(
             language_mode,
-            translate_to_amharic=translate_to_amharic,
+            translate_to_amharic=False,
             marker_delimited=marker_delimited,
         )
         + _source_policy(
@@ -332,8 +328,12 @@ def structured_chunk_messages(
         + "6. Front matter BEFORE Chapter 1 (cover, title page, copyright, dedication, preface, foreword, TOC) and back "
         + "matter AFTER the final chapter (index, ads, colophon) MUST use chapter_index = null. Mid-book text between "
         + "chapters belongs to the open chapter, never null.\n"
-        + '7. If the entire chunk contains only droppable front/back matter, page chrome, or unreadable noise, return '
-        + (f'one empty {format_segment_open_marker(None)} segment envelope.\n' if marker_delimited else 'one segment with chapter_index = null and markdown = "".\n')
+        + "7. If the entire chunk contains only droppable front/back matter, page chrome, or unreadable noise, return "
+        + (
+            f"one empty {format_segment_open_marker(None)} segment envelope.\n"
+            if marker_delimited
+            else 'one segment with chapter_index = null and markdown = "".\n'
+        )
         + output_format_rule
     )
 
@@ -345,6 +345,146 @@ def structured_chunk_messages(
         + tail_block
         + retry_block
         + f"\nSource Chunk:\n{chunk_md}"
+    )
+    return system_instruction, user_prompt
+
+
+def _amharic_structured_chunk_messages(
+    *,
+    chunk_md: str,
+    open_index: Optional[int],
+    window_entries: Sequence[Any],
+    chunk_index: int,
+    total_chunks: int,
+    source_mode: str,
+    retry_reason: Optional[str],
+    text_only_scanned_pdf: bool,
+    previous_tail: str,
+    page_hint_slack_pages: int,
+    translate_to_amharic: bool,
+    is_summarize: bool,
+    marker_delimited: bool,
+) -> tuple[str, str]:
+    """Pure Amharic structured chunk builder with zero English words in instructions."""
+    window_lines: list[str] = []
+    for entry in window_entries:
+        if entry.page_hint is not None:
+            lo = max(1, entry.page_hint - page_hint_slack_pages)
+            hi = entry.page_hint + page_hint_slack_pages
+            window_lines.append(f"{entry.index}: {entry.title} (በገጽ {lo}-{hi} አካባቢ የሚጠበቅ)")
+        else:
+            window_lines.append(f"{entry.index}: {entry.title}")
+
+    open_desc = (
+        f"{open_index}"
+        if open_index is not None
+        else "ምንም (ከምዕራፍ 1 በፊት፤ ከምዕራፍ 1 በፊት ያሉ የመግቢያ ገጾች ባዶ የምዕራፍ ቁጥር ይጠቀማሉ)"
+    )
+    retry_issue = " ".join(str(retry_reason or "").split())[:500]
+    retry_block = (
+        f"\nየቀደመው መልስ ስህተት ነበረበት፡ {retry_issue}\n"
+        "ያልተተረጎሙ ዓረፍተ ነገሮችን እና የተሳሳቱ የውጭ ቋንቋ ፊደላትን በትክክለኛ አማርኛ አስተካክል፤ "
+        "ትርጉም የለሽ ቆሻሻዎችን አስወግድ፤ ሁሉንም ዋና ሐሳቦች ጠብቅ።\n"
+        if retry_issue
+        else ""
+    )
+    tail_block = (
+        f'\nከቀደመው ቁራጭ መጨረሻ የተወሰደ የቀጣይነት አውድ (ለማንበብ ብቻ — በመልስህ ውስጥ አትድገመው)፡\n'
+        f'"""\n{previous_tail}\n"""\n'
+        if previous_tail
+        else ""
+    )
+
+    if is_summarize and translate_to_amharic:
+        task_intro = (
+            "ከመጽሐፍ የተወሰደውን አንድ ተከታታይ ቁራጭ በተሰጠው የምዕራፍ ዝርዝር ላይ መድበህ፣ "
+            "ዋና ዋና ሐሳቦቹን በማጠቃለል ወደ ተፈጥሯዊ አማርኛ ተርጉም።\n\n"
+        )
+    elif is_summarize:
+        task_intro = (
+            "ከአማርኛ መጽሐፍ የተወሰደውን አንድ ተከታታይ ቁራጭ በተሰጠው የምዕራፍ ዝርዝር ላይ መድበህ "
+            "ዋና ዋና ሐሳቦቹን በንጹሕ አማርኛ አጠቃልለህ ጻፍ።\n\n"
+        )
+    elif translate_to_amharic:
+        task_intro = (
+            "ከመጽሐፍ የተወሰደውን አንድ ተከታታይ ቁራጭ አጽድተህ፣ በተሰጠው የምዕራፍ ዝርዝር ላይ መድበህ "
+            "ዋናውን ጽሑፍ ወደ ተፈጥሯዊ አማርኛ ተርጉም።\n\n"
+        )
+    else:
+        task_intro = (
+            "ከአማርኛ መጽሐፍ የተወሰደውን አንድ ተከታታይ ቁራጭ አጽድተህ በተሰጠው የምዕራፍ ዝርዝር ላይ መድብ።\n\n"
+        )
+
+    body_policy = (
+        amharic_summarization_chunk_policy()
+        if is_summarize
+        else _amharic_markdown_policy()
+    )
+    continuation_rule = (
+        "2. አሁን የተከፈተውን ምዕራፍ የሚቀጥል ጽሑፍ የተከፈተውን የምዕራፍ ቁጥር ይጠቀማል፤ "
+        "የSOURCE_START መስመሩን አትጨምር።\n"
+        if marker_delimited
+        else '2. አሁን የተከፈተውን ምዕራፍ የሚቀጥል ጽሑፍ chapter_index = open_index፣ title = ""፣ source_start = "" ይጠቀማል።\n'
+    )
+    chapter_start_rule = (
+        "4. በዝርዝሩ ውስጥ ያለ አዲስ ምዕራፍ ሲጀምር የምዕራፍ ቁጥሩን እና ከምንጩ የተወሰደ አጭር ጥቅስ በSOURCE_START መስመር ውስጥ አስቀምጥ። "
+        "የምዕራፉን ርዕስ በዋናው ጽሑፍ አናት ላይ አትድገም።\n"
+        if marker_delimited
+        else "4. በዝርዝሩ ውስጥ ያለ አዲስ ምዕራፍ ሲጀምር chapter_index፣ የተሰጠውን title እና ከምንጩ የተወሰደ አጭር source_start ጥቅስ አስቀምጥ። "
+        "የምዕራፉን ርዕስ ወይም የምዕራፍ መለያ በዋናው ጽሑፍ አናት ላይ አትድገም።\n"
+    )
+    output_format_rule = (
+        segment_format_instruction()
+        if marker_delimited
+        else "8. በተሰጠው የተዋቀረ የመልስ ቅርጽ ብቻ መልስ።"
+    )
+    empty_rule = (
+        f"7. ሙሉው ቁራጭ መወገድ ያለበት የገጽ ቆሻሻ ወይም የመግቢያ/መደምደሚያ ገጽ ብቻ ከሆነ አንድ ባዶ {format_segment_open_marker(None)} ክፍል መልስ።\n"
+        if marker_delimited
+        else '7. ሙሉው ቁራጭ መወገድ ያለበት የገጽ ቆሻሻ ወይም የመግቢያ/መደምደሚያ ገጽ ብቻ ከሆነ chapter_index = null እና markdown = "" ያለው አንድ ክፍል መልስ።\n'
+    )
+
+    system_instruction = (
+        task_intro
+        + _amharic_output_contract(
+            is_translation=translate_to_amharic,
+            allow_english=True,
+            marker_delimited=marker_delimited,
+        )
+        + "\n"
+        + _amharic_source_policy(
+            source_mode,
+            text_only_scanned_pdf=text_only_scanned_pdf,
+            preserve_image_tags=not text_only_scanned_pdf,
+        )
+        + "\n"
+        + _amharic_noise_removal_policy(is_translation=translate_to_amharic)
+        + "\n"
+        + _amharic_chunk_boundary_policy()
+        + "\n"
+        + body_policy
+        + "\nየምዕራፍ ምደባ እና የመልስ ቅርጽ፡\n"
+        "1. ከታች በተሰጠው የተፈቀደ የምዕራፍ ዝርዝር መሠረት ክፍሎችን መድብ። የምዕራፍ ርዕሶች ቢቆራረጡም ወይም ቢጠፉም "
+        "የሐሳብ ለውጥን እና የምዕራፍ ቅደም ተከተልን አብረህ ተጠቀም።\n"
+        + continuation_rule
+        + "3. በየገጹ የሚደገም ራስጌ፣ የደራሲ ስም ወይም ማጣቀሻ አዲስ ምዕራፍ አይደለም። በመጽሐፉ መካከል ጥርጣሬ ካለ "
+        "አዲስ ክፍል ከመፍጠር ይልቅ የተከፈተውን ምዕራፍ ቀጥል።\n"
+        + chapter_start_rule
+        + "5. የምዕራፍ ቁጥሮች ሁልጊዜ በቅደም ተከተል የሚጨምሩ ወይም ተመሳሳይ እና በተፈቀደው ዝርዝር ውስጥ ያሉ መሆን አለባቸው።\n"
+        "6. ከምዕራፍ 1 በፊት ያሉ የመግቢያ ገጾች (ሽፋን፣ የቅጂ መብት፣ መታሰቢያ፣ መቅድም፣ ማውጫ) እና ከመጨረሻው ምዕራፍ "
+        "በኋላ ያሉ ተጨማሪ ገጾች chapter_index = null ይሆናሉ። በምዕራፎች መካከል ያለ ጽሑፍ ግን ሁልጊዜ የተከፈተው ምዕራፍ አካል ነው።\n"
+        + empty_rule
+        + output_format_rule
+    )
+
+    user_prompt = (
+        f"ቁራጭ {chunk_index + 1} ከ {total_chunks}\n"
+        f"አሁን የተከፈተው ምዕራፍ ቁጥር፡ {open_desc}\n"
+        "የተፈቀደ የምዕራፍ ዝርዝር፡\n"
+        + "\n".join(window_lines)
+        + tail_block
+        + retry_block
+        + f"\nዋናው የምንጭ ጽሑፍ፡\n{chunk_md}"
     )
     return system_instruction, user_prompt
 
@@ -385,19 +525,33 @@ def structured_chunk_prompt(
     return f"{sys_msg}\n\n{user_msg}"
 
 
-def translate_toc_titles_messages(entries: Sequence[Any]) -> tuple[str, str]:
-    """Return `(system_instruction, user_prompt)` to translate TOC sidebar titles to Amharic."""
+def translate_toc_titles_messages(
+    entries: Sequence[Any],
+    *,
+    retry_reason: Optional[str] = None,
+) -> tuple[str, str]:
+    """Return pure Amharic `(system_instruction, user_prompt)` for sidebar TOC titles."""
     lines = [f"{entry.index}: {entry.title}" for entry in entries]
     system_instruction = (
-        "Translate each English book chapter title into concise, natural Amharic "
-        "using pure Ethiopic script (ፊደል) and standard Western digits 0-9 for a chapter navigation sidebar.\n"
-        "Rules:\n"
-        "1. Return ONLY a JSON array of objects with 'index' (integer) and 'title_am' (non-empty string).\n"
-        "2. Keep every index from the input list in the same order.\n"
-        "3. Write every single letter of every word in 'title_am' in standard Amharic Ethiopic script "
-        "(even the very first letter of loanwords and technical terms). Use standard ASCII digits 0-9 if numbered.\n"
-        "4. If a source title is unclear or damaged, rewrite it into the most logical natural Amharic title "
-        "from context instead of copying broken or non-Amharic text."
+        "አንተ የመጽሐፍ ምዕራፍ ርዕሶችን ወደ አማርኛ የምትተረጉም ባለሙያ ተርጓሚ ነህ።\n"
+        "የተሰጡህን የመጽሐፍ ምዕራፍ ርዕሶች ለመጽሐፍ ማውጫ ዝርዝር የሚሆን አጭር፣ ግልጽ እና ተፈጥሯዊ አማርኛ አድርገህ ተርጉም።\n\n"
+        "መመሪያዎች፡\n"
+        "1. በተሰጠው የተዋቀረ የመልስ ቅርጽ መሠረት የእያንዳንዱን ምዕራፍ ተራ ቁጥር እና የተተረጎመውን የአማርኛ ርዕስ ብቻ መልስ።\n"
+        "2. በግብዓቱ ውስጥ ያሉትን ሁሉንም ተራ ቁጥሮች ሳትዘልል እና ቅደም ተከተላቸውን ሳትቀይር አስቀምጥ።\n"
+        "3. ርዕሶቹን በንጹሕ እና ተፈጥሯዊ የአማርኛ ፊደላት ጻፍ። ለምሳሌ፦ «መግቢያ»፣ «ዲዛይን፣ አስተማማኝነት እና ደህንነት»፣ "
+        "«የመሳሪያ ምሳሌዎች እና መገናኛዎች»።\n"
+        "4. በርዕሱ ውስጥ የተለመዱ ዓለም አቀፍ የቴክኒክ ምሕጻረ ቃላት ወይም የምርት ስሞች ካሉ በግድ ፊደላቸውን ለመቀየር አትጨነቅ፤ "
+        "እንዳሉ ማቆየት ትችላለህ። ቀሪውን ርዕስ ግን ሙሉ በሙሉ ወደ አማርኛ ተርጉም።\n"
+        "5. ለቁጥሮች መደበኛ አሃዞችን (0-9) ብቻ ተጠቀም።\n"
+        "6. ሁሉንም የአማርኛ ቃላት ከመጀመሪያው ፊደል እስከ መጨረሻው በንጹሕ የኢትዮጵያ ፊደላት ብቻ ጻፍ።\n"
+        "7. የተበላሸ ወይም ግልጽ ያልሆነ ርዕስ ካጋጠመህ የተበላሸውን ጽሑፍ ሳትገለብጥ ከአውዱ በመነሳት ትክክለኛና ተፈጥሯዊ የአማርኛ ርዕስ ጻፍ።"
     )
-    user_prompt = "Chapter Titles:\n" + "\n".join(lines)
+    retry_issue = " ".join(str(retry_reason or "").split())[:500]
+    retry_block = (
+        f"የቀደመው መልስ ስህተት ነበረበት፡ {retry_issue}\n"
+        "ሁሉንም ርዕሶች በንጹሕ አማርኛ አስተካክለህ መልስ።\n\n"
+        if retry_issue
+        else ""
+    )
+    user_prompt = retry_block + "የሚተረጎሙ የምዕራፍ ርዕሶች፡\n" + "\n".join(lines)
     return system_instruction, user_prompt

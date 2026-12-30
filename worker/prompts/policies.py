@@ -34,55 +34,48 @@ def _toc_language_policy(language_mode: str) -> str:
 def _amharic_output_contract(
     *,
     is_translation: bool,
-    allow_english: bool,
+    allow_english: bool = True,
     marker_delimited: bool = False,
 ) -> str:
-    target = "segment body" if marker_delimited else "'markdown' / 'translation' body"
-    meta_fields = (
-        "SOURCE_START header"
-        if marker_delimited
-        else "'source_start', 'title' (when matching TOC), 'part_id', and 'source_hash'"
-    )
-
+    """Pure Amharic output contract with zero English leakage or negative script priming."""
+    target = "segment body" if marker_delimited else "ዋናው ጽሑፍ"
     if is_translation:
-        header = (
-            "LANGUAGE & TRANSLATION GOAL (ENGLISH -> AMHARIC):\n"
-            f"Write the {target} entirely in natural, fluent, everyday Amharic using standard Ethiopic script (ፊደል).\n"
-            "Write as a native Amharic author explaining the same ideas clearly to an Amharic reader.\n"
+        script_rule = (
+            "- ሆኖም ዓለም አቀፍ የቴክኒክ ምሕጻረ ቃላትን፣ የኮምፒውተር መለኪያዎችን፣ የምርት ስሞችን፣ የፕሮግራም ኮዶችን እና "
+            "የድረ-ገጽ አድራሻዎችን በግድ ወደ አማርኛ ፊደል ለመቀየር አትጨነቅ፤ እንዳሉ ማቆየት ትችላለህ።\n"
+            if allow_english
+            else "- የምርት ስሞችን፣ ቃላትን እና ምሕጻረ ቃላትን በተፈጥሯዊ አማርኛ ወይም በኢትዮጵያ ፊደላት ጻፍ።\n"
         )
-    else:
-        header = (
-            "LANGUAGE GOAL (AMHARIC):\n"
-            f"Write the {target} in natural, fluent, correctly spaced Amharic using standard Ethiopic script (ፊደል).\n"
-        )
-
-    if allow_english:
-        script_rules = (
-            f"Keep meaningful English words, names, citations, acronyms, and technical terms where they belong naturally, "
-            f"use standard Western digits 0-9 (e.g., 1, 2, 3.2, 6.1, 7.3), and keep pipeline metadata ({meta_fields}) "
-            "and image tags ![...](...) unchanged.\n"
-        )
-    else:
-        script_rules = (
-            f"Every single word of prose, every heading, every table cell, and every title in the {target} must use "
-            "standard modern Amharic Ethiopic letters (such as ሀ-ፖ, e.g., ፕሮሰሰር, ፕሪቪሌጅ, ሞጁል, ኮንትሮለር), "
-            "standard Western digits 0-9 (always write 6.1, 7.2, 7.3, 3.2, 7.0 — always ASCII 0-9), "
-            "Ethiopic punctuation (፡ ። ፣ ፤ ፥ ፦), and Markdown syntax.\n"
-            f"Keep non-Amharic text only inside pipeline metadata ({meta_fields}), image tags ![...](...), URLs, or code blocks.\n"
+        return (
+            "የቋንቋ እና የትርጉም ዓላማ፡\n"
+            f"የተሰጠውን {target} ሙሉ በሙሉ ወደ ተፈጥሯዊ፣ ግልጽ እና ለአንባቢ የሚመች አማርኛ (የኢትዮጵያ ፊደላት) ተርጉም።\n"
+            "አንድ የአማርኛ ደራሲ ተመሳሳዩን ሐሳብ ለአማርኛ አንባቢዎች በግልጽ እንደሚያስረዳው አድርገህ ጻፍ።\n"
+            "የፊደል እና የቴክኒክ ቃላት አጠቃቀም፡\n"
+            "- ሁሉንም ዓረፍተ ነገሮች፣ ማብራሪያዎች፣ ንዑስ ርዕሶች፣ ዝርዝሮች እና የሰንጠረዥ ጽሑፎች በተፈጥሯዊ አማርኛ ተርጉመህ ጻፍ።\n"
+            "- ሙሉ የእንግሊዝኛ ዓረፍተ ነገሮችን ወይም የተለመዱ የእንግሊዝኛ ቃላትን ሳትተረጉም አታስቀር።\n"
+            + script_rule
+            + "- ለቁጥሮች፣ ለምዕራፍ ቁጥሮች እና ለሰንጠረዥ ቁጥሮች መደበኛ አሃዞችን (0-9) እንዲሁም የአማርኛ ሥርዓተ ነጥቦችን (። ፣ ፤ ፥ ፦) ተጠቀም።\n"
+            "- ሁሉንም የጽሑፍ ቃላት፣ ርዕሶች እና የሰንጠረዥ ሕዋሶች ከመጀመሪያው ፊደል እስከ መጨረሻው በንጹሕ የኢትዮጵያ ፊደላት ብቻ ጻፍ።\n"
+            "የአርትዖት ነፃነት፡\n"
+            "- የተበላሸ፣ ግልጽ ያልሆነ ወይም ለመተርጎም አስቸጋሪ ቃል ወይም ሐረግ ካጋጠመህ የተበላሸውን ጽሑፍ አትገልብጥ፤ "
+            "ከአካባቢው ሐሳብ በመነሳት ዓረፍተ ነገሩን በንጹሕ እና በትክክለኛ አማርኛ እንደገና ጻፈው።\n"
+            "- መልስህን ከመላክህ በፊት ጽሑፉን መርምረህ ያልተተረጎሙ ዓረፍተ ነገሮች ወይም የተሳሳቱ ፊደላት "
+            "አለመኖራቸውን አረጋግጥ።\n"
         )
 
-    freedom_rules = (
-        "FULL EDITORIAL FREEDOM:\n"
-        "- If any word, loanword, phrase, or number feels uncertain, awkward, corrupted, or hard to translate, "
-        "do NOT copy broken text or substitute characters from another alphabet or numeral system. "
-        "You have full freedom to remove it, rewrite the sentence cleanly, or supply the most logical natural "
-        "Amharic word or meaning that fits the surrounding context.\n"
-        "- For technical loanwords, write the entire word from the very first letter to the last letter in "
-        "Amharic Ethiopic script (for example: 'processor' -> 'ፕሮሰሰር', 'privileges' -> 'ፕሪቪሌጆች', 'module' -> 'ሞጁል').\n"
-        "- Before answering, scan every character in your output (headings, table cells, numbers, and loanwords) "
-        "and rewrite any word that is not pure Amharic or any digit that is not ASCII 0-9.\n"
+    keep_english_rule = (
+        "- በመጽሐፉ ውስጥ ሆን ተብለው የገቡ ትርጉም ያላቸው የእንግሊዝኛ ቃላትን፣ ስሞችን፣ ጥቅሶችን እና የቴክኒክ ምሕጻረ ቃላትን እንዳሉ አቆይ።\n"
+        if allow_english
+        else "- ሁሉንም ቃላት በንጹሕ የኢትዮጵያ ፊደላት ብቻ ጻፍ።\n"
     )
-    return header + script_rules + freedom_rules
+    return (
+        "የቋንቋ ዓላማ፡\n"
+        f"{target}ን በተፈጥሯዊ፣ ግልጽ እና ትክክለኛ ክፍተት ባለው አማርኛ (የኢትዮጵያ ፊደላት) አስተካክለህ ጻፍ።\n"
+        + keep_english_rule
+        + "- ለቁጥሮች መደበኛ አሃዞችን (0-9) እንዲሁም የአማርኛ ሥርዓተ ነጥቦችን (። ፣ ፤ ፥ ፦) ተጠቀም።\n"
+        "- ሁሉንም የአማርኛ ቃላት ከመጀመሪያው ፊደል እስከ መጨረሻው በንጹሕ የኢትዮጵያ ፊደላት ብቻ ጻፍ።\n"
+        "- የተበላሹ ወይም ትርጉም የለሽ የቃላት ስብርባሪዎችን አስወግድ፤ ከአውዱ የሚታወቁ ስህተቶችን ደግሞ በትክክለኛ አማርኛ አስተካክል።\n"
+    )
 
 
 def _prose_language_policy(
@@ -94,13 +87,13 @@ def _prose_language_policy(
     if translate_to_amharic:
         return _amharic_output_contract(
             is_translation=True,
-            allow_english=False,  # Ethiopic-only prose in English -> Amharic translation mode
+            allow_english=True,
             marker_delimited=marker_delimited,
         )
     if language_mode == LANGUAGE_AMHARIC:
         return _amharic_output_contract(
             is_translation=False,
-            allow_english=True,  # Keep meaningful English words/sentences/quotes/citations/names/acronyms/terms
+            allow_english=True,
             marker_delimited=marker_delimited,
         )
     if language_mode == LANGUAGE_ENGLISH:
@@ -163,6 +156,39 @@ def _source_policy(
     return policy
 
 
+def _amharic_source_policy(
+    source_mode: str,
+    *,
+    text_only_scanned_pdf: bool = False,
+    preserve_image_tags: bool = False,
+) -> str:
+    if source_mode == "ocr":
+        policy = (
+            "የምንጭ ጥራት (የተቃኘ መጽሐፍ)፡ የተቆራረጡ መስመሮችን፣ የተከፈሉ ቃላትን፣ የጎደሉ ክፍተቶችን እና "
+            "የተበላሹ ፊደላትን ከዓረፍተ ነገሩ ሰዋስው እና ከአካባቢው ሐሳብ በመነሳት አስተካክል። "
+            "የማይነበቡ ትርጉም የለሽ ስብርባሪዎችን ሙሉ በሙሉ አስወግድ።\n"
+        )
+    elif source_mode == "native":
+        policy = (
+            "የምንጭ ጥራት (ዋና ዲጂታል መጽሐፍ)፡ የደራሲውን ግልጽ ሐሳብ ጠብቅ፤ የተቆራረጡ መስመሮችን እና የክፍተት ስህተቶችን ብቻ አስተካክል።\n"
+        )
+    else:
+        policy = (
+            "የምንጭ ጥራት (ቅይጥ መጽሐፍ)፡ ንጹሕ የሆኑትን ሐሳቦች ጠብቅ፤ የተቆራረጡ ወይም በቅኝት የተበላሹ ክፍሎችን ደግሞ "
+            "ከአካባቢው ሐሳብ በመነሳት አስተካክለህ እና ትርጉም የለሽ ቆሻሻዎችን አስወግደህ ጻፍ።\n"
+        )
+
+    if text_only_scanned_pdf:
+        policy += (
+            "ምስሎች፡ የምስል ፋይሎች የሉም። የሚነበቡ የምስል መግለጫዎችን እንደ መደበኛ ጽሑፍ አስቀምጥ፤ የምስል መለያ አትፍጠር።\n"
+        )
+    elif preserve_image_tags:
+        policy += (
+            "ምስሎች፡ በምንጩ ውስጥ ያሉትን ትክክለኛ የምስል መለያዎች ![...](...) በቅደም ተከተላቸው ሳትቀይር አቆይ፤ አዲስ አትፍጠር።\n"
+        )
+    return policy
+
+
 def _noise_removal_policy() -> str:
     return (
         "NOISE & PAGE-CHROME REMOVAL (CRITICAL):\n"
@@ -184,6 +210,25 @@ def _noise_removal_policy() -> str:
     )
 
 
+def _amharic_noise_removal_policy(*, is_translation: bool = False) -> str:
+    terms_rule = (
+        "- ትርጉም ያላቸውን ቁጥሮች፣ ቀናትን፣ መለኪያዎችን፣ ማጣቀሻዎችን፣ የዝርዝር ቁጥሮችን እና አስፈላጊ የቴክኒክ ምሕጻረ ቃላትን ጠብቅ፤ "
+        "ቀሪውን ማብራሪያና ሐሳብ ግን ሙሉ በሙሉ ወደ አማርኛ ተርጉም።\n"
+        if is_translation
+        else "- ትርጉም ያላቸውን ቁጥሮች፣ ቀናትን፣ መለኪያዎችን፣ ማጣቀሻዎችን፣ የዝርዝር ቁጥሮችን፣ ስሞችን እና የቴክኒክ ቃላትን ጠብቅ።\n"
+    )
+    return (
+        "ቆሻሻ እና የገጽ ተረፈ-ጽሑፎችን ማስወገድ (አስፈላጊ)፡\n"
+        "- የመጽሐፉን ንጹሕ እና ያልተቋረጠ ዋና ሐሳብ ብቻ አስቀር፤ የደራሲው ዋና ጽሑፍ አካል ያልሆኑ ማናቸውንም ነገሮች አስወግድ።\n"
+        "- በየገጹ አናት፣ ግርጌ ወይም በአንቀጽ መካከል የሚገኙ ተደጋጋሚ ራስጌዎችን፣ ግርጌዎችን፣ የተደገሙ የመጽሐፍና የምዕራፍ ርዕሶችን፣ "
+        "የደራሲ ስሞችን፣ ብቻቸውን የቆሙ የገጽ ቁጥሮችን እና የአሳታሚ ማኅተሞችን ሙሉ በሙሉ አስወግድ።\n"
+        "- በጽሑፉ ውስጥ የሚገኙ `<!-- page N -->` የገጽ ቦታ ጠቋሚ ኮዶችን ሙሉ በሙሉ አስወግድ።\n"
+        "- ዓረፍተ ነገርን የሚያቋርጡ ማናቸውንም የተበታተኑ ፊደላት፣ ትርጉም የለሽ ምልክቶች ወይም የተበላሹ ቅሪቶችን አስወግድ።\n"
+        + terms_rule
+        + "- ትርጉሙ የማይታወቅ የተበላሸ ቃል ወይም መስመር ካለ በንጽሕና አጥፋው፤ የአዘጋጅ ማስታወሻ ወይም ባዶ ምልክት በጽሑፉ ውስጥ አትጨምር።\n"
+    )
+
+
 def _chunk_boundary_policy() -> str:
     return (
         "CHUNK BOUNDARY CONTINUITY (CRITICAL):\n"
@@ -202,6 +247,18 @@ def _chunk_boundary_policy() -> str:
     )
 
 
+def _amharic_chunk_boundary_policy() -> str:
+    return (
+        "የቁራጭ ወሰን እና ቀጣይነት (አስፈላጊ)፡\n"
+        "- የምታየው ከትልቅ መጽሐፍ የተወሰደ አንድ ተከታታይ ቁራጭ ብቻ ነው። ከዚህ በፊት እና በኋላ ሌላ ጽሑፍ ሊኖር ይችላል።\n"
+        "- ቁራጩ በዓረፍተ ነገር ወይም በአንቀጽ መካከል ከጀመረ ቀጥታ ከቀጣዩ ሐሳብ ጀምር። የቀደመውን ቁራጭ መጨረሻ አትድገም፤ "
+        "አዲስ መግቢያም አትፍጠር።\n"
+        "- ቁራጩ በዓረፍተ ነገር መካከል ካለቀ ምንጩ ባቆመበት ቦታ ልክ አቁም። ዓረፍተ ነገሩን አትጨርስ፣ ቀጣዩን አትገምት፣ "
+        "መደምደሚያ አትጻፍ፣ ላልተጠናቀቀ ሐሳብም አራት ነጥብ (።) አትጨምር።\n"
+        "- በምንጩ ውስጥ ያለውን እያንዳንዱን ሐሳብ፣ መረጃ፣ ምሳሌ እና ቅደም ተከተል ሳታሳጥር እና አዲስ ያልተባለ ነገር ሳትጨምር ጠብቅ።\n"
+    )
+
+
 def _markdown_policy() -> str:
     return (
         "MARKDOWN FORMATTING:\n"
@@ -210,4 +267,14 @@ def _markdown_policy() -> str:
         "bullet or numbered lists for enumerated items, > blockquotes for quoted passages, fenced ``` code "
         "blocks for code/commands, Markdown tables for tabular data, and **bold**/*italic* for emphasis.\n"
         "- When layout is uncertain, prefer clean plain paragraphs rather than guessing complex markup.\n"
+    )
+
+
+def _amharic_markdown_policy() -> str:
+    return (
+        "የጽሑፍ አቀራረብ፡\n"
+        "- ተዛማጅ ዓረፍተ ነገሮችን በተገቢው ሥርዓተ ነጥብ በንጹሕ አንቀጾች አደራጅ።\n"
+        "- በምንጩ ውስጥ በግልጽ ሲደገፉ ብቻ የአቀራረብ ምልክቶችን ተጠቀም፦ ### ለንዑስ ርዕሶች፣ - ወይም 1. ለዝርዝሮች፣ "
+        "> ለጥቅሶች፣ ``` ለኮድ ክፍሎች፣ | ለሰንጠረዦች እና **...** ለአጽንዖት።\n"
+        "- አቀራረቡ ግልጽ ካልሆነ የተወሳሰበ ቅርጽ ከመገመት ይልቅ ንጹሕ እና ቀላል አንቀጾችን ምረጥ።\n"
     )
