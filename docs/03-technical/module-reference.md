@@ -77,8 +77,8 @@ Provides the three-step PDF upload API: create upload slot, refresh a still-vali
 
 - `worker/stages/`: `events.py`, `s1_validate_download.py`, `s2_job_mode.py`, `s3_extract_pdf.py`, `s4_detect_toc.py`, `s5_prepare_chunks.py`, `s6_format_chunks.py`, `s7_translate_chapters.py`, `s8_persist_book.py`.
 - `worker/prompts/`: `schemas.py`, `policies.py`, `summarization.py`, `builders.py`.
-- `worker/providers/`: `key_pool.py` (shared `RoundRobinKeyPool` and `CooldownKeyPool`), `json_utils.py` (shared JSON fence stripping, parsing, and secret-safe log redaction).
-- Provider clients: `worker/formatters/groq_client.py` and `worker/formatters/gemini_client.py`.
+- `worker/providers/`: `key_pool.py` (shared `RoundRobinKeyPool` and `CooldownKeyPool`), `json_utils.py` (shared JSON fence stripping, parsing, and secret-safe log redaction), `gemini/` (`config.py`, `errors.py`, `key_pool.py`, `client.py`), and `groq/` (`config.py`, `errors.py`, `token_budget.py`, `client.py`).
+- `worker/formatters/`: provider-neutral `formatter_protocol.py`, `formatter_factory.py`, `formatter_settings.py`, `formatter_errors.py`, and `segment_markers.py`.
 
 The worker does not run in the Flask request body. Remote mode starts it through GitHub Actions; local mode starts a child process.
 

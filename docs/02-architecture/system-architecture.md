@@ -69,7 +69,7 @@ For exact state transitions and provider configuration, see [PDF processing](../
 | `app/services/storage.py`, `local_storage.py` | B2/S3 and local filesystem object storage adapters. |
 | `app/services/dispatcher.py` | GitHub Actions or local-process job dispatch and cancellation. |
 | `app/services/markdown_renderer.py` | Markdown features plus Bleach HTML sanitization. |
-| `worker/` | PDF worker entry point (`run_job.py`), pipeline orchestrators (`pdf_pipeline.py`, `pdf_job_resume.py`), `stages/` (`s1`–`s8` + `events.py`), `prompts/` (`schemas`, `policies`, `summarization`, `builders`), `providers/` (shared key pools & JSON utilities), and provider clients (`groq_client.py`, `gemini_client.py`). |
+| `worker/` | PDF worker entry point (`run_job.py`), pipeline orchestrators (`pdf_pipeline.py`, `pdf_job_resume.py`), `stages/` (`s1`–`s8` + `events.py`), `prompts/` (`schemas`, `policies`, `summarization`, `builders`), `formatters/` (provider-neutral protocol, factory, settings, errors, segment markers), and `providers/` (shared key pools & JSON utilities, plus `gemini/` and `groq/` provider packages). |
 | `app/templates/`, `app/static/` | Server-rendered UI and browser-side behavior. |
 
 ## Catalog and persistence boundaries

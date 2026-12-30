@@ -57,7 +57,7 @@ The current workflow passes these provider secrets to the worker:
 - `GEMINI_API_KEY` and optionally `API1_KEY` through `API12_KEY` for Gemini operations/translation.
 - `NEON_DB` and the five S3/B2 variables listed above.
 
-The checked-in GitHub workflow also sets model and retry environment variables such as `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GROQ_MODEL`, `GROQ_TIMEOUT_SECONDS`, and `GROQ_MAX_RETRY_WINDOW_SECONDS`. The worker clients define defaults for several values; inspect `worker/formatters/gemini_client.py`, `worker/formatters/groq_client.py`, and `process-pdf.yml` before overriding them.
+The checked-in GitHub workflow also sets model and retry environment variables such as `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GROQ_MODEL`, `GROQ_TIMEOUT_SECONDS`, and `GROQ_MAX_RETRY_WINDOW_SECONDS`. The worker clients define defaults for several values; inspect `worker/providers/gemini/config.py`, `worker/providers/groq/config.py`, and `process-pdf.yml` before overriding them.
 
 | Variable | Default / allowed values | Purpose |
 |---|---|---|

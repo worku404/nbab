@@ -130,7 +130,7 @@ The current workflow overrides the client’s default model with `gemini-3.5-fla
 
 The current API request does not set an application-level `maxOutputTokens` value, and the client extracts response text without retaining the provider’s finish reason. Therefore, when investigating a short model response, distinguish an API-side stop/limit from a response-shape issue and a coverage-validation rejection. Character counts alone do not reveal which one happened.
 
-Relevant code: [`gemini_client.py`](../worker/formatters/gemini_client.py), [`chapter_builder.py`](../worker/chapters/chapter_builder.py), [`s6_format_chunks.py`](../worker/stages/s6_format_chunks.py), [`chapter_response_validation.py`](../worker/chapters/chapter_response_validation.py), [`chapter_page_mapping.py`](../worker/chapters/chapter_page_mapping.py), and [`chapter_accumulator.py`](../worker/chapters/chapter_accumulator.py).
+Relevant code: [`worker/providers/gemini/`](../worker/providers/gemini/), [`chapter_builder.py`](../worker/chapters/chapter_builder.py), [`s6_format_chunks.py`](../worker/stages/s6_format_chunks.py), [`chapter_response_validation.py`](../worker/chapters/chapter_response_validation.py), [`chapter_page_mapping.py`](../worker/chapters/chapter_page_mapping.py), and [`chapter_accumulator.py`](../worker/chapters/chapter_accumulator.py).
 
 ### Step 8: Chapter accumulation and persistence
 
@@ -202,7 +202,7 @@ The progress polling endpoints do not do the work. They only read job state and 
 
 **What it means:** Gemini proposed a new chapter index, but its TOC title could not be grounded in the raw OCR chunk. The validator rejects that boundary even if the JSON shape looks correct. The title might be missing or damaged in OCR, or Gemini may have inferred a boundary from the TOC order/page hint. The error alone cannot prove which.
 
-**Current recovery behavior:** the first malformed/invalid response gets one retry at a lower temperature. Certain ungrounded boundary or invalid-null errors get one further targeted recovery attempt with the validation reason and a stricter instruction. If that still fails, the chunk fails and the job is marked failed; previous accepted chunks/checkpoint remain available.
+**Current recovery behavior:** the first malformed/invalid response gets one retry with validation guidance using the provider's default temperature. Certain ungrounded boundary or invalid-null errors get one further targeted recovery attempt with the validation reason and a stricter instruction. If that still fails, the chunk fails and the job is marked failed; previous accepted chunks/checkpoint remain available.
 
 **Lesson:** more permissive prompts are not always safer. Accepting a boundary without source evidence can misfile paragraphs. A future fail-safe design can preserve uncertain text with the open chapter or flag a draft for review, but it must never silently discard text or claim the chapter split is verified.
 
@@ -253,7 +253,7 @@ flowchart TD
     F --> H[Process next Gemini chunk]
     G --> H
     H --> I{Response validates?}
-    I -- No --> J[One lower-temperature retry]
+    I -- No --> J[One retry with validation guidance]
     J --> K{Retry validates?}
     K -- Yes --> L[Persist newly closed chapters]
     K -- No, recoverable boundary/null error --> M[One targeted retry]
@@ -423,7 +423,7 @@ Use this order so evidence stays tied to the correct subsystem:
 - PDF workflow: [`.github/workflows/process-pdf.yml`](../.github/workflows/process-pdf.yml)
 - Worker entrypoint and pipeline: [`worker/run_job.py`](../worker/run_job.py), [`worker/pdf_pipeline.py`](../worker/pdf_pipeline.py), [`worker/pdf_job_resume.py`](../worker/pdf_job_resume.py)
 - TOC and extraction: [`worker/toc_detector.py`](../worker/toc_detector.py), [`worker/pdf_extraction/pdf_extractor.py`](../worker/pdf_extraction/pdf_extractor.py)
-- Gemini and chunking: [`worker/formatters/gemini_client.py`](../worker/formatters/gemini_client.py), [`worker/chapters/chapter_builder.py`](../worker/chapters/chapter_builder.py)
+- Gemini and chunking: [`worker/providers/gemini/`](../worker/providers/gemini/), [`worker/chapters/chapter_builder.py`](../worker/chapters/chapter_builder.py)
 - Chunk recovery/orchestration: [`worker/stages/s6_format_chunks.py`](../worker/stages/s6_format_chunks.py)
 - Response structure and TOC validation: [`worker/chapters/chapter_response_validation.py`](../worker/chapters/chapter_response_validation.py)
 - Source-anchor and PDF-page mapping: [`worker/chapters/chapter_page_mapping.py`](../worker/chapters/chapter_page_mapping.py)
