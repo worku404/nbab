@@ -19,6 +19,8 @@ import '../../core/api/mobile_api_client.dart';
 import '../../core/books/book_asset_reference.dart';
 import '../../core/books/book_repository.dart';
 import '../../core/books/chapter_edit_service.dart';
+import '../../core/pro/pro_feature_repository.dart';
+import 'reader_controls_sheet.dart';
 import '../../core/storage/local_database.dart';
 
 import 'edit_chapter_screen.dart';
@@ -75,19 +77,9 @@ class _ReaderScreenState extends State<ReaderScreen>
   static const _readerThemeKey = 'nebab_reader_theme';
   static const _readerFontSizeKey = 'nebab_reader_font_size';
   static const _readerFontFamilyKey = 'nebab_reader_font_family';
+  static const _readerFocusModeKey = 'nebab_reader_focus_mode';
   static const _chapterPrefetchThreshold = 0.75;
   static const _chapterBoundaryRange = 1 - _chapterPrefetchThreshold;
-  static const _readerThemeNames = [
-    'light',
-    'dark',
-    'twilight',
-    'aurora',
-    'ember',
-    'camellia',
-    'midnight',
-  ];
-  static const _fontScaleValues = [0.86, 0.93, 1.0, 1.09, 1.19];
-  static const _websiteFontSizes = [0.98, 1.06, 1.14, 1.24, 1.36];
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late final AudioPlayer _backgroundMusicPlayer;
@@ -114,6 +106,11 @@ class _ReaderScreenState extends State<ReaderScreen>
   bool _backgroundMusicPlaying = false;
   bool _backgroundMusicLoading = false;
   bool _backgroundMusicAssetReady = false;
+  bool _readerPersonalizationChecking = false;
+  bool _readerPersonalizationLoaded = false;
+  bool _readerPersonalizationAllowed = false;
+  String? _readerPersonalizationError;
+  bool _focusMode = false;
   Timer? _saveTimer;
   final Map<String, Future<String?>> _inlineAssetPaths = {};
   final Set<String> _inlineAssetRetries = {};
@@ -125,7 +122,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   int _streamGeneration = 0;
   double _lastScrollOffset = 0;
 
-  double get _fontScale => _fontScaleValues[_fontSizeIndex];
+  double get _fontScale => readerFontScaleValues[_fontSizeIndex];
 
   String get _activeReaderTheme {
     if (_readerTheme != 'system') return _readerTheme;
@@ -190,11 +187,198 @@ class _ReaderScreenState extends State<ReaderScreen>
     _isDownloaded = widget.isDownloaded;
     _sidebarFilter.addListener(_refreshUi);
     unawaited(_loadReaderThemePreference());
-    unawaited(_loadReaderFontPreferences());
+    unawaited(_loadCachedReaderPreferences());
     if (widget.username != null && widget.api.isConfigured) {
       unawaited(_loadBookmarks());
     }
     _loadChapter();
+  }
+
+  Future<void> _loadReaderPersonalization({StateSetter? refreshSheet}) async {
+    if (_readerPersonalizationLoaded || _readerPersonalizationChecking) return;
+    if (widget.username == null) {
+      if (mounted) setState(() => _readerPersonalizationLoaded = true);
+      return;
+    }
+
+    void update(void Function() change) {
+      if (!mounted) return;
+      setState(change);
+      refreshSheet?.call(change);
+    }
+
+    update(() {
+      _readerPersonalizationChecking = true;
+      _readerPersonalizationError = null;
+    });
+    if (!widget.api.isConfigured) {
+      update(() {
+        _readerPersonalizationError = 'API_BASE_URL is not configured.';
+        _readerPersonalizationChecking = false;
+      });
+      return;
+    }
+
+    try {
+      final allowed = await ProFeatureRepository(api: widget.api)
+          .hasReaderFocusTools();
+      if (!mounted) return;
+      if (!allowed) {
+        update(() {
+          _readerPersonalizationAllowed = false;
+          _readerPersonalizationLoaded = true;
+          _readerPersonalizationError = null;
+          _focusMode = false;
+          _fontSizeIndex = 2;
+          _sansFont = false;
+        });
+        if (readerProThemeIds.contains(_readerTheme)) {
+          unawaited(_setReaderTheme('system'));
+        }
+        return;
+      }
+      final saved = await Future.wait([
+        widget.database.getSetting(_readerFocusModeKey),
+        widget.database.getSetting(_readerFontSizeKey),
+        widget.database.getSetting(_readerFontFamilyKey),
+      ]);
+      if (!mounted) return;
+      final parsedSize = saved[1] == null
+          ? null
+          : double.tryParse(saved[1]!.replaceFirst(RegExp(r'rem$'), '').trim());
+      var sizeIndex = 2;
+      if (parsedSize != null) {
+        var closestDifference = double.infinity;
+        for (var index = 0; index < readerFontSizeRemValues.length; index++) {
+          final difference = (readerFontSizeRemValues[index] - parsedSize)
+              .abs();
+          if (difference < closestDifference) {
+            closestDifference = difference;
+            sizeIndex = index;
+          }
+        }
+      }
+      update(() {
+        _readerPersonalizationAllowed = true;
+        _readerPersonalizationLoaded = true;
+        _focusMode = saved[0] == 'on';
+        _fontSizeIndex = sizeIndex;
+        _sansFont = saved[2] == 'sans';
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      update(() {
+        _readerPersonalizationAllowed = false;
+        _readerPersonalizationLoaded = false;
+        _readerPersonalizationError = error.statusCode == 401
+            ? 'The app session could not be verified. Sign out and sign in again.'
+            : error.toString();
+      });
+    } on Exception catch (error) {
+      if (!mounted) return;
+      update(() {
+        _readerPersonalizationAllowed = false;
+        _readerPersonalizationLoaded = false;
+        _readerPersonalizationError = error.toString();
+      });
+    } finally {
+      if (mounted) update(() => _readerPersonalizationChecking = false);
+    }
+  }
+
+  Future<void> _loadCachedReaderPreferences() async {
+    final saved = await Future.wait([
+      widget.database.getSetting(_readerFocusModeKey),
+      widget.database.getSetting(_readerFontSizeKey),
+      widget.database.getSetting(_readerFontFamilyKey),
+    ]);
+    if (!mounted) return;
+    final parsedSize = saved[1] == null
+        ? null
+        : double.tryParse(saved[1]!.replaceFirst(RegExp(r'rem$'), '').trim());
+    final hasProPreferences =
+        saved[0] == 'on' ||
+        (parsedSize != null && (parsedSize - 1.14).abs() > 0.001) ||
+        saved[2] == 'sans';
+
+    var allowed = _readerPersonalizationAllowed;
+    if (hasProPreferences &&
+        !allowed &&
+        widget.username != null &&
+        widget.api.isConfigured) {
+      try {
+        allowed = await ProFeatureRepository(api: widget.api)
+            .hasReaderFocusTools();
+        if (!mounted) return;
+        setState(() {
+          _readerPersonalizationAllowed = allowed;
+          _readerPersonalizationLoaded = true;
+          _readerPersonalizationError = null;
+        });
+      } on Exception catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _readerPersonalizationAllowed = false;
+          _readerPersonalizationError = error.toString();
+        });
+      }
+    }
+
+    var sizeIndex = 2;
+    if (allowed && parsedSize != null) {
+      var closestDifference = double.infinity;
+      for (var index = 0; index < readerFontSizeRemValues.length; index++) {
+        final difference = (readerFontSizeRemValues[index] - parsedSize).abs();
+        if (difference < closestDifference) {
+          closestDifference = difference;
+          sizeIndex = index;
+        }
+      }
+    }
+    setState(() {
+      _focusMode = allowed && saved[0] == 'on';
+      _fontSizeIndex = sizeIndex;
+      _sansFont = allowed && saved[2] == 'sans';
+    });
+  }
+
+  Future<void> _saveReaderPreference(String key, String value) async {
+    try {
+      await widget.database.saveSetting(key, value);
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  void _setReaderSize(int index) {
+    if (index < 0 || index >= readerFontScaleValues.length) return;
+    if (!_readerPersonalizationAllowed && index != 2) return;
+    setState(() => _fontSizeIndex = index);
+    unawaited(
+      _saveReaderPreference(
+        _readerFontSizeKey,
+        '${readerFontSizeRemValues[index].toStringAsFixed(2)}rem',
+      ),
+    );
+  }
+
+  void _setReaderFontFamily(bool useSans) {
+    if (useSans && !_readerPersonalizationAllowed) return;
+    setState(() => _sansFont = useSans);
+    unawaited(
+      _saveReaderPreference(_readerFontFamilyKey, useSans ? 'sans' : 'serif'),
+    );
+  }
+
+  void _setFocusMode(bool enabled) {
+    if (!_readerPersonalizationAllowed) return;
+    setState(() => _focusMode = enabled);
+    unawaited(
+      _saveReaderPreference(_readerFocusModeKey, enabled ? 'on' : 'off'),
+    );
   }
 
   Future<void> _loadBookmarks() async {
@@ -309,47 +493,29 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (mounted) setState(() {});
   }
 
-  Future<void> _loadReaderFontPreferences() async {
-    final values = await Future.wait([
-      widget.database.getSetting(_readerFontSizeKey),
-      widget.database.getSetting(_readerFontFamilyKey),
-    ]);
-    final storedSize = values[0];
-    final parsedSize = storedSize == null
-        ? null
-        : double.tryParse(storedSize.replaceFirst(RegExp(r'rem$'), '').trim());
-    var sizeIndex = 2;
-    if (parsedSize != null) {
-      var closestDifference = double.infinity;
-      for (var index = 0; index < _websiteFontSizes.length; index++) {
-        final difference = (_websiteFontSizes[index] - parsedSize).abs();
-        if (difference < closestDifference) {
-          closestDifference = difference;
-          sizeIndex = index;
+  Future<void> _loadReaderThemePreference() async {
+    final savedTheme = await widget.database.getSetting(_readerThemeKey);
+    var theme = savedTheme == 'system' || readerThemeIds.contains(savedTheme)
+        ? savedTheme ?? 'system'
+        : 'system';
+    if (readerProThemeIds.contains(theme)) {
+      try {
+        final allowed =
+            widget.username != null &&
+            widget.api.isConfigured &&
+            await ProFeatureRepository(api: widget.api).hasReaderFocusTools();
+        if (!allowed) {
+          theme = 'system';
+        } else if (mounted) {
+          setState(() => _readerPersonalizationAllowed = true);
+        }
+      } on Exception catch (error) {
+        theme = 'system';
+        if (mounted) {
+          setState(() => _readerPersonalizationError = error.toString());
         }
       }
     }
-    final family = values[1] == 'sans' ? 'sans' : 'serif';
-    if (!mounted) return;
-    setState(() {
-      _fontSizeIndex = sizeIndex;
-      _sansFont = family == 'sans';
-    });
-    await Future.wait([
-      widget.database.saveSetting(
-        _readerFontSizeKey,
-        '${_websiteFontSizes[sizeIndex].toStringAsFixed(2)}rem',
-      ),
-      widget.database.saveSetting(_readerFontFamilyKey, family),
-    ]);
-  }
-
-  Future<void> _loadReaderThemePreference() async {
-    final savedTheme = await widget.database.getSetting(_readerThemeKey);
-    final theme =
-        savedTheme == 'system' || _readerThemeNames.contains(savedTheme)
-        ? savedTheme ?? 'system'
-        : 'system';
     if (savedTheme != theme) {
       await widget.database.saveSetting(_readerThemeKey, theme);
     }
@@ -358,38 +524,16 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _setReaderTheme(String theme) async {
-    if (theme != 'system' && !_readerThemeNames.contains(theme)) return;
+    if (theme != 'system' && !readerThemeIds.contains(theme)) return;
+    if (readerProThemeIds.contains(theme) && !_readerPersonalizationAllowed) {
+      return;
+    }
     setState(() => _readerTheme = theme);
     try {
       await widget.database.saveSetting(_readerThemeKey, theme);
     } on Exception {
       // A reader theme should still apply if local preference storage is unavailable.
     }
-  }
-
-  void _changeFontSize(int change, StateSetter setSheetState) {
-    final next = (_fontSizeIndex + change)
-        .clamp(0, _fontScaleValues.length - 1)
-        .toInt();
-    setState(() => _fontSizeIndex = next);
-    setSheetState(() {});
-    unawaited(
-      widget.database.saveSetting(
-        _readerFontSizeKey,
-        '${_websiteFontSizes[next].toStringAsFixed(2)}rem',
-      ),
-    );
-  }
-
-  void _setReaderFontFamily(bool useSans, StateSetter setSheetState) {
-    setState(() => _sansFont = useSans);
-    setSheetState(() {});
-    unawaited(
-      widget.database.saveSetting(
-        _readerFontFamilyKey,
-        useSans ? 'sans' : 'serif',
-      ),
-    );
   }
 
   Future<void> _toggleBackgroundMusic() async {
@@ -1602,33 +1746,6 @@ class _ReaderScreenState extends State<ReaderScreen>
     );
   }
 
-  String _readerThemeLabel(String theme) => switch (theme) {
-    'light' => localized(widget.language, 'Linen', '\u120a\u1290\u1295'),
-    'dark' => localized(widget.language, 'Ink', '\u1240\u1208\u121d'),
-    'twilight' => localized(
-      widget.language,
-      'Twilight',
-      '\u1275\u12cb\u120b\u12ed\u1275',
-    ),
-    'aurora' => localized(
-      widget.language,
-      'Aurora',
-      '\u12a0\u12cd\u122e\u122b',
-    ),
-    'ember' => localized(widget.language, 'Ember', '\u12a5\u121d\u1260\u122d'),
-    'camellia' => localized(
-      widget.language,
-      'Camellia',
-      '\u12ab\u121c\u120a\u12eb',
-    ),
-    'midnight' => localized(
-      widget.language,
-      'Midnight',
-      '\u121a\u12f5\u1293\u12ed\u1275',
-    ),
-    _ => theme,
-  };
-
   Widget _buildReaderBackdrop(BuildContext context, String theme) {
     final size = MediaQuery.sizeOf(context);
     final asset = ReaderThemes.backgroundAsset(
@@ -1707,207 +1824,92 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _showAppearance() async {
+    var sheetOpen = true;
     await showModalBottomSheet<void>(
       context: context,
+      useSafeArea: true,
       showDragHandle: false,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      clipBehavior: Clip.antiAlias,
+      barrierColor: Colors.black54,
       builder: (_) => StatefulBuilder(
-        builder: (_, setSheetState) => Theme(
-          data: ReaderThemes.themeData(_activeReaderTheme),
-          child: Builder(
-            builder: (themeContext) => Container(
-              color: ReaderThemes.of(_activeReaderTheme).raised,
-              child: SafeArea(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.sizeOf(themeContext).height * 0.88,
-                  ),
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8, bottom: 12),
-                          child: Center(
-                            child: Container(
-                              width: 40,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: ReaderThemes.of(_activeReaderTheme)
-                                    .inkFaint,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Text(
-                          localized(
-                            widget.language,
-                            'Reading settings',
-                            'የንባብ ቅንብሮች',
-                          ),
-                          style: Theme.of(themeContext).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 14),
-                        _AppearanceGroupLabel(
-                          text: localized(
-                            widget.language,
-                            'Paper surface',
-                            'የወረቀት ገጽታ',
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        GridView.count(
-                          crossAxisCount: 2,
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          mainAxisSpacing: 8,
-                          crossAxisSpacing: 8,
-                          childAspectRatio: 2.15,
-                          children: [
-                            for (final theme in _readerThemeNames)
-                              _ReaderThemeOption(
-                                label: _readerThemeLabel(theme),
-                                palette: ReaderThemes.of(theme),
-                                selected: theme == _activeReaderTheme,
-                                onTap: () {
-                                  unawaited(_setReaderTheme(theme));
-                                  setSheetState(() {});
-                                },
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        _AppearanceGroupLabel(
-                          text: localized(
-                            widget.language,
-                            'Typeface',
-                            'የፊደል ቅርጽ',
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SegmentedButton<bool>(
-                          segments: [
-                            ButtonSegment<bool>(
-                              value: false,
-                              label: Text(
-                                localized(widget.language, 'Serif', 'ሰሪፍ'),
-                              ),
-                            ),
-                            ButtonSegment<bool>(
-                              value: true,
-                              label: Text(
-                                localized(
-                                  widget.language,
-                                  'Sans-serif',
-                                  'ሳንስ-ሰሪፍ',
-                                ),
-                              ),
-                            ),
-                          ],
-                          selected: {_sansFont},
-                          showSelectedIcon: false,
-                          onSelectionChanged: (values) {
-                            _setReaderFontFamily(values.first, setSheetState);
-                          },
-                          style: ButtonStyle(
-                            foregroundColor: WidgetStatePropertyAll(
-                              Theme.of(themeContext).colorScheme.onSurface,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        _AppearanceGroupLabel(
-                          text: localized(
-                            widget.language,
-                            'Text size',
-                            'የጽሑፍ መጠን',
-                          ),
-                        ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            IconButton(
-                              tooltip: localized(
-                                widget.language,
-                                'Decrease text size',
-                                'የጽሑፍ መጠን ቀንስ',
-                              ),
-                              onPressed: _fontSizeIndex > 0
-                                  ? () => _changeFontSize(-1, setSheetState)
-                                  : null,
-                              icon: const Text('A−'),
-                            ),
-                            SizedBox(
-                              width: 58,
-                              child: Text(
-                                '${(_websiteFontSizes[_fontSizeIndex] / 1.14 * 100).round()}%',
-                                textAlign: TextAlign.center,
-                                style: Theme.of(themeContext)
-                                    .textTheme
-                                    .labelLarge,
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: localized(
-                                widget.language,
-                                'Increase text size',
-                                'የጽሑፍ መጠን ጨምር',
-                              ),
-                              onPressed:
-                                  _fontSizeIndex < _fontScaleValues.length - 1
-                                  ? () => _changeFontSize(1, setSheetState)
-                                  : null,
-                              icon: const Text('A+'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        OutlinedButton(
-                          onPressed: () {
-                            setState(() {
-                              _fontSizeIndex = 2;
-                              _sansFont = false;
-                            });
-                            unawaited(_setReaderTheme('system'));
-                            unawaited(
-                              widget.database.saveSetting(
-                                _readerFontSizeKey,
-                                '1.14rem',
-                              ),
-                            );
-                            unawaited(
-                              widget.database.saveSetting(
-                                _readerFontFamilyKey,
-                                'serif',
-                              ),
-                            );
-                            setSheetState(() {});
-                          },
-                          child: Text(
-                            localized(
-                              widget.language,
-                              'Reset appearance',
-                              'የገጽታ ቅንብሮችን ወደ ነባሪ መመለስ',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+        builder: (_, setSheetState) {
+          if (!_readerPersonalizationLoaded &&
+              !_readerPersonalizationChecking) {
+            unawaited(
+              _loadReaderPersonalization(
+                refreshSheet: (change) {
+                  if (sheetOpen) setSheetState(change);
+                },
               ),
-            ),
-          ),
-        ),
+            );
+          }
+          return ReaderControlsSheet(
+            language: widget.language,
+            theme: _activeReaderTheme,
+            fontSizeIndex: _fontSizeIndex,
+            useSans: _sansFont,
+            focusMode: _focusMode,
+            isPro: _readerPersonalizationAllowed,
+            isCheckingPro: _readerPersonalizationChecking,
+            proCheckError: _readerPersonalizationError,
+            onThemeSelected: (theme) {
+              unawaited(_setReaderTheme(theme));
+              setSheetState(() {});
+            },
+            onFontSizeSelected: (index) {
+              _setReaderSize(index);
+              setSheetState(() {});
+            },
+            onFontSelected: (useSans) {
+              _setReaderFontFamily(useSans);
+              setSheetState(() {});
+            },
+            onFocusModeSelected: (enabled) {
+              _setFocusMode(enabled);
+              if (enabled && sheetOpen) {
+                Navigator.of(context).pop();
+                return;
+              }
+              setSheetState(() {});
+            },
+            onExplorePro: () {
+              if (_readerPersonalizationChecking) return;
+              if (_readerPersonalizationError != null) {
+                unawaited(
+                  _loadReaderPersonalization(
+                    refreshSheet: (change) {
+                      if (sheetOpen) setSheetState(change);
+                    },
+                  ),
+                );
+              } else {
+                unawaited(_openProComparison());
+              }
+            },
+            onReset: () {
+              _resetReaderControls();
+              setSheetState(() {});
+            },
+          );
+        },
       ),
     );
+    sheetOpen = false;
+  }
+
+  void _resetReaderControls() {
+    setState(() {
+      _fontSizeIndex = 2;
+      _sansFont = false;
+      _focusMode = false;
+    });
+    unawaited(_setReaderTheme('system'));
+    unawaited(_saveReaderPreference(_readerFontSizeKey, '1.14rem'));
+    unawaited(_saveReaderPreference(_readerFontFamilyKey, 'serif'));
+    if (_readerPersonalizationAllowed) {
+      unawaited(_saveReaderPreference(_readerFocusModeKey, 'off'));
+    }
   }
 
   Future<void> _downloadBook() async {
@@ -2390,31 +2392,32 @@ class _ReaderScreenState extends State<ReaderScreen>
           final colors = Theme.of(readerContext).colorScheme;
           return Scaffold(
             key: _scaffoldKey,
-            drawer: _buildSidebar(readerContext),
+            drawer: _focusMode ? null : _buildSidebar(readerContext),
             backgroundColor: readerPalette.paper,
             body: Column(
               children: [
-                SafeArea(
-                  bottom: false,
-                  child: Container(
-                    height: 58,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: Theme.of(readerContext).scaffoldBackgroundColor,
-                      border: Border(bottom: BorderSide(color: colors.outline)),
-                    ),
-                    child: Row(
-                      children: [
-                        IconButton(
-                          tooltip: localized(
-                            widget.language,
-                            'Contents',
-                            'ይዘት',
+                if (!_focusMode)
+                  SafeArea(
+                    bottom: false,
+                    child: Container(
+                      height: 58,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: Theme.of(readerContext).scaffoldBackgroundColor,
+                        border: Border(bottom: BorderSide(color: colors.outline)),
+                      ),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            tooltip: localized(
+                              widget.language,
+                              'Contents',
+                              'ይዘት',
+                            ),
+                            onPressed: () =>
+                                _scaffoldKey.currentState?.openDrawer(),
+                            icon: const Icon(Icons.menu_rounded),
                           ),
-                          onPressed: () =>
-                              _scaffoldKey.currentState?.openDrawer(),
-                          icon: const Icon(Icons.menu_rounded),
-                        ),
                         IconButton(
                           tooltip: localized(
                             widget.language,
@@ -2466,6 +2469,11 @@ class _ReaderScreenState extends State<ReaderScreen>
                             onPressed: _bookmarkBusy
                                 ? null
                                 : _toggleChapterBookmark,
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              foregroundColor: colors.onSurface,
+                              shadowColor: Colors.transparent,
+                            ),
                             icon: Icon(
                               _currentChapterBookmarked
                                   ? Icons.bookmark_added_rounded
@@ -2572,7 +2580,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                                         ),
                                         child: Center(
                                           child: ConstrainedBox(
-                                            constraints: const BoxConstraints(
+                                            constraints: BoxConstraints(
                                               maxWidth: 672,
                                             ),
                                             child: Column(
@@ -2588,29 +2596,62 @@ class _ReaderScreenState extends State<ReaderScreen>
                                       ),
                                     ),
                                   ),
-                                  Positioned(
-                                    right: 20,
-                                    bottom: 14,
-                                    child: SafeArea(
-                                      top: false,
-                                      child: Row(
-                                        children: [
-                                          _ReaderFloatingButton(
-                                            tooltip: localized(
-                                              widget.language,
-                                              'More reading actions',
-                                              'ተጨማሪ የንባብ አማራጮች',
+                                  if (!_focusMode)
+                                    Positioned(
+                                      right: 20,
+                                      bottom: 14,
+                                      child: SafeArea(
+                                        top: false,
+                                        child: Row(
+                                          children: [
+                                            _ReaderFloatingButton(
+                                              tooltip: localized(
+                                                widget.language,
+                                                'More reading actions',
+                                                'ተጨማሪ የንባብ አማራጮች',
+                                              ),
+                                              onPressed: _showMoreMenu,
+                                              child: const Icon(
+                                                Icons.more_horiz,
+                                                size: 22,
+                                              ),
                                             ),
-                                            onPressed: _showMoreMenu,
-                                            child: const Icon(
-                                              Icons.more_horiz,
-                                              size: 22,
-                                            ),
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                  ),
+                                  if (_focusMode)
+                                    Positioned(
+                                      top: 12,
+                                      right: 16,
+                                      child: SafeArea(
+                                        bottom: false,
+                                        child: Material(
+                                          color: readerPalette.raised
+                                              .withValues(alpha: 0.9),
+                                          shape: CircleBorder(
+                                            side: BorderSide(
+                                              color: readerPalette.ruleStrong,
+                                            ),
+                                          ),
+                                          elevation: 2,
+                                          child: IconButton(
+                                            tooltip: localized(
+                                              widget.language,
+                                              'Exit focus mode',
+                                              'ከትኩረት ሁኔታ ውጣ',
+                                            ),
+                                            onPressed: () =>
+                                                _setFocusMode(false),
+                                            icon: Icon(
+                                              Icons.fullscreen_exit_rounded,
+                                              size: 20,
+                                              color: readerPalette.heading,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                 ],
                               ),
                       ],
@@ -2624,21 +2665,6 @@ class _ReaderScreenState extends State<ReaderScreen>
       ),
     );
   }
-}
-
-class _AppearanceGroupLabel extends StatelessWidget {
-  const _AppearanceGroupLabel({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    text,
-    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-      color: Theme.of(context).colorScheme.onSurfaceVariant,
-      fontWeight: FontWeight.w700,
-    ),
-  );
 }
 
 class _ReaderStreamChapter {
@@ -2709,86 +2735,6 @@ class _ChapterBoundaryIndicator extends StatelessWidget {
       ),
     );
   }
-}
-
-class _ReaderThemeOption extends StatelessWidget {
-  const _ReaderThemeOption({
-    required this.label,
-    required this.palette,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final ReaderPalette palette;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.transparent,
-    child: InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: palette.raised,
-          border: Border.all(
-            color: selected ? palette.accent : palette.rule,
-            width: selected ? 2 : 1,
-          ),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 48,
-              decoration: BoxDecoration(
-                color: palette.paper,
-                border: Border.all(color: palette.rule),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'Aa',
-                    style: TextStyle(
-                      color: palette.heading,
-                      fontFamily: 'serif',
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Container(width: 18, height: 2, color: palette.accent),
-                ],
-              ),
-            ),
-            const SizedBox(width: 7),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: palette.inkSoft,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            if (selected) ...[
-              const SizedBox(width: 2),
-              Icon(Icons.check_circle, size: 16, color: palette.accent),
-            ],
-          ],
-        ),
-      ),
-    ),
-  );
 }
 
 class _ReaderLanguageToggle extends StatelessWidget {
@@ -2863,15 +2809,17 @@ class _ReaderFloatingButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Material(
-      color: colors.surface,
+      color: Colors.transparent,
       shape: const CircleBorder(),
-      elevation: 4,
+      elevation: 0,
       child: IconButton(
         tooltip: tooltip,
         onPressed: onPressed,
         style: IconButton.styleFrom(
           foregroundColor: colors.onSurface,
           fixedSize: const Size(52, 52),
+          backgroundColor: Colors.transparent,
+          shadowColor: Colors.transparent,
           shape: const CircleBorder(),
         ),
         icon: child,
