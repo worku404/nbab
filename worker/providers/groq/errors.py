@@ -16,7 +16,7 @@ from worker.formatters.formatter_errors import (
     FormatterRequestTooLargeError,
     FormatterTruncatedResponseError,
 )
-from worker.formatters.groq_token_budget import (
+from worker.providers.groq.token_budget import (
     is_groq_tpd_limit,
     parse_groq_tpm_window,
 )

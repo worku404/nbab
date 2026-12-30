@@ -5,7 +5,7 @@ import pytest
 from app import create_app
 from app.services.pdf_jobs import JobStatus, PdfJobValidationError
 from worker.formatters.formatter_errors import FormatterMalformedResponseError
-from worker.formatters.gemini_client import GeminiConfig, GeminiFormatter
+from worker.providers.gemini import GeminiConfig, GeminiFormatter
 from worker.pdf_job_artifacts import PersistedPdfArtifacts, build_archive, read_archive
 from worker.language_detection import UNSUPPORTED_LANGUAGE_ERROR
 from worker.pdf_pipeline import (
@@ -15,7 +15,12 @@ from worker.pdf_pipeline import (
     PdfJobProcessor,
     PyMuPdfExtractor,
 )
-from worker.prompts import structured_chunk_messages
+from worker.chapters.chapter_contract import ChapterPart, calculate_source_hash
+from worker.prompts import (
+    amharic_translation_part_messages,
+    structured_chunk_messages,
+)
+from worker.prompts.summarization import amharic_summarization_chunk_policy
 from worker.toc_detector import TocDetectionResult, TocEntry
 
 
@@ -129,13 +134,43 @@ def test_translation_prompts_and_toc_title_translation():
         source_mode="native",
         translate_to_amharic=True,
     )
-    assert "ENGLISH -> AMHARIC" in sys_msg
-    assert "OUTPUT LANGUAGE FOR THE 'markdown' FIELD: AMHARIC ONLY" in sys_msg
-    assert "Never include the English original alongside the translation" in sys_msg
-    assert "must not be copied into 'markdown'" in sys_msg
-    assert "Keep 'source_start' VERBATIM in the original English" in sys_msg
-    assert "Preserve every image tag ![...](...) completely verbatim" in sys_msg
+    assert "ወደ ተፈጥሯዊ አማርኛ ተርጉም" in sys_msg
+    assert "የኢትዮጵያ ፊደላት" in sys_msg
+    assert "![...](...)" in sys_msg
+    assert 'chapter_index = null እና markdown = ""' in sys_msg
     assert "Focus" in user_msg
+
+    sample_text = "Deep concentration creates clarity."
+    source_hash = calculate_source_hash(
+        source_chapter_index=1,
+        part_index=1,
+        source_markdown=sample_text,
+    )
+    part = ChapterPart(
+        job_id="job-1",
+        chapter_id=1,
+        source_chapter_index=1,
+        part_index=1,
+        part_count=2,
+        title_en="Focus",
+        source_markdown=sample_text,
+        source_hash=source_hash,
+        start_page=1,
+        end_page=1,
+    )
+    part_sys, part_user = amharic_translation_part_messages(part)
+    assert "የክፍል ቅደም ተከተል፡ 1 / 2" in part_user
+    assert "2 / 2" not in part_user
+    assert f'"part_id":"{part.part_id}"' in part_user
+    assert f'"source_hash":"{part.source_hash}"' in part_user
+    assert '"title_en":"Focus"' in part_user
+    assert '"source_text":"Deep concentration creates clarity."' in part_user
+    assert "part_id" in part_user and "source_hash" in part_user
+    assert "የዕብራይስጥ" not in part_sys and "የዓረብኛ" not in part_sys
+
+    summary_policy = amharic_summarization_chunk_policy()
+    for marker in ("> [!NOTE]", "> [!TIP]", "> [!IMPORTANT]", "> [!WARNING]", "> [!CAUTION]"):
+        assert marker in summary_policy
 
     def fake_urlopen(_req, timeout=0):
         payload = {
@@ -336,7 +371,6 @@ def test_translate_job_rejects_amharic_and_translates_english_end_to_end(tmp_pat
             chunk_index,
             total_chunks,
             retry_reason=None,
-            temperature=0.1,
             request_attempt=1,
             text_only_scanned_pdf=False,
             previous_tail="",

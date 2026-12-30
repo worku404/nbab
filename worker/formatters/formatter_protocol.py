@@ -59,7 +59,6 @@ class ChunkFormatter(Protocol):
         chunk_index: int,
         total_chunks: int,
         retry_reason: Optional[str] = None,
-        temperature: float = 0.1,
         request_attempt: int = 1,
         text_only_scanned_pdf: bool = False,
         previous_tail: str = "",

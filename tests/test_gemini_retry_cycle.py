@@ -5,15 +5,15 @@ from urllib.error import HTTPError
 
 import pytest
 
-from worker.formatters.gemini_client import (
-    MAX_QUOTA_COOLDOWN_SECONDS,
+from worker.providers.gemini import (
     MAX_RETRY_WINDOW_SECONDS,
     GeminiConfig,
     GeminiError,
     GeminiFormatter,
     GeminiKeyPool,
-    key_fingerprint,
 )
+from worker.providers.gemini.errors import MAX_QUOTA_COOLDOWN_SECONDS
+from worker.providers.key_pool import key_fingerprint
 
 
 def _http_error(

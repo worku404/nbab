@@ -30,7 +30,6 @@ from worker.toc_detector import TocEntry
 logger = logging.getLogger(__name__)
 MAX_BISECT_DEPTH = 2
 MIN_VALIDATION_BISECT_CHARS = 1500
-VALIDATION_RETRY_TEMPERATURE = 0.0
 
 
 def validation_kind(exc: Exception) -> str:
@@ -282,11 +281,10 @@ def process_chunk_with_recovery(
             },
         )
         logger.warning(
-            "PDF chunk %d/%d failed validation (%s); retrying once at temp=%.1f.",
+            "PDF chunk %d/%d failed validation (%s); retrying once with validation guidance.",
             chunk_index + 1,
             total_chunks,
             type(first_exc).__name__,
-            VALIDATION_RETRY_TEMPERATURE,
         )
         try:
             retry_structured = active_formatter.process_structured_chunk(
@@ -296,7 +294,6 @@ def process_chunk_with_recovery(
                 chunk_index=chunk_index,
                 total_chunks=total_chunks,
                 retry_reason=str(first_exc),
-                temperature=VALIDATION_RETRY_TEMPERATURE,
                 request_attempt=2,
                 text_only_scanned_pdf=text_only_scanned_pdf,
                 previous_tail=previous_tail,

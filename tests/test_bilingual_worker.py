@@ -24,8 +24,8 @@ from worker.formatters.formatter_errors import (
     FormatterRequestTooLargeError,
 )
 from worker.formatters.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
-from worker.formatters.gemini_client import GeminiConfig
-from worker.formatters.groq_client import (
+from worker.providers.gemini import GeminiConfig
+from worker.providers.groq import (
     DEFAULT_MAX_RETRY_WINDOW_SECONDS,
     GroqConfig,
     GroqConfigError,
@@ -38,7 +38,7 @@ from worker.formatters.groq_client import (
     GroqStructuredOutputError,
     retry_after_seconds as _retry_after_seconds,
 )
-from worker.formatters.groq_token_budget import estimate_prompt_tokens
+from worker.providers.groq.token_budget import estimate_prompt_tokens
 from worker.pdf_job_resume import (
     _mark_translation_source_for_review,
     _process_chunk_with_recovery,
@@ -1112,7 +1112,7 @@ def test_groq_http_400s_are_classified_for_recovery_without_mislabeling_keys() -
     )
     with pytest.raises(GroqStructuredOutputError) as structured_error:
         structured._call_api(
-            "test-groq-key", "prompt", 0.1, None, "structured_chunk=1", 1, 1, None, 30
+            "test-groq-key", "prompt", "structured_chunk=1", 1, 1, None, 30
         )
     assert isinstance(structured_error.value, FormatterRecoverableRequestError)
     assert structured_error.value.provider_code == "json_validate_failed"
@@ -1126,7 +1126,7 @@ def test_groq_http_400s_are_classified_for_recovery_without_mislabeling_keys() -
     )
     with pytest.raises(GroqRecoverableBadRequestError) as request_error:
         other_bad_request._call_api(
-            "test-groq-key", "prompt", 0.1, None, "metadata", 1, 1, None, 30
+            "test-groq-key", "prompt", "metadata", 1, 1, None, 30
         )
     assert request_error.value.http_status == 400
     assert request_error.value.provider_code == "invalid_request_error"
@@ -1136,7 +1136,7 @@ def test_groq_http_400s_are_classified_for_recovery_without_mislabeling_keys() -
     )
     with pytest.raises(GroqKeyRejectedError):
         invalid_key._call_api(
-            "test-groq-key", "prompt", 0.1, None, "metadata", 1, 1, None, 30
+            "test-groq-key", "prompt", "metadata", 1, 1, None, 30
         )
 
     request_too_large = failing_formatter(
@@ -1151,7 +1151,7 @@ def test_groq_http_400s_are_classified_for_recovery_without_mislabeling_keys() -
     )
     with pytest.raises(GroqRequestTooLargeError) as size_error:
         request_too_large._call_api(
-            "test-groq-key", "prompt", 0.1, None, "metadata", 1, 1, None, 30
+            "test-groq-key", "prompt", "metadata", 1, 1, None, 30
         )
     assert isinstance(size_error.value, FormatterRequestTooLargeError)
     assert size_error.value.diagnostics["provider_code"] == "rate_limit_exceeded"
@@ -1167,7 +1167,7 @@ def test_groq_http_400s_are_classified_for_recovery_without_mislabeling_keys() -
     )
     with pytest.raises(GroqRateLimitError, match="temporarily exhausted"):
         temporary_tpm_exhaustion._call_api(
-            "test-groq-key", "prompt", 0.1, None, "metadata", 1, 1, None, 30
+            "test-groq-key", "prompt", "metadata", 1, 1, None, 30
         )
 
 

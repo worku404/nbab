@@ -11,14 +11,14 @@ if TYPE_CHECKING:
     from worker.toc_detector import TocEntry
 
 from worker.formatters.formatter_settings import PAGE_HINT_SLACK_PAGES
-from worker.formatters.groq_config import (
+from worker.providers.groq.config import (
     DEFAULT_MAX_RETRY_WINDOW_SECONDS,
     MIN_REQUEST_COMPLETION_TOKENS,
     MIN_STRUCTURED_COMPLETION_TOKENS,
     STRUCTURED_MAX_COMPLETION_TOKENS,
     GroqConfig,
 )
-from worker.formatters.groq_errors import (
+from worker.providers.groq.errors import (
     GroqConfigError,
     GroqDailyQuotaExceededError,
     GroqError,
@@ -37,7 +37,7 @@ from worker.formatters.groq_errors import (
     retry_after_seconds,
     sdk_error_diagnostics,
 )
-from worker.formatters.groq_token_budget import (
+from worker.providers.groq.token_budget import (
     AdaptivePromptTokenEstimator,
     fit_completion_tokens_to_remaining_tpm,
     parse_groq_tpm_window,
@@ -163,7 +163,6 @@ class GroqFormatter:
     def generate_text(
         self,
         prompt: str,
-        temperature: float = 0.2,
         request_label: str = "unlabeled",
         semantic_attempt: int = 1,
         max_completion_tokens: Optional[int] = None,
@@ -249,7 +248,6 @@ class GroqFormatter:
                         api_key,
                         prompt,
                         system_instruction=system_instruction,
-                        temperature=temperature,
                         request_label=request_label,
                         semantic_attempt=semantic_attempt,
                         api_attempt=api_attempt,
@@ -509,7 +507,6 @@ class GroqFormatter:
         self,
         api_key: str,
         prompt: str,
-        temperature: float,
         request_label: str,
         semantic_attempt: int,
         api_attempt: int,
@@ -526,7 +523,6 @@ class GroqFormatter:
         body: dict[str, Any] = {
             "model": self._config.model,
             "messages": messages,
-            "temperature": temperature,
             "max_completion_tokens": (
                 max_completion_tokens or self._config.max_completion_tokens
             ),
@@ -671,7 +667,6 @@ class GroqFormatter:
         chunk_index: int,
         total_chunks: int,
         retry_reason: Optional[str] = None,
-        temperature: float = 0.1,
         request_attempt: int = 1,
         text_only_scanned_pdf: bool = False,
         previous_tail: str = "",
@@ -713,7 +708,6 @@ class GroqFormatter:
         raw = self.generate_text(
             user_prompt,
             system_instruction=system_instruction,
-            temperature=temperature,
             request_label=f"structured_chunk={chunk_index + 1}/{total_chunks}",
             semantic_attempt=request_attempt,
         )

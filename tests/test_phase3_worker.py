@@ -15,7 +15,7 @@ from worker.chapters.chapter_accumulator import ChapterContinuationAccumulator, 
 from worker.chapters.chapter_builder import ChapterBuilder
 from worker.chapters.chapter_errors import ChunkValidationError
 from worker.chapters.chapter_response_validation import validate_chunk_response
-from worker.formatters.gemini_client import (
+from worker.providers.gemini import (
     DEFAULT_GEMINI_MODEL,
     DEFAULT_TIMEOUT_SECONDS,
     GeminiConfig,
@@ -1394,12 +1394,11 @@ def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch, capl
             chunk_index,
             total_chunks,
             retry_reason=None,
-            temperature=0.1,
             request_attempt=1,
             text_only_scanned_pdf=False,
             previous_tail="",
         ):
-            self.calls.append((retry_reason, temperature))
+            self.calls.append(retry_reason)
             return {"segments": []}
 
     formatter = AlwaysBadChunkFormatter()
@@ -1426,8 +1425,8 @@ def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch, capl
         processor.process_job(job["job_id"])
 
         assert len(formatter.calls) == 2
-        assert formatter.calls[0][0] is None
-        assert formatter.calls[1][0] is not None and formatter.calls[1][1] == 0.0
+        assert formatter.calls[0] is None
+        assert formatter.calls[1] is not None
         recovered_job = app.pdf_job_repository.get_job(job["job_id"])
         assert recovered_job["status"] == JobStatus.COMPLETED
         recovered_chapter = app.book_repository.get_chapter(
@@ -1455,12 +1454,11 @@ def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch, capl
                 chunk_index,
                 total_chunks,
                 retry_reason=None,
-                temperature=0.1,
                 request_attempt=1,
                 text_only_scanned_pdf=False,
                 previous_tail="",
             ):
-                self.calls.append((retry_reason, temperature))
+                self.calls.append(retry_reason)
                 if retry_reason is None:
                     return {"segments": []}
                 # Valid for chapter 1 ONLY, omitting chapter 2!
@@ -1491,7 +1489,7 @@ def test_validation_failure_modes_and_retry_behavior(tmp_path, monkeypatch, capl
         )
         missing_proc.process_job(job_missing["job_id"])
         assert len(flaky_fmt.calls) == 2
-        assert flaky_fmt.calls[1][1] == 0.0
+        assert flaky_fmt.calls[1] is not None
         completed_with_review = app.pdf_job_repository.get_job(job_missing["job_id"])
         assert completed_with_review["status"] == JobStatus.COMPLETED
         assert "review" in completed_with_review["stage_message"].lower()
@@ -1886,7 +1884,7 @@ def test_sequential_streaming_and_subheading_regression(tmp_path, monkeypatch):
 
             def process_structured_chunk(
                 self, chunk_md, open_index, window_entries, chunk_index, total_chunks,
-                retry_reason=None, temperature=0.1, **kwargs
+                retry_reason=None, **kwargs
             ):
                 self.calls.append((chunk_index, open_index, [e.index for e in window_entries]))
                 if chunk_index == 0:

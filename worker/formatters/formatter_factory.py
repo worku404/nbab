@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING
 from worker.formatters.formatter_protocol import ChunkFormatter
 
 if TYPE_CHECKING:
-    from worker.formatters.gemini_client import GeminiFormatter
+    from worker.providers.gemini import GeminiFormatter
 
 DEFAULT_AI_PROVIDER = "google"
 
 
 def create_gemini_formatter() -> GeminiFormatter:
-    from worker.formatters.gemini_client import GeminiFormatter
+    from worker.providers.gemini import GeminiFormatter
 
     return GeminiFormatter()
 
@@ -25,7 +25,7 @@ def create_formatter(provider: str | None = None) -> ChunkFormatter:
     if selected in {"google", "gemini"}:
         return create_gemini_formatter()
     if selected == "groq":
-        from worker.formatters.groq_client import GroqFormatter
+        from worker.providers.groq import GroqFormatter
 
         return GroqFormatter()
     raise RuntimeError(

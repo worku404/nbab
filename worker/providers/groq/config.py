@@ -7,7 +7,7 @@ import os
 from typing import Mapping, Optional
 
 from worker.formatters.formatter_settings import DEFAULT_API_TIMEOUT_SECONDS
-from worker.formatters.groq_errors import GroqConfigError
+from worker.providers.groq.errors import GroqConfigError
 
 
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"

@@ -5,7 +5,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any
 
 from worker.chapters.chapter_accumulator import ChapterContinuationAccumulator
-from worker.formatters.groq_client import (
+from worker.providers.groq import (
     MIN_STRUCTURED_COMPLETION_TOKENS,
     GroqConfig,
     GroqDailyQuotaExceededError,
@@ -16,7 +16,7 @@ from worker.formatters.groq_client import (
     GroqStructuredOutputError,
     classify_rate_limit as _classify_rate_limit,
 )
-from worker.formatters.groq_token_budget import (
+from worker.providers.groq.token_budget import (
     estimate_prompt_tokens,
     fit_completion_tokens_to_remaining_tpm,
     is_groq_tpd_limit,
@@ -273,7 +273,6 @@ def test_groq_call_api_uses_system_and_user_messages_with_low_reasoning(monkeypa
         "test-groq-key",
         "user chunk prompt",
         system_instruction="system policy prompt",
-        temperature=0.1,
         request_label="structured_chunk=1/1",
         semantic_attempt=1,
         api_attempt=1,

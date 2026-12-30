@@ -1,11 +1,9 @@
-"""Gemini API client aligned with Django cooldown, header auth, and systemInstruction patterns."""
+"""Gemini API formatter client using cooldown key rotation and systemInstruction."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
 import logging
-import os
 import random
 import re
 import time
@@ -16,369 +14,42 @@ from urllib.request import Request, urlopen
 if TYPE_CHECKING:
     from worker.toc_detector import TocEntry
 
-from worker.formatters.formatter_errors import (
-    FormatterError,
-    FormatterMalformedResponseError,
-    FormatterTruncatedResponseError,
-)
-from worker.formatters.formatter_settings import (
-    DEFAULT_API_TIMEOUT_SECONDS,
-    PAGE_HINT_SLACK_PAGES,
-)
-from worker.language_detection import LANGUAGE_AMHARIC, SUPPORTED_LANGUAGE_MODES
 from worker.chapters.chapter_contract import ChapterPart
-from worker.providers.json_utils import (
-    parse_json_payload,
-    safe_log_text as _safe_log_text,
-    strip_json_fences as _strip_json_fences,
-)
-from worker.providers.key_pool import CooldownKeyPool, key_fingerprint
-
+from worker.formatters.formatter_settings import PAGE_HINT_SLACK_PAGES
+from worker.language_detection import LANGUAGE_AMHARIC, SUPPORTED_LANGUAGE_MODES
 from worker.prompts import (
     METADATA_SCHEMA,
     STRUCTURED_CHUNK_SCHEMA,
-    TRANSLATION_PART_SCHEMA,
-    amharic_translation_part_messages,
     TOC_EXTRACTION_SCHEMA,
     TRANSLATED_TOC_TITLES_SCHEMA,
+    TRANSLATION_PART_SCHEMA,
+    amharic_translation_part_messages,
     heading_selection_messages,
     metadata_messages,
     structured_chunk_messages,
     toc_messages,
     translate_toc_titles_messages,
 )
+from worker.providers.gemini.config import GeminiConfig
+from worker.providers.gemini.errors import (
+    GeminiMalformedResponseError,
+    GeminiTruncatedResponseError,
+    build_aggregated_failure,
+    parse_error_response,
+)
+from worker.providers.gemini.key_pool import GeminiKeyPool
+from worker.providers.json_utils import (
+    parse_json_payload,
+    safe_log_text as _safe_log_text,
+)
 
-
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite"
-DEFAULT_TIMEOUT_SECONDS = DEFAULT_API_TIMEOUT_SECONDS
-DEFAULT_MAX_OUTPUT_TOKENS = 8192
-
-MIN_QUOTA_COOLDOWN_SECONDS = 60
-DEFAULT_QUOTA_COOLDOWN_SECONDS = 60
-MAX_QUOTA_COOLDOWN_SECONDS = 86_400
-TRANSIENT_COOLDOWN_SECONDS = 20
-UNSUPPORTED_MODEL_COOLDOWN_SECONDS = 86_400
-INVALID_KEY_COOLDOWN_SECONDS = 3_600
-MAX_RETRY_WINDOW_SECONDS = 30 * 60
 CANCEL_POLL_SLEEP_SLICE_SECONDS = 5.0
 
 logger = logging.getLogger(__name__)
 
-_KEY_ENV_NAMES = (
-    "GEMINI_API_KEY",
-    "API1_KEY",
-    "API2_KEY",
-    "API3_KEY",
-    "API4_KEY",
-    "API5_KEY",
-    "API6_KEY",
-    "API7_KEY",
-    "API8_KEY",
-    "API9_KEY",
-    "API10_KEY",
-    "API11_KEY",
-    "API12_KEY",
-)
-
-
-class GeminiError(FormatterError):
-    """Structured error raised when Gemini cannot satisfy a request."""
-
-    def __init__(
-        self,
-        message: str,
-        http_status: int = 502,
-        retry_after_seconds: Optional[int] = None,
-        details: Optional[dict[str, Any]] = None,
-    ) -> None:
-        super().__init__(message)
-        self.message = message
-        self.http_status = http_status
-        self.retry_after_seconds = retry_after_seconds
-        self.details = details
-
-
-class GeminiConfigError(GeminiError):
-    """Raised when required Gemini API keys or model configuration are missing."""
-
-
-class GeminiMalformedResponseError(GeminiError, FormatterMalformedResponseError):
-    """Raised when Gemini returns invalid JSON or fails structured schema shape."""
-
-
-class GeminiTruncatedResponseError(
-    GeminiMalformedResponseError, FormatterTruncatedResponseError
-):
-    """Raised when Gemini hits MAX_TOKENS and truncates structured output."""
-
-
-def _parse_retry_delay_seconds(
-    error_payload: dict[str, Any],
-    headers: object = None,
-) -> Optional[int]:
-    if headers is not None:
-        try:
-            retry_after = headers.get("retry-after") or headers.get("Retry-After")
-        except (AttributeError, TypeError):
-            retry_after = None
-        if retry_after and str(retry_after).strip().isdigit():
-            return max(
-                MIN_QUOTA_COOLDOWN_SECONDS,
-                min(int(str(retry_after).strip()), MAX_QUOTA_COOLDOWN_SECONDS),
-            )
-
-    error = error_payload.get("error")
-    details = error.get("details", []) if isinstance(error, dict) else []
-    if isinstance(details, list):
-        for entry in details:
-            if not isinstance(entry, dict):
-                continue
-            retry_delay = entry.get("retryDelay")
-            if isinstance(retry_delay, str):
-                match = re.match(r"^(\d+(?:\.\d+)?)s$", retry_delay.strip())
-                if match:
-                    secs = int(float(match.group(1)))
-                    return max(
-                        MIN_QUOTA_COOLDOWN_SECONDS,
-                        min(secs, MAX_QUOTA_COOLDOWN_SECONDS),
-                    )
-    return None
-
-
-def _parse_error_response(
-    status_code: int,
-    body_bytes: bytes,
-    headers: object = None,
-) -> tuple[Optional[str], Optional[int]]:
-    raw_text = body_bytes.decode("utf-8", errors="replace")
-    try:
-        error_payload = json.loads(raw_text)
-    except (ValueError, TypeError):
-        return raw_text[:300], None
-
-    if not isinstance(error_payload, dict):
-        return raw_text[:300], None
-
-    api_error = error_payload.get("error")
-    if isinstance(api_error, dict):
-        message = api_error.get("message") or error_payload.get("message")
-    else:
-        message = error_payload.get("message")
-
-    retry_delay = (
-        _parse_retry_delay_seconds(error_payload, headers)
-        if status_code == 429
-        else None
-    )
-    return (str(message) if message is not None else None), retry_delay
-
-
-def _format_wait_hint(seconds: Optional[int]) -> str:
-    if not seconds or seconds <= 0:
-        return "in a moment"
-    if seconds < 120:
-        return f"in ~{seconds}s"
-    if seconds < 7200:
-        return f"in ~{max(1, round(seconds / 60))}m"
-    return f"in ~{max(1, round(seconds / 3600))}h"
-
-
-def _build_aggregated_failure(
-    model_name: str,
-    failures: Sequence[Mapping[str, Any]],
-) -> GeminiError:
-    if not failures:
-        return GeminiError(f"All API keys failed for {model_name}.", http_status=503)
-
-    counts: dict[str, int] = {"400": 0, "429": 0, "503": 0, "auth": 0, "404": 0, "network": 0}
-    min_retry: Optional[int] = None
-    sample_error = dict(failures[-1])
-
-    for err in failures:
-        status = err.get("status")
-        msg = str(err.get("message") or "").lower()
-        retry = err.get("retry_after_seconds")
-        if isinstance(retry, int) and (min_retry is None or retry < min_retry):
-            min_retry = retry
-
-        if status == 400:
-            counts["400"] += 1
-        elif status == 429 and any(
-            frag in msg for frag in ("high demand", "temporarily unavailable", "overloaded", "spikes in demand")
-        ):
-            counts["503"] += 1
-        elif status == 429:
-            counts["429"] += 1
-        elif status in (401, 403):
-            counts["auth"] += 1
-        elif status == 404:
-            counts["404"] += 1
-        elif status in (500, 502, 503, 504):
-            counts["503"] += 1
-        else:
-            counts["network"] += 1
-
-    if counts["400"] > 0:
-        msg_lower = str(sample_error.get("message") or "").lower()
-        if any(
-            frag in msg_lower
-            for frag in ("token", "context", "too large", "prompt too long", "request size")
-        ):
-            return GeminiError(
-                "The prompt is too long for the current model. Split it into smaller parts and try again.",
-                http_status=400,
-                details=sample_error,
-            )
-        return GeminiError(
-            str(sample_error.get("message") or "Gemini rejected the request payload."),
-            http_status=400,
-            details=sample_error,
-        )
-
-    if counts["429"] > 0 and counts["429"] >= counts["503"]:
-        wait_hint = _format_wait_hint(min_retry)
-        return GeminiError(
-            f"All API keys for {model_name} are over quota right now. Switch to another model or retry {wait_hint}.",
-            http_status=429,
-            retry_after_seconds=min_retry,
-            details={"counts": counts, "last_error": sample_error},
-        )
-
-    if counts["503"] > 0:
-        wait_hint = _format_wait_hint(min_retry)
-        return GeminiError(
-            f"{model_name} is temporarily overloaded right now. Switch to another model or try again {wait_hint}.",
-            http_status=503,
-            retry_after_seconds=min_retry,
-            details={"counts": counts, "last_error": sample_error},
-        )
-
-    if counts["auth"] > 0 and counts["network"] == 0 and counts["404"] == 0:
-        return GeminiError(
-            "All configured API keys were rejected (invalid key, disabled API, or restriction mismatch).",
-            http_status=502,
-            details={"counts": counts, "last_error": sample_error},
-        )
-
-    if counts["404"] > 0 and counts["network"] == 0:
-        return GeminiError(
-            f"{model_name} is unavailable on the active API keys. Switch to another model.",
-            http_status=503,
-            details={"counts": counts, "last_error": sample_error},
-        )
-
-    net_detail = sample_error.get("message") or "Network timeout"
-    return GeminiError(
-        f"Network error while contacting Gemini ({model_name}): {net_detail}",
-        http_status=502,
-        details={"counts": counts, "last_error": sample_error},
-    )
-
-
-@dataclass(frozen=True)
-class GeminiConfig:
-    """Validated Gemini API configuration."""
-
-    api_keys: tuple[str, ...]
-    model: str = DEFAULT_GEMINI_MODEL
-    fallback_model: Optional[str] = None
-    api_base_url: str = "https://generativelanguage.googleapis.com/v1beta/models"
-    timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS
-    max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
-    diagnostics_enabled: bool = False
-    api_key_names: tuple[str, ...] = ()
-    max_retry_window_seconds: float = MAX_RETRY_WINDOW_SECONDS
-
-    @classmethod
-    def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "GeminiConfig":
-        source = env if env is not None else os.environ
-        keys: list[str] = []
-        key_names: list[str] = []
-        for name in _KEY_ENV_NAMES:
-            val = (source.get(name) or "").strip()
-            if val and val not in keys:
-                keys.append(val)
-                key_names.append(name)
-
-        if not keys:
-            raise GeminiConfigError(
-                "Missing Gemini API key. Set GEMINI_API_KEY (and optional API1_KEY..API12_KEY)."
-            )
-
-        model = (source.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL).strip()
-        if not model:
-            raise GeminiConfigError("GEMINI_MODEL cannot be empty.")
-
-        if "GEMINI_FALLBACK_MODEL" in source:
-            raw_fb = (source.get("GEMINI_FALLBACK_MODEL") or "").strip()
-            fallback_model = None if raw_fb.lower() in {"", "none", "off", "false"} else raw_fb
-        else:
-            fallback_model = DEFAULT_GEMINI_FALLBACK_MODEL
-        if fallback_model == model:
-            fallback_model = None
-
-        timeout_raw = (source.get("GEMINI_TIMEOUT_SECONDS") or "").strip()
-        if timeout_raw:
-            if not timeout_raw.isdigit() or int(timeout_raw) <= 0:
-                raise GeminiConfigError(f"Invalid GEMINI_TIMEOUT_SECONDS: {timeout_raw!r}")
-            timeout_seconds = int(timeout_raw)
-        else:
-            timeout_seconds = DEFAULT_TIMEOUT_SECONDS
-
-        max_tok_raw = (source.get("GEMINI_MAX_OUTPUT_TOKENS") or "").strip()
-        if max_tok_raw:
-            if not max_tok_raw.isdigit() or int(max_tok_raw) <= 0:
-                raise GeminiConfigError(f"Invalid GEMINI_MAX_OUTPUT_TOKENS: {max_tok_raw!r}")
-            max_output_tokens = int(max_tok_raw)
-        else:
-            max_output_tokens = DEFAULT_MAX_OUTPUT_TOKENS
-
-        diagnostics_enabled = (
-            (source.get("PDF_RUNTIME") or "").strip().lower() == "local"
-            or (source.get("GEMINI_DIAGNOSTICS") or "").strip().lower()
-            in {"1", "true", "yes", "on"}
-        )
-        return cls(
-            api_keys=tuple(keys),
-            api_key_names=tuple(key_names),
-            model=model,
-            fallback_model=fallback_model,
-            timeout_seconds=timeout_seconds,
-            max_output_tokens=max_output_tokens,
-            diagnostics_enabled=diagnostics_enabled,
-        )
-
-
-class GeminiKeyPool(CooldownKeyPool):
-    """Thread-safe key pool managing per-(key, model) and global key cooldowns."""
-
-    def __init__(
-        self,
-        keys: tuple[str, ...],
-        labels: tuple[str, ...] = (),
-        clock_fn: Callable[[], float] = time.monotonic,
-        shuffle_fn: Callable[[list[Any]], None] = random.shuffle,
-        jitter_fn: Callable[[float, float], float] = random.uniform,
-    ) -> None:
-        super().__init__(
-            keys=keys,
-            labels=labels,
-            clock_fn=clock_fn,
-            shuffle_fn=shuffle_fn,
-            jitter_fn=jitter_fn,
-            config_error_cls=GeminiConfigError,
-            provider_label="Gemini",
-            quota_cooldown_seconds=DEFAULT_QUOTA_COOLDOWN_SECONDS,
-            max_quota_cooldown_seconds=MAX_QUOTA_COOLDOWN_SECONDS,
-            transient_cooldown_seconds=TRANSIENT_COOLDOWN_SECONDS,
-            unsupported_model_cooldown_seconds=UNSUPPORTED_MODEL_COOLDOWN_SECONDS,
-            invalid_key_cooldown_seconds=INVALID_KEY_COOLDOWN_SECONDS,
-        )
-
 
 class GeminiFormatter:
-    """Calls Gemini to extract metadata, detect/select chapters, and structure OCR markdown."""
+    """Calls Gemini to extract metadata, detect/select chapters, translate, and structure OCR markdown."""
 
     provider = "google"
 
@@ -531,7 +202,7 @@ class GeminiFormatter:
             except HTTPError as exc:
                 elapsed_ms = int((self._clock() - attempt_start) * 1000)
                 body_bytes = exc.read(64 * 1024)
-                message, retry_after = _parse_error_response(
+                message, retry_after = parse_error_response(
                     exc.code, body_bytes, getattr(exc, "headers", None)
                 )
                 failure = self._pool.record_failure(
@@ -555,7 +226,7 @@ class GeminiFormatter:
                     key_slot=self._pool.label_for(api_key),
                 )
                 if exc.code == 400:
-                    raise _build_aggregated_failure(model_name, [failure]) from exc
+                    raise build_aggregated_failure(model_name, [failure]) from exc
             except (URLError, TimeoutError) as exc:
                 elapsed_ms = int((self._clock() - attempt_start) * 1000)
                 msg = getattr(exc, "reason", None) or str(exc) or "Network timeout"
@@ -584,24 +255,21 @@ class GeminiFormatter:
 
     @staticmethod
     def _should_use_fallback(failures: Sequence[Mapping[str, Any]]) -> bool:
-        """Fallback only when failures include quota/transient/404/network (never pure 401/403)."""
         return any(
-            err.get("status") in (429, 404, 500, 502, 503, 504, None)
-            for err in failures
+            item.get("status") in {404, 429, 500, 502, 503, 504, None}
+            for item in failures
         )
 
     @staticmethod
     def _should_retry_after_cooldown(failures: Sequence[Mapping[str, Any]]) -> bool:
-        """Unsupported-model and auth failures do not justify another retry cycle."""
         return any(
-            err.get("status") in (429, 500, 502, 503, 504, None)
-            for err in failures
+            item.get("status") in {429, 500, 502, 503, 504, None}
+            for item in failures
         )
 
     def generate_text(
         self,
         prompt: str,
-        temperature: float = 0.2,
         response_schema: Optional[dict] = None,
         request_label: str = "unlabeled",
         semantic_attempt: int = 1,
@@ -613,7 +281,6 @@ class GeminiFormatter:
 
         gen_cfg: dict[str, Any] = {
             "maxOutputTokens": self._config.max_output_tokens,
-            "temperature": temperature,
         }
         if response_schema is not None:
             gen_cfg["responseMimeType"] = "application/json"
@@ -650,7 +317,7 @@ class GeminiFormatter:
                 None if zero_window_initial_pass and initial_pass else deadline
             )
             if attempt_deadline is not None and attempt_deadline - self._clock() <= 0:
-                raise _build_aggregated_failure(last_model, last_failures)
+                raise build_aggregated_failure(last_model, last_failures)
 
             healthy, cooled_down = self._pool.partition_keys(primary_model)
             if healthy:
@@ -671,12 +338,12 @@ class GeminiFormatter:
                     and not primary_failures
                     and last_failures
                 ):
-                    raise _build_aggregated_failure(last_model, last_failures)
+                    raise build_aggregated_failure(last_model, last_failures)
             else:
                 primary_failures = list(cooled_down)
 
             if not self._should_use_fallback(primary_failures):
-                raise _build_aggregated_failure(primary_model, primary_failures)
+                raise build_aggregated_failure(primary_model, primary_failures)
 
             last_model = primary_model
             last_failures = primary_failures
@@ -687,7 +354,7 @@ class GeminiFormatter:
                     attempt_deadline is not None
                     and attempt_deadline - self._clock() <= 0
                 ):
-                    raise _build_aggregated_failure(primary_model, primary_failures)
+                    raise build_aggregated_failure(primary_model, primary_failures)
 
                 logger.warning(
                     "Primary model %s exhausted across all healthy keys (%d failures/cooldowns); switching to fallback model %s for request=%s.",
@@ -729,10 +396,10 @@ class GeminiFormatter:
                     and attempt_deadline - self._clock() <= 0
                     and len(fb_failures) == len(fb_cooled)
                 ):
-                    raise _build_aggregated_failure(primary_model, primary_failures)
+                    raise build_aggregated_failure(primary_model, primary_failures)
 
                 if not self._should_use_fallback(fb_failures):
-                    raise _build_aggregated_failure(fallback_model, fb_failures)
+                    raise build_aggregated_failure(fallback_model, fb_failures)
 
                 last_model = fallback_model
                 last_failures = fb_failures
@@ -740,12 +407,12 @@ class GeminiFormatter:
 
             initial_pass = False
             if not self._should_retry_after_cooldown(cycle_failures):
-                raise _build_aggregated_failure(last_model, last_failures)
+                raise build_aggregated_failure(last_model, last_failures)
 
             remaining_budget = deadline - self._clock()
             wait_seconds = self._pool.seconds_until_next_available(active_models)
             if wait_seconds is None or remaining_budget <= 0:
-                raise _build_aggregated_failure(last_model, last_failures)
+                raise build_aggregated_failure(last_model, last_failures)
             wait_seconds = min(wait_seconds, remaining_budget)
 
             logger.warning(
@@ -768,7 +435,7 @@ class GeminiFormatter:
 
             self._wait_with_cancel_check(wait_seconds)
             if deadline - self._clock() <= 0:
-                raise _build_aggregated_failure(last_model, last_failures)
+                raise build_aggregated_failure(last_model, last_failures)
 
     def _wait_with_cancel_check(self, total_seconds: float) -> None:
         end_at = self._clock() + max(0.0, total_seconds)
@@ -847,7 +514,6 @@ class GeminiFormatter:
         )
         raw = self.generate_text(
             user_prompt,
-            temperature=0.1,
             response_schema=METADATA_SCHEMA,
             request_label="metadata",
             system_instruction=system_instruction,
@@ -884,7 +550,6 @@ class GeminiFormatter:
         )
         raw = self.generate_text(
             user_prompt,
-            temperature=0.0,
             response_schema=TOC_EXTRACTION_SCHEMA,
             request_label="toc_extraction",
             semantic_attempt=2 if retry_reason else 1,
@@ -912,7 +577,6 @@ class GeminiFormatter:
         )
         raw = self.generate_text(
             user_prompt,
-            temperature=0.0,
             response_schema=TOC_EXTRACTION_SCHEMA,
             request_label="toc_heading_inference",
             system_instruction=system_instruction,
@@ -925,16 +589,23 @@ class GeminiFormatter:
             expect_array=True,
         )
 
-    def translate_toc_titles(self, entries: Sequence["TocEntry"]) -> dict[int, str]:
+    def translate_toc_titles(
+        self,
+        entries: Sequence["TocEntry"],
+        *,
+        retry_reason: Optional[str] = None,
+    ) -> dict[int, str]:
         """Translate English TOC chapter titles into Amharic for sidebar display."""
         if not entries:
             return {}
-        system_instruction, user_prompt = translate_toc_titles_messages(entries)
+        system_instruction, user_prompt = translate_toc_titles_messages(
+            entries, retry_reason=retry_reason
+        )
         raw = self.generate_text(
             user_prompt,
-            temperature=0.0,
             response_schema=TRANSLATED_TOC_TITLES_SCHEMA,
             request_label="toc_title_translation",
+            semantic_attempt=2 if retry_reason else 1,
             system_instruction=system_instruction,
         )
         parsed = parse_json_payload(
@@ -972,7 +643,6 @@ class GeminiFormatter:
         )
         raw = self.generate_text(
             user_prompt,
-            temperature=0.0,
             response_schema=TRANSLATION_PART_SCHEMA,
             request_label=f"chapter_part_translation={part.part_id}",
             semantic_attempt=request_attempt,
@@ -994,7 +664,6 @@ class GeminiFormatter:
         chunk_index: int,
         total_chunks: int,
         retry_reason: Optional[str] = None,
-        temperature: float = 0.1,
         request_attempt: int = 1,
         text_only_scanned_pdf: bool = False,
         previous_tail: str = "",
@@ -1033,7 +702,6 @@ class GeminiFormatter:
         )
         raw = self.generate_text(
             user_prompt,
-            temperature=temperature,
             response_schema=STRUCTURED_CHUNK_SCHEMA,
             request_label=f"structured_chunk={chunk_index + 1}/{total_chunks}",
             semantic_attempt=request_attempt,
