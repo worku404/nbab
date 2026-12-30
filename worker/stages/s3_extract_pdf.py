@@ -16,8 +16,8 @@ from typing import Any, Callable, Optional
 from app.services.pdf_jobs import JobStatus, PdfJobError, PdfJobRepository
 from worker.formatters.formatter_protocol import TextFormatter
 from worker.language_detection import (
-    LANGUAGE_AMHARIC,
-    LANGUAGE_ENGLISH,
+    MIN_SCRIPT_LETTERS,
+    UNSUPPORTED_LANGUAGE_ERROR,
     detect_primary_language,
 )
 from worker.stages.events import emit_event, save_raw_extraction
@@ -34,14 +34,6 @@ logger = logging.getLogger(__name__)
 
 # Bound concurrent page OCR to limit peak memory and Tesseract CPU oversubscription.
 PDF_EXTRACTION_MAX_WORKERS = 3
-ENGLISH_ONLY_TRANSLATION_ERROR = (
-    "The provided PDF is Amharic or unknown book. "
-    "Upload another book and try again (only English books are supported)."
-)
-LANGUAGE_SELECTION_ERROR = (
-    "Could not confidently identify this PDF as English or Amharic. "
-    "Choose the source language and upload again."
-)
 
 
 @dataclass(frozen=True)
@@ -88,8 +80,6 @@ class PdfExtractor(ABC):
         formatter: TextFormatter,
         language_callback: Optional[Callable[[str, str], None]] = None,
         preview_progress_callback: Optional[Callable[[int, int], None]] = None,
-        require_english_only: bool = False,
-        allow_amharic_native: bool = False,
     ) -> TocDetectionResult:
         """Detect TOC from bookmarks or bounded preview pages; returns source='none' if absent."""
 
@@ -221,11 +211,7 @@ class PyMuPdfExtractor(PdfExtractor):
         formatter: TextFormatter,
         language_callback: Optional[Callable[[str, str], None]] = None,
         preview_progress_callback: Optional[Callable[[int, int], None]] = None,
-        require_english_only: bool = False,
-        allow_amharic_native: bool = False,
     ) -> TocDetectionResult:
-        if hasattr(formatter, "set_prompt_context"):
-            formatter.set_prompt_context("mixed", "mixed")
         try:
             import pymupdf as fitz
         except ImportError:
@@ -242,33 +228,24 @@ class PyMuPdfExtractor(PdfExtractor):
                 for item in (doc.get_toc() or [])
                 if len(item) >= 3
             )
-            quick_preview_text = (
-                "\n".join(
-                    doc[i].get_text("text")
-                    for i in range(min(page_count, TOC_SCAN_MAX_PAGES))
-                ).strip()
-                if require_english_only or allow_amharic_native
-                else ""
-            )
+            quick_preview_text = "\n".join(
+                doc[i].get_text("text")
+                for i in range(min(page_count, TOC_SCAN_MAX_PAGES))
+            ).strip()
         finally:
             doc.close()
 
         # Fast path: check embedded PDF bookmarks before running any preview OCR
         bookmark_check = detect_toc(raw_markdown="", pdf_toc=pdf_toc, formatter=formatter)
         if bookmark_check.source == "bookmarks" and bookmark_check.entries:
-            if not require_english_only and not allow_amharic_native:
-                return bookmark_check
             if quick_preview_text:
                 quick_lang = detect_primary_language(quick_preview_text)
-                if (quick_lang.ethiopic_letters + quick_lang.latin_letters) >= 20:
+                if quick_lang.sample_letters >= MIN_SCRIPT_LETTERS:
+                    if quick_lang.mode is None:
+                        raise PdfExtractionError(UNSUPPORTED_LANGUAGE_ERROR)
                     if language_callback is not None:
                         language_callback(quick_lang.mode, "opening_pages")
-                    if require_english_only and quick_lang.mode != LANGUAGE_ENGLISH:
-                        raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)
-                    if quick_lang.mode == LANGUAGE_ENGLISH or (
-                        allow_amharic_native and quick_lang.mode == LANGUAGE_AMHARIC
-                    ):
-                        return bookmark_check
+                    return bookmark_check
 
         mod = self._load_extractor_module()
         preview_dir = work_dir / "toc_preview"
@@ -297,16 +274,13 @@ class PyMuPdfExtractor(PdfExtractor):
         front_pages.sort(key=lambda page: page["page"])
         front_md = mod.to_markdown(front_pages, cfg)
         language = detect_primary_language(front_md)
-        if (
-            require_english_only
-            and (language.ethiopic_letters + language.latin_letters) >= 20
-            and language.mode != LANGUAGE_ENGLISH
-        ):
-            raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)
-        if hasattr(formatter, "set_prompt_context"):
-            formatter.set_prompt_context(language.mode, source_mode)
-        if language_callback is not None:
-            language_callback(language.mode, "opening_pages")
+        if language.sample_letters >= MIN_SCRIPT_LETTERS and language.mode is None:
+            raise PdfExtractionError(UNSUPPORTED_LANGUAGE_ERROR)
+        if language.mode is not None:
+            if hasattr(formatter, "set_prompt_context"):
+                formatter.set_prompt_context(language.mode, source_mode)
+            if language_callback is not None:
+                language_callback(language.mode, "opening_pages")
         if bookmark_check.source == "bookmarks" and bookmark_check.entries:
             return bookmark_check
         result = detect_toc(raw_markdown=front_md, pdf_toc=(), formatter=formatter)
@@ -327,12 +301,13 @@ class PyMuPdfExtractor(PdfExtractor):
                 back_pages = mod.worker((str(pdf_path), back_indices, cfg, info))
                 back_pages.sort(key=lambda page: page["page"])
                 back_md = mod.to_markdown(back_pages, cfg)
-                if language.mode == "mixed":
+                if language.mode is None:
                     back_language = detect_primary_language(back_md)
-                    if hasattr(formatter, "set_prompt_context"):
-                        formatter.set_prompt_context(back_language.mode, source_mode)
-                    if language_callback is not None:
-                        language_callback(back_language.mode, "closing_pages")
+                    if back_language.mode is not None:
+                        if hasattr(formatter, "set_prompt_context"):
+                            formatter.set_prompt_context(back_language.mode, source_mode)
+                        if language_callback is not None:
+                            language_callback(back_language.mode, "closing_pages")
                 back_result = detect_toc(raw_markdown=back_md, pdf_toc=(), formatter=formatter)
                 if back_result.entries:
                     return back_result

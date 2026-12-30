@@ -25,7 +25,7 @@ from worker.formatters.formatter_settings import (
     DEFAULT_API_TIMEOUT_SECONDS,
     PAGE_HINT_SLACK_PAGES,
 )
-from worker.language_detection import LANGUAGE_MIXED, SUPPORTED_LANGUAGE_MODES
+from worker.language_detection import LANGUAGE_AMHARIC, SUPPORTED_LANGUAGE_MODES
 from worker.chapters.chapter_contract import ChapterPart
 from worker.providers.json_utils import (
     parse_json_payload,
@@ -402,7 +402,7 @@ class GeminiFormatter:
         self._sleep = sleep_fn
         self._retry_observer: Optional[Callable[[dict[str, object]], None]] = None
         self._cancel_check: Optional[Callable[[], None]] = None
-        self._language_mode = LANGUAGE_MIXED
+        self._language_mode = LANGUAGE_AMHARIC
         self._source_mode = "mixed"
         self._translate_to_amharic = False
         self._processing_mode = "standard"
@@ -432,9 +432,9 @@ class GeminiFormatter:
         """Set per-job prompt policy. Extraction itself is not affected."""
         from worker.prompts.summarization import validate_processing_mode
 
-        self._language_mode = (
-            language_mode if language_mode in SUPPORTED_LANGUAGE_MODES else LANGUAGE_MIXED
-        )
+        if language_mode not in SUPPORTED_LANGUAGE_MODES:
+            raise ValueError(f"Unsupported language mode: {language_mode!r}")
+        self._language_mode = language_mode
         self._source_mode = source_mode if source_mode in {"ocr", "native", "mixed"} else "mixed"
         self._translate_to_amharic = bool(translate_to_amharic)
         self._processing_mode = validate_processing_mode(processing_mode)

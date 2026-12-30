@@ -18,8 +18,6 @@ from worker.stages.s2_job_mode import (
     resolve_job_mode,
 )
 from worker.stages.s3_extract_pdf import (
-    ENGLISH_ONLY_TRANSLATION_ERROR,
-    LANGUAGE_SELECTION_ERROR,
     PDF_EXTRACTION_MAX_WORKERS,
     ExtractedBook,
     ExtractedImage,
@@ -59,11 +57,9 @@ from worker.stages.s8_persist_book import (
 )
 
 __all__ = [
-    "ENGLISH_ONLY_TRANSLATION_ERROR",
     "ExtractedBook",
     "ExtractedImage",
     "JobModeConfig",
-    "LANGUAGE_SELECTION_ERROR",
     "MAX_BISECT_DEPTH",
     "PDF_EXTRACTION_MAX_WORKERS",
     "PdfExtractor",

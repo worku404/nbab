@@ -333,9 +333,6 @@ class ChapterBuilder:
             return "ክፍል"
         if normalized in {"en", "eng", "english"}:
             return "Part"
-        if normalized == "mixed":
-            detected = detect_primary_language(sample_text)
-            return "ክፍል" if detected.mode == LANGUAGE_AMHARIC else "Part"
         raise ValueError(f"Unsupported language for chapter splitting: {language!r}")
 
     @staticmethod

@@ -22,8 +22,6 @@ from worker.formatters.formatter_protocol import (
 )
 from worker.pdf_job_artifacts import PersistedPdfArtifacts, PersistedPdfExtraction
 from worker.stages.s3_extract_pdf import (
-    ENGLISH_ONLY_TRANSLATION_ERROR,
-    LANGUAGE_SELECTION_ERROR,
     PDF_EXTRACTION_MAX_WORKERS,
     ExtractedBook,
     ExtractedImage,

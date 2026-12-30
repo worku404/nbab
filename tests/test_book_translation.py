@@ -7,8 +7,8 @@ from app.services.pdf_jobs import JobStatus, PdfJobValidationError
 from worker.formatters.formatter_errors import FormatterMalformedResponseError
 from worker.formatters.gemini_client import GeminiConfig, GeminiFormatter
 from worker.pdf_job_artifacts import PersistedPdfArtifacts, build_archive, read_archive
+from worker.language_detection import UNSUPPORTED_LANGUAGE_ERROR
 from worker.pdf_pipeline import (
-    ENGLISH_ONLY_TRANSLATION_ERROR,
     ExtractedBook,
     PdfExtractionError,
     PdfExtractor,
@@ -83,9 +83,8 @@ def test_presign_and_upload_page_support_source_language(tmp_path, monkeypatch):
 
     page_html = client.get("/upload").data.decode("utf-8")
     assert 'id="upload-submit-btn"' in page_html
-    assert 'id="pdf-source-language"' in page_html
-    assert 'value="en"' in page_html
-    assert 'value="am"' in page_html
+    assert 'id="pdf-source-language"' not in page_html
+    assert 'Book language' not in page_html
 
     bad_resp = client.post(
         "/api/uploads/presign",
@@ -104,7 +103,6 @@ def test_presign_and_upload_page_support_source_language(tmp_path, monkeypatch):
             "filename": "english.pdf",
             "file_size_bytes": 2048,
             "content_type": "application/pdf",
-            "source_language": "en",
         },
     )
     assert ok_resp.status_code == 200
@@ -113,7 +111,6 @@ def test_presign_and_upload_page_support_source_language(tmp_path, monkeypatch):
     with app.app_context():
         job = app.pdf_job_repository.get_job(job_id)
         assert job is not None
-        assert job["source_language"] == "en"
 
         with pytest.raises(PdfJobValidationError, match="boolean"):
             app.pdf_job_repository.create_job(
@@ -208,14 +205,13 @@ def test_persisted_artifacts_round_trip_translated_toc_titles():
     assert loaded.translated_toc_titles == {1: "መግቢያ", 2: "ምዕራፍ ሁለት"}
 
 
-def test_pymupdf_detect_toc_rejects_amharic_with_bookmarks_early(tmp_path):
+def test_pymupdf_detect_toc_accepts_amharic_with_bookmarks_and_rejects_unsupported(tmp_path):
     import pymupdf as fitz
 
     pdf_path = tmp_path / "amharic_bookmarked.pdf"
     doc = fitz.open()
     page1 = doc.new_page()
     page1.insert_text((72, 72), "Amharic test")
-    # Insert Ethiopic directly via unicode-capable font or htmlbox if available
     page2 = doc.new_page()
     amharic_preview = "ይህ የአማርኛ መጽሐፍ ነው። በዚህ ምዕራፍ ውስጥ ስለ ትኩረት እና ትዕግሥት እንማራለን።"
     page2.insert_htmlbox(
@@ -228,22 +224,29 @@ def test_pymupdf_detect_toc_rejects_amharic_with_bookmarks_early(tmp_path):
 
     extractor = PyMuPdfExtractor()
     formatter = GeminiFormatter(config=GeminiConfig(api_keys=("k1",)))
-    with pytest.raises(PdfExtractionError, match="only English books are supported"):
-        extractor.detect_toc(
-            pdf_path,
-            tmp_path / "work",
-            formatter=formatter,
-            require_english_only=True,
-        )
-
     native_result = extractor.detect_toc(
         pdf_path,
         tmp_path / "native-work",
         formatter=formatter,
-        allow_amharic_native=True,
     )
     assert native_result.source == "bookmarks"
     assert len(native_result.entries) == 2
+
+    arabic_pdf = tmp_path / "arabic_bookmarked.pdf"
+    doc = fitz.open()
+    page = doc.new_page()
+    arabic_text = "مرحبا بالعالم هذا كتاب باللغة العربية فقط للتجربة " * 5
+    page.insert_htmlbox(fitz.Rect(72, 72, 500, 300), f"<p>{arabic_text}</p>")
+    doc.set_toc([[1, "Chapter 1", 1], [1, "Chapter 2", 2]])
+    doc.save(str(arabic_pdf))
+    doc.close()
+
+    with pytest.raises(PdfExtractionError, match="neither Amharic nor English"):
+        extractor.detect_toc(
+            arabic_pdf,
+            tmp_path / "arabic-work",
+            formatter=formatter,
+        )
 
 
 def test_translate_job_rejects_amharic_and_translates_english_end_to_end(tmp_path, monkeypatch):
@@ -272,11 +275,9 @@ def test_translate_job_rejects_amharic_and_translates_english_end_to_end(tmp_pat
             formatter,
             language_callback=None,
             preview_progress_callback=None,
-            require_english_only=False,
-            allow_amharic_native=False,
         ):
-            if require_english_only and "ይህ" in self._extracted.raw_markdown:
-                raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)
+            if "ይህ" in self._extracted.raw_markdown:
+                raise PdfExtractionError(UNSUPPORTED_LANGUAGE_ERROR)
             if language_callback:
                 language_callback("english", "opening_pages")
             return self._toc
@@ -388,7 +389,7 @@ def test_translate_job_rejects_amharic_and_translates_english_end_to_end(tmp_pat
             extractor=am_extractor,
             formatter=TranslatingSpyFormatter(),
         )
-        with pytest.raises(PdfExtractionError, match="only English books are supported"):
+        with pytest.raises(PdfExtractionError, match="neither Amharic nor English"):
             am_proc.process_job(am_job["job_id"])
         assert am_extractor.extract_called is False
         assert app.pdf_job_repository.get_job(am_job["job_id"])["status"] == JobStatus.FAILED

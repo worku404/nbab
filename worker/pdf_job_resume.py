@@ -11,7 +11,12 @@ from typing import Any, cast
 from app.services.pdf_jobs import JobStatus, PdfJobError
 from worker.chapters.chapter_accumulator import ChapterContinuationAccumulator
 from worker.chapters.chapter_builder import ChapterBuilder
-from worker.language_detection import LANGUAGE_AMHARIC, detect_primary_language
+from worker.language_detection import (
+    LANGUAGE_AMHARIC,
+    LANGUAGE_ENGLISH,
+    UNSUPPORTED_LANGUAGE_ERROR,
+    detect_primary_language,
+)
 from worker.pdf_job_artifacts import read_archive
 from worker.stages.events import (
     delete_raw_extraction as _delete_raw_extraction,
@@ -126,8 +131,21 @@ def process_resumable_job(processor: Any, job_id: str) -> str:
                 language_mode = artifacts.language_mode or detect_primary_language(
                     artifacts.cleaned_markdown
                 ).mode
-                if mode.native_amharic:
-                    language_mode = LANGUAGE_AMHARIC
+                if language_mode is None:
+                    raise PdfExtractionError(UNSUPPORTED_LANGUAGE_ERROR)
+                if language_mode == LANGUAGE_AMHARIC:
+                    mode.native_amharic = True
+                    mode.bilingual = False
+                elif (
+                    language_mode == LANGUAGE_ENGLISH
+                    and processor._translation_formatter is None
+                    and processor._route_auto_english_to_amharic
+                ):
+                    processor.activate_english_bilingual_route()
+                    mode.bilingual = True
+                    bind_formatter_hooks(
+                        processor, job_id, bilingual=True, emit_worker_started=False
+                    )
                 source_mode = "ocr" if artifacts.is_scanned else "native"
                 bind_prompt_context_for_resume(
                     processor,

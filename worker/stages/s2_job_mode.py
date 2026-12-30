@@ -7,7 +7,6 @@ import logging
 from typing import Any
 
 from app.services.pdf_jobs import JobStatus, PdfJobError, ProcessingMode
-from worker.language_detection import LANGUAGE_MIXED
 from worker.stages.events import emit_event, make_retry_observer
 
 
@@ -16,42 +15,21 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class JobModeConfig:
-    requested_source_language: str
     processing_mode: str
-    requested_translation: bool
-    native_amharic: bool
     bilingual: bool
     translate_to_amharic: bool
-    auto_language_route: bool
-    require_english_source: bool
+    native_amharic: bool = False
 
 
 def resolve_job_mode(processor: Any, job_id: str, job: dict[str, Any]) -> JobModeConfig:
-    requested_source_language = str(job.get("source_language") or "auto").strip().lower()
-    if requested_source_language not in {"auto", "en", "am"}:
-        raise PdfJobError(
-            f"PDF job {job_id} has an unsupported source language '{requested_source_language}'."
-        )
     processing_mode = ProcessingMode.validate(job.get("processing_mode", ProcessingMode.STANDARD))
     requested_translation = bool(job.get("translate_to_amharic", False))
-    native_amharic = requested_source_language == "am"
-    if native_amharic and requested_translation:
-        raise PdfJobError(
-            "An Amharic source cannot also request English-to-Amharic translation."
-        )
-    bilingual = processor._translation_formatter is not None and not native_amharic
+    bilingual = processor._translation_formatter is not None
     translate_to_amharic = requested_translation and not bilingual
-    auto_language_route = requested_source_language == "auto" and not requested_translation
-    require_english_source = requested_source_language == "en" or requested_translation
     return JobModeConfig(
-        requested_source_language=requested_source_language,
         processing_mode=processing_mode,
-        requested_translation=requested_translation,
-        native_amharic=native_amharic,
         bilingual=bilingual,
         translate_to_amharic=translate_to_amharic,
-        auto_language_route=auto_language_route,
-        require_english_source=require_english_source,
     )
 
 
@@ -92,9 +70,6 @@ def bind_formatter_hooks(
     bilingual: bool,
     emit_worker_started: bool = True,
 ) -> None:
-    if hasattr(processor._formatter, "set_prompt_context"):
-        processor._formatter.set_prompt_context(LANGUAGE_MIXED, "mixed")
-
     observe_provider_retry = make_retry_observer(processor, job_id)
     if hasattr(processor._formatter, "set_retry_observer"):
         processor._formatter.set_retry_observer(observe_provider_retry)

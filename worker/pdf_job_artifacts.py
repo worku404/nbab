@@ -279,7 +279,7 @@ def read_archive(data: bytes, expected_source_sha256: str) -> PersistedPdfArtifa
             raise ValueError("Stored PDF artifact has an invalid scanned-PDF content mode.")
         if language_mode is not None and (
             not isinstance(language_mode, str)
-            or language_mode not in {"amharic", "english", "mixed"}
+            or language_mode not in {"amharic", "english"}
         ):
             raise ValueError("Stored PDF artifact has an invalid prompt language mode.")
 

@@ -47,6 +47,12 @@ from worker.pdf_job_resume import (
     _validate_segment_alignment,
 )
 from worker.pdf_pipeline import ExtractedBook, PdfExtractor, PdfJobProcessor
+from worker.language_detection import (
+    LANGUAGE_AMHARIC,
+    LANGUAGE_ENGLISH,
+    UNSUPPORTED_LANGUAGE_ERROR,
+    detect_primary_language,
+)
 from worker.stages.s2_job_mode import resolve_job_mode
 from worker.stages.s4_detect_toc import resolve_language_and_prompt_context
 from worker.toc_detector import (
@@ -86,11 +92,7 @@ class StaticExtractor(PdfExtractor):
         formatter: Any,
         language_callback=None,
         preview_progress_callback=None,
-        require_english_only: bool = False,
-        allow_amharic_native: bool = False,
     ) -> TocDetectionResult:
-        self.english_only_required = require_english_only
-        self.allow_amharic_native = allow_amharic_native
         entry = TocEntry(index=1, label="Chapter 1", title="First Chapter", page_hint=1)
         if language_callback is not None:
             language_callback("english", "opening_pages")
@@ -343,10 +345,15 @@ NATIVE_AMHARIC_BODY = (
 ) * 4
 
 
-@pytest.mark.parametrize("source_language", ["am", "auto"])
-def test_native_amharic_jobs_save_amharic_only_without_translation(
-    app, source_language: str
-) -> None:
+def test_detect_primary_language_rejects_unsupported_and_ambiguous_scripts() -> None:
+    assert detect_primary_language("ሰላም " * 40).mode == LANGUAGE_AMHARIC
+    assert detect_primary_language("English words here " * 15).mode == LANGUAGE_ENGLISH
+    assert detect_primary_language("مرحبا بالعالم " * 30).mode is None
+    assert detect_primary_language("short").mode is None
+    assert detect_primary_language(("ሰላም " * 25) + ("hello " * 25)).mode is None
+
+
+def test_native_amharic_jobs_save_amharic_only_without_translation(app) -> None:
     extractor = NativeAmharicExtractor()
     native_formatter = NativeAmharicFormatter()
     storage = MemoryStorage()
@@ -357,9 +364,8 @@ def test_native_amharic_jobs_save_amharic_only_without_translation(
     with app.app_context():
         job = app.pdf_job_repository.create_job(
             "native_author",
-            f"uploads/native/{source_language}.pdf",
+            "uploads/native/auto.pdf",
             1024,
-            source_language=source_language,
         )
         app.pdf_job_repository.update_job(job["job_id"], status=JobStatus.QUEUED)
         storage.upload_bytes(job["pdf_b2_key"], b"%PDF-1.7\\nnative source", "application/pdf")
@@ -370,16 +376,13 @@ def test_native_amharic_jobs_save_amharic_only_without_translation(
             extractor=cast(Any, extractor),
             formatter=cast(Any, native_formatter),
             formatter_factory=unexpected_provider_route,
-            route_auto_english_to_amharic=source_language == "auto",
+            route_auto_english_to_amharic=True,
         )
 
         slug = processor.process_job(job["job_id"])
 
         completed_job = app.pdf_job_repository.get_job(job["job_id"])
-        assert completed_job["source_language"] == "am"
         assert completed_job["status"] == JobStatus.COMPLETED
-        assert extractor.require_english_only is False
-        assert extractor.allow_amharic_native is True
         assert processor._translation_formatter is None
         assert native_formatter.provider == "google"
         assert native_formatter.contexts[-1] == ("amharic", "native", False)
@@ -391,6 +394,35 @@ def test_native_amharic_jobs_save_amharic_only_without_translation(
         assert chapter is not None
         assert chapter["body"] == NATIVE_AMHARIC_BODY.strip()
         assert app.book_repository.get_chapter(slug, 1, language="en") is None
+
+
+def test_unsupported_language_is_rejected_with_clear_message(app) -> None:
+    with app.app_context():
+        job = app.pdf_job_repository.create_job(
+            "unsupported_author",
+            "uploads/unsupported/book.pdf",
+            1024,
+        )
+        app.pdf_job_repository.update_job(job["job_id"], status=JobStatus.QUEUED)
+        processor = PdfJobProcessor(
+            job_repo=app.pdf_job_repository,
+            book_repo=app.book_repository,
+            storage=cast(Any, MemoryStorage()),
+            extractor=cast(Any, StaticExtractor("")),
+            formatter=cast(Any, NativeAmharicFormatter()),
+            route_auto_english_to_amharic=True,
+        )
+        mode = resolve_job_mode(processor, job["job_id"], job)
+        with pytest.raises(Exception, match="neither Amharic nor English"):
+            resolve_language_and_prompt_context(
+                processor,
+                job["job_id"],
+                "مرحبا بالعالم هذا كتاب باللغة العربية " * 15,
+                False,
+                mode,
+                lambda language, sample: None,
+            )
+    assert "only Amharic and English" in UNSUPPORTED_LANGUAGE_ERROR
 
 
 @pytest.mark.parametrize("needs_translation", [False, True])
@@ -414,7 +446,6 @@ def test_auto_english_routes_through_groq_only_when_translation_is_needed(
             "auto_english_author",
             f"uploads/auto-english/{needs_translation}.pdf",
             1024,
-            source_language="auto",
         )
         app.pdf_job_repository.update_job(job["job_id"], status=JobStatus.QUEUED)
         processor = PdfJobProcessor(
@@ -437,7 +468,6 @@ def test_auto_english_routes_through_groq_only_when_translation_is_needed(
         )
 
         assert detected_language == "english"
-        assert app.pdf_job_repository.get_job(job["job_id"])["source_language"] == "en"
         if needs_translation:
             assert mode.bilingual is True
             assert processor._formatter is groq_formatter
@@ -452,7 +482,7 @@ def test_auto_english_routes_through_groq_only_when_translation_is_needed(
             assert factory_calls == []
 
 
-def test_worker_entrypoint_selects_provider_route_for_source_language(monkeypatch) -> None:
+def test_worker_entrypoint_always_starts_with_gemini_auto_detect(monkeypatch) -> None:
     from contextlib import nullcontext
     from types import SimpleNamespace
 
@@ -463,7 +493,6 @@ def test_worker_entrypoint_selects_provider_route_for_source_language(monkeypatc
             return {
                 "job_id": job_id,
                 "status": JobStatus.QUEUED,
-                "source_language": "auto",
                 "translate_to_amharic": False,
             }
 
@@ -477,70 +506,26 @@ def test_worker_entrypoint_selects_provider_route_for_source_language(monkeypatc
         def app_context(self):
             return nullcontext()
 
-    cases = (
-        ("am", False, [], False, False),
-        ("en", False, ["groq"], True, False),
-        ("auto", False, [], False, True),
-        ("auto", True, ["groq"], True, False),
-    )
-    for (
-        source_language,
-        requested_translation,
-        expected_providers,
-        has_translation,
-        deferred_route,
-    ) in cases:
-        formatter_calls: list[str] = []
-        gemini_formatter = SimpleNamespace(provider="google", model="google-test")
+    gemini_formatter = SimpleNamespace(provider="google", model="google-test")
+    created_app = FakeApp()
 
-        def fake_create_gemini_formatter() -> Any:
-            return gemini_formatter
+    class FakeProcessor:
+        def __init__(self, **kwargs: Any) -> None:
+            assert kwargs["formatter"] is gemini_formatter
+            assert kwargs["translation_formatter"] is None
+            assert kwargs["metadata_formatter"] is gemini_formatter
+            assert kwargs["toc_formatter"] is gemini_formatter
+            assert kwargs["route_auto_english_to_amharic"] is True
 
-        created_app = FakeApp()
-        created_app.pdf_job_repository = JobRepository()
-        created_app.pdf_job_repository.get_job = (
-            lambda job_id, language=source_language, translate=requested_translation: {
-                "job_id": job_id,
-                "status": JobStatus.QUEUED,
-                "source_language": language,
-                "translate_to_amharic": translate,
-            }
-        )
+        def process_job(self, job_id: str) -> str:
+            return "test-book"
 
-        def fake_create_formatter(
-            provider: str, calls: list[str] = formatter_calls
-        ) -> Any:
-            calls.append(provider)
-            return SimpleNamespace(provider=provider, model=f"{provider}-test")
+    monkeypatch.setattr(run_job, "create_app", lambda: created_app)
+    monkeypatch.setattr(run_job, "create_gemini_formatter", lambda: gemini_formatter)
+    monkeypatch.setattr(run_job, "PyMuPdfExtractor", lambda **kwargs: object())
+    monkeypatch.setattr(run_job, "PdfJobProcessor", FakeProcessor)
 
-        class FakeProcessor:
-            expected_translation = has_translation
-            expected_deferred_route = deferred_route
-
-            def __init__(self, **kwargs: Any) -> None:
-                assert (
-                    kwargs["translation_formatter"] is not None
-                ) is self.expected_translation
-                assert kwargs["metadata_formatter"] is gemini_formatter
-                assert (
-                    kwargs["route_auto_english_to_amharic"]
-                    is self.expected_deferred_route
-                )
-
-            def process_job(self, job_id: str) -> str:
-                return "test-book"
-
-        monkeypatch.setattr(run_job, "create_app", lambda app=created_app: app)
-        monkeypatch.setattr(run_job, "create_formatter", fake_create_formatter)
-        monkeypatch.setattr(
-            run_job, "create_gemini_formatter", fake_create_gemini_formatter
-        )
-        monkeypatch.setattr(run_job, "PyMuPdfExtractor", lambda **kwargs: object())
-        monkeypatch.setattr(run_job, "PdfJobProcessor", FakeProcessor)
-
-        assert run_job.main(["--job-id", "test-job"]) == 0
-        assert formatter_calls == expected_providers
-
+    assert run_job.main(["--job-id", "test-job"]) == 0
 
 
 def test_auto_detected_amharic_resume_keeps_native_mode(app) -> None:
@@ -556,7 +541,6 @@ def test_auto_detected_amharic_resume_keeps_native_mode(app) -> None:
             "native_resume_author",
             "uploads/native/resume.pdf",
             1024,
-            source_language="auto",
         )
         app.pdf_job_repository.update_job(job["job_id"], status=JobStatus.QUEUED)
         storage.upload_bytes(job["pdf_b2_key"], b"%PDF-1.7\\nresume source", "application/pdf")
@@ -572,8 +556,6 @@ def test_auto_detected_amharic_resume_keeps_native_mode(app) -> None:
 
         with pytest.raises(RuntimeError, match="temporary native formatter failure"):
             processor.process_job(job["job_id"])
-        failed_job = app.pdf_job_repository.get_job(job["job_id"])
-        assert failed_job["source_language"] == "am"
 
         app.pdf_job_repository.update_job(
             job["job_id"],
@@ -628,7 +610,6 @@ def test_metadata_retry_reuses_saved_toc_and_pdf_extraction(app) -> None:
             "native_resume_author",
             "uploads/native/metadata-retry.pdf",
             1024,
-            source_language="am",
         )
         job_repo.update_job(job["job_id"], status=JobStatus.QUEUED)
         storage.upload_bytes(job["pdf_b2_key"], b"%PDF-1.7\\nmetadata retry", "application/pdf")
@@ -705,7 +686,6 @@ def test_metadata_checkpoint_survives_later_toc_translation_failure(app) -> None
             "metadata_checkpoint_author",
             "uploads/metadata-checkpoint/source.pdf",
             1024,
-            source_language="en",
             translate_to_amharic=True,
         )
         job_repo.update_job(job["job_id"], status=JobStatus.QUEUED)
@@ -771,8 +751,6 @@ def test_bilingual_worker_checkpoints_source_and_retries_only_translation(app) -
         else:
             raise AssertionError("The first translation failure should stop the worker.")
 
-        assert extractor.english_only_required is False
-        assert extractor.allow_amharic_native is True
         assert english.calls == 1
         assert amharic.calls == 1
         failed = app.pdf_job_repository.get_job(job["job_id"])

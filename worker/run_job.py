@@ -6,16 +6,12 @@ import argparse
 import logging
 import os
 import sys
-from typing import Any, cast
+from typing import Any
 
 from app import create_app
 from app.services.pdf_jobs import JobStatus, PdfJobRepository
-from worker.formatters.formatter_factory import create_formatter, create_gemini_formatter
-from worker.formatters.formatter_protocol import (
-    MetadataFormatter,
-    TocFormatter,
-    TranslationFormatter,
-)
+from worker.formatters.formatter_factory import create_gemini_formatter
+from worker.formatters.formatter_protocol import MetadataFormatter, TocFormatter
 from worker.pdf_pipeline import PdfJobProcessor, PyMuPdfExtractor
 
 
@@ -135,45 +131,15 @@ def main(argv: list[str] | None = None) -> int:
             job = app.pdf_job_repository.get_job(args.job_id)
             if job is None:
                 raise RuntimeError(f"PDF job '{args.job_id}' was not found.")
-            source_language = str(job.get("source_language") or "auto").strip().lower()
-            requested_translation = bool(job.get("translate_to_amharic", False))
-            if source_language == "am":
-                formatter = create_gemini_formatter()
-                translation_formatter = None
-                metadata_formatter: MetadataFormatter = formatter
-                toc_formatter: TocFormatter = formatter
-                route_auto_english_to_amharic = False
-            elif source_language == "en" or requested_translation:
-                formatter = create_formatter("groq")
-                gemini_formatter = create_gemini_formatter()
-                translation_formatter = cast(
-                    TranslationFormatter, gemini_formatter
-                )
-                metadata_formatter = gemini_formatter
-                toc_formatter = gemini_formatter
-                route_auto_english_to_amharic = False
-            else:
-                formatter = create_gemini_formatter()
-                translation_formatter = None
-                metadata_formatter = formatter
-                toc_formatter = formatter
-                route_auto_english_to_amharic = source_language == "auto"
-
-            if translation_formatter is None:
-                logging.getLogger(__name__).info(
-                    "Gemini source formatter selected: source_provider=%s source_model=%s deferred_english_translation=%s",
-                    formatter.provider,
-                    formatter.model,
-                    route_auto_english_to_amharic,
-                )
-            else:
-                logging.getLogger(__name__).info(
-                    "Bilingual text formatters selected: source_provider=%s source_model=%s translation_provider=%s translation_model=%s",
-                    formatter.provider,
-                    formatter.model,
-                    translation_formatter.provider,
-                    translation_formatter.model,
-                )
+            formatter = create_gemini_formatter()
+            metadata_formatter: MetadataFormatter = formatter
+            toc_formatter: TocFormatter = formatter
+            route_auto_english_to_amharic = True
+            logging.getLogger(__name__).info(
+                "Gemini source formatter selected: source_provider=%s source_model=%s auto_detect=True",
+                formatter.provider,
+                formatter.model,
+            )
             max_pages = _max_pages_for_job(app, job)
             extractor = PyMuPdfExtractor(
                 max_pages=max_pages,
@@ -190,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
                 storage=app.storage_service,
                 extractor=extractor,
                 formatter=formatter,
-                translation_formatter=translation_formatter,
+                translation_formatter=None,
                 metadata_formatter=metadata_formatter,
                 toc_formatter=toc_formatter,
                 route_auto_english_to_amharic=route_auto_english_to_amharic,

@@ -13,7 +13,7 @@ def _language_name(language_mode: str) -> str:
         return "Amharic (Ethiopic script)"
     if language_mode == LANGUAGE_ENGLISH:
         return "English (Latin script)"
-    return "mixed Amharic and English"
+    raise ValueError(f"Unsupported language mode: {language_mode!r}")
 
 
 def _toc_language_policy(language_mode: str) -> str:
@@ -28,10 +28,7 @@ def _toc_language_policy(language_mode: str) -> str:
             "LANGUAGE: Primarily English (Latin script). Keep every title in its printed language "
             "(do not translate). Repair clear OCR damage only when the intended wording is supported by context.\n"
         )
-    return (
-        "LANGUAGE: Mixed Amharic and English. Preserve each title in its original printed language "
-        "without translating; repair only clear OCR damage.\n"
-    )
+    raise ValueError(f"Unsupported language mode: {language_mode!r}")
 
 
 def _amharic_output_contract(
@@ -131,11 +128,7 @@ def _prose_language_policy(
             "Amharic or foreign words, quotations, names, citations, and terms in their original script. "
             "Remove stray foreign-script or garbled letter clusters only when they are meaningless extraction noise.\n"
         )
-    return (
-        "LANGUAGE POLICY: Mixed Amharic and English. Clean each passage in its own language without "
-        "translating between languages. Remove random stray-script fragments only when they are clearly "
-        "meaningless extraction noise.\n"
-    )
+    raise ValueError(f"Unsupported language mode: {language_mode!r}")
 
 
 def _metadata_language_policy(language_mode: str) -> str:
@@ -149,10 +142,7 @@ def _metadata_language_policy(language_mode: str) -> str:
             "The source book is primarily English. Ground metadata in the English source, then populate "
             "both the English and Amharic fields faithfully without altering names or inventing details.\n"
         )
-    return (
-        "The source book mixes Amharic and English. Ground metadata in the supplied text and populate "
-        "both language fields faithfully without inventing details.\n"
-    )
+    raise ValueError(f"Unsupported language mode: {language_mode!r}")
 
 
 def _source_policy(

@@ -11,14 +11,11 @@ from app.services.pdf_jobs import JobStatus, PdfJobError
 from worker.language_detection import (
     LANGUAGE_AMHARIC,
     LANGUAGE_ENGLISH,
+    UNSUPPORTED_LANGUAGE_ERROR,
     detect_primary_language,
 )
 from worker.stages.events import emit_event
 from worker.stages.s2_job_mode import JobModeConfig, bind_formatter_hooks
-from worker.stages.s3_extract_pdf import (
-    ENGLISH_ONLY_TRANSLATION_ERROR,
-    LANGUAGE_SELECTION_ERROR,
-)
 from worker.toc_detector import (
     TOC_SCAN_MAX_PAGES,
     PdfExtractionError,
@@ -104,8 +101,6 @@ def detect_initial_toc(
             toc_formatter,
             language_callback=report_detected_language,
             preview_progress_callback=report_toc_preview_progress,
-            require_english_only=mode.require_english_source,
-            allow_amharic_native=mode.native_amharic or mode.auto_language_route,
         )
     else:
         toc_result = cached_toc
@@ -173,53 +168,34 @@ def resolve_language_and_prompt_context(
     """Detect full-document language, validate language rules, and bind formatter prompt context."""
     language_detection = detect_primary_language(cleaned_raw)
     language_mode = language_detection.mode
-    if mode.native_amharic:
-        language_mode = LANGUAGE_AMHARIC
+    if language_mode == LANGUAGE_AMHARIC:
+        mode.native_amharic = True
         mode.bilingual = False
-    elif mode.auto_language_route:
-        if language_mode == LANGUAGE_AMHARIC:
-            mode.native_amharic = True
-            mode.bilingual = False
-            language_mode = LANGUAGE_AMHARIC
-            processor._job_repo.update_job(
+    elif language_mode == LANGUAGE_ENGLISH:
+        if processor._route_auto_english_to_amharic:
+            processor.activate_english_bilingual_route()
+            mode.bilingual = True
+            bind_formatter_hooks(
+                processor,
                 job_id,
-                status=JobStatus.EXTRACTING,
-                source_language="am",
-                return_updated=False,
+                bilingual=True,
+                emit_worker_started=False,
             )
-        elif language_mode == LANGUAGE_ENGLISH:
-            processor._job_repo.update_job(
+            emit_event(
+                processor,
                 job_id,
-                status=JobStatus.EXTRACTING,
-                source_language="en",
-                return_updated=False,
+                "provider_route_selected",
+                "prepare",
+                "English source detected; routing source formatting to Groq and translation to Gemini",
+                {
+                    "provider": getattr(processor._formatter, "provider", "unknown"),
+                    "translation_provider": getattr(
+                        processor._translation_formatter, "provider", "unknown"
+                    ),
+                },
             )
-            if processor._route_auto_english_to_amharic:
-                processor.activate_english_bilingual_route()
-                mode.bilingual = True
-                bind_formatter_hooks(
-                    processor,
-                    job_id,
-                    bilingual=True,
-                    emit_worker_started=False,
-                )
-                emit_event(
-                    processor,
-                    job_id,
-                    "provider_route_selected",
-                    "prepare",
-                    "English source detected; routing source formatting to Groq and translation to Gemini",
-                    {
-                        "provider": getattr(processor._formatter, "provider", "unknown"),
-                        "translation_provider": getattr(
-                            processor._translation_formatter, "provider", "unknown"
-                        ),
-                    },
-                )
-        else:
-            raise PdfExtractionError(LANGUAGE_SELECTION_ERROR)
-    elif mode.require_english_source and language_mode != LANGUAGE_ENGLISH:
-        raise PdfExtractionError(ENGLISH_ONLY_TRANSLATION_ERROR)
+    else:
+        raise PdfExtractionError(UNSUPPORTED_LANGUAGE_ERROR)
 
     report_detected_language(language_mode, "full_document")
     source_mode = "ocr" if is_scanned else "native"
