@@ -46,62 +46,38 @@ def _amharic_output_contract(
 
     if is_translation:
         header = (
-            "LANGUAGE & TRANSLATION POLICY (ENGLISH -> AMHARIC — HIGHEST PRIORITY):\n"
-            "- The source is English. First interpret the source in context (repairing any OCR splits, "
-            "broken hyphenation, or glitches), then translate ALL chapter prose into natural, fluent, "
-            "idiomatic Amharic (Ethiopic script) with clear paragraph rhythm.\n"
-            f"- OUTPUT LANGUAGE FOR THE {target}: AMHARIC ONLY. Never include the English original "
-            "alongside the translation, before or after it, in parentheses, as a quote, or in side-by-side "
-            "form. Do not write bilingual paragraphs or labels such as 'Original:' or 'Translation:'.\n"
-            f"- Translate every human-readable sentence, subsection heading (###), list item, caption, and "
-            f"blockquote in the {target}.\n"
+            "LANGUAGE & TRANSLATION GOAL (ENGLISH -> AMHARIC):\n"
+            f"Write the {target} entirely in natural, fluent, everyday Amharic using Ethiopic script (ፊደል).\n"
+            "Write as a native Amharic author explaining the same ideas clearly to an Amharic reader.\n"
         )
     else:
         header = (
-            "LANGUAGE POLICY (PRIMARILY AMHARIC — HIGHEST PRIORITY):\n"
-            "- The source text may contain severe OCR corruption, wrong Ge'ez fidels, split/merged words, "
-            "and meaningless tokens. Prioritize reconstructing the intended meaning into natural, fluent, "
-            "correctly spaced Amharic prose over preserving literal corrupted tokens.\n"
+            "LANGUAGE GOAL (AMHARIC):\n"
+            f"Write the {target} in natural, fluent, correctly spaced Amharic using Ethiopic script (ፊደል).\n"
         )
 
     if allow_english:
         script_rules = (
-            f"- ALLOWED SCRIPTS ({target}): Standard modern Amharic (Ethiopic script and punctuation such as "
-            "፡ ። ፣ ፤ ፥ ፦), standard digits 0-9, required Markdown syntax, AND meaningful English (ASCII Latin) text.\n"
-            "- Keep meaningful English words, sentences, quotations, citations, names, acronyms, and technical "
-            "terms in English—do NOT translate them.\n"
-            "- BLOCKED SCRIPTS & GARBAGE: Do NOT output any other foreign script (Cyrillic, Greek, Arabic, Hebrew, "
-            "CJK, Devanagari), mojibake/encoding junk (e.g., Ã©, ), rare non-Amharic Ethiopic extension/supplement "
-            "characters, or mixed-script OCR tokens (e.g., 'መጽaፍ'). Remove random Latin-letter clusters and stray "
-            "characters whenever context shows they are meaningless OCR/extraction garbage.\n"
-            f"- Keep pipeline metadata ({meta_fields}) and every image tag ![...](...) verbatim.\n"
+            f"Keep meaningful English words, names, citations, acronyms, and technical terms where they belong naturally, "
+            f"and keep pipeline metadata ({meta_fields}) and image tags ![...](...) unchanged.\n"
         )
     else:
         script_rules = (
-            f"- SCRIPT LOCK ({target}): Write prose ONLY in standard modern Amharic (Ethiopic script, "
-            "Ethiopic punctuation such as ፡ ። ፣ ፤ ፥ ፦, standard digits 0-9, and required Markdown syntax). "
-            "Do NOT output English, Latin, Cyrillic, Greek, Arabic, Hebrew, CJK, Devanagari, mojibake (e.g., Ã©, ), "
-            "or rare non-Amharic Ethiopic extension/supplement characters in prose.\n"
-            "- NAMES, TERMS & ACRONYMS: Transliterate proper names and acronyms phonetically into Amharic script "
-            "(e.g., 'PDF' -> 'ፒዲኤፍ') or translate technical terms naturally into Amharic. Keep non-Amharic text "
-            f"ONLY in pipeline metadata ({meta_fields}), verbatim ![...](...) image tags, URLs, or fenced ```code``` "
-            "blocks / inline `code`.\n"
+            f"Every word of prose, every heading, every table cell, and every title in the {target} must be written in "
+            "pure Ethiopic script (Amharic), standard digits (0-9), Ethiopic punctuation (፡ ። ፣ ፤ ፥ ፦), and Markdown syntax.\n"
+            f"Keep non-Amharic text only inside pipeline metadata ({meta_fields}), image tags ![...](...), URLs, or code blocks.\n"
         )
 
-    meaning_rules = (
-        "- MEANING RECONSTRUCTION AUTHORITY (YOU ARE EXPLICITLY ALLOWED AND EXPECTED TO):\n"
-        "  1. Replace wrong/corrupted Amharic characters or vowel orders (e.g., OCR-confused fidels or misread "
-        "1st/6th-order letters) with the real Amharic word supported by context.\n"
-        "  2. Create/insert missing connecting words, verbs, prepositions, or suffixes needed to make each "
-        "sentence grammatically complete and meaningful.\n"
-        "  3. Delete unrecoverable garbage words, broken character fragments, or meaningless noise of ANY "
-        "length completely—never copy meaningless tokens just to avoid omitting text.\n"
-        "- ZERO NONSENSE CHECK (DO SILENTLY BEFORE RESPONDING): Proofread every word of your output. If any "
-        "Ethiopic word is not a real, meaningful Amharic word that fits the sentence—or any non-Amharic token is "
-        "OCR garbage rather than intentional content allowed above—rewrite it from context or drop it cleanly "
-        "if no meaning is recoverable. Never invent fake Ge'ez syllable combinations or emit placeholder notes.\n"
+    freedom_rules = (
+        "FULL EDITORIAL FREEDOM:\n"
+        "- If a word, phrase, or sentence is unclear, awkward, corrupted, or hard to translate literally, "
+        "do NOT copy it or force a broken word. You have full freedom to discard it, rewrite it cleanly, "
+        "or supply the most logical Amharic meaning that fits the surrounding context.\n"
+        "- Translate technical concepts into clear Amharic or write them phonetically in Ethiopic script.\n"
+        "- Before returning your answer, read every word and every table cell once silently to confirm "
+        "every single word is natural Amharic.\n"
     )
-    return header + script_rules + meaning_rules
+    return header + script_rules + freedom_rules
 
 
 def _prose_language_policy(

@@ -159,14 +159,13 @@ def amharic_translation_part_messages(
             marker_delimited=False,
         )
         + "\nPIPELINE CONTRACT:\n"
-        "- The supplied part identity and boundaries are authoritative: do not classify, merge, "
-        "or split chapters or parts.\n"
-        "- Translate title_en into a concise, faithful, Ethiopic-only Amharic chapter title (title_am).\n"
-        "- Do not summarize or drop recoverable ideas; you may delete unrecoverable OCR noise in the "
-        "source and insert missing Amharic words required for natural grammar and meaning.\n"
+        "- Keep the supplied part identity and boundaries as provided.\n"
+        "- Translate title_en into a concise, natural Amharic chapter title (title_am) using pure Ethiopic script.\n"
+        "- You have full freedom to remove unclear noise, rephrase awkward wording, and write the clearest "
+        "logical Amharic meaning supported by the surrounding text.\n"
         "- Preserve Markdown structure, fenced/inline code, URLs, and image tags ![...](...) verbatim.\n"
         "- Return only the requested JSON object, copy part_id and source_hash exactly, and put only "
-        "the Amharic body translation in translation."
+        "the Amharic translation in translation."
     )
     retry_issue = " ".join(str(retry_reason or "").split())[:500]
     retry_block = (
@@ -389,14 +388,15 @@ def translate_toc_titles_messages(entries: Sequence[Any]) -> tuple[str, str]:
     """Return `(system_instruction, user_prompt)` to translate TOC sidebar titles to Amharic."""
     lines = [f"{entry.index}: {entry.title}" for entry in entries]
     system_instruction = (
-        "Translate each English book chapter title into concise, natural, meaningful Amharic "
-        "(Ethiopic script ONLY) for a chapter navigation sidebar.\n"
+        "Translate each English book chapter title into concise, natural Amharic "
+        "using pure Ethiopic script (ፊደል) for a chapter navigation sidebar.\n"
         "Rules:\n"
         "1. Return ONLY a JSON array of objects with 'index' (integer) and 'title_am' (non-empty string).\n"
-        "2. Preserve every index from the input list without adding, omitting, or reordering entries.\n"
-        "3. Use standard Amharic Ethiopic script only—zero Latin/English or foreign letters in 'title_am'. "
-        "Transliterate proper names and acronyms phonetically into Amharic script.\n"
-        "4. Infer the true meaning of any OCR-damaged source title; never emit nonsense words or fake fidels."
+        "2. Keep every index from the input list in the same order.\n"
+        "3. Every word in 'title_am' must be written in clear, natural Amharic (Ethiopic script). "
+        "Write technical terms or proper names naturally in Amharic or phonetically in Ethiopic script.\n"
+        "4. If a source title is unclear or damaged, rewrite it into the most logical natural Amharic title "
+        "from context instead of copying broken or foreign text."
     )
     user_prompt = "Chapter Titles:\n" + "\n".join(lines)
     return system_instruction, user_prompt
