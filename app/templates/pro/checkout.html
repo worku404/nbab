@@ -1,0 +1,34 @@
+{% extends "base_platform.html" %}
+{% from "pro/_feature_icon.html" import feature_icon %}
+
+{% block title %}{{ 'Nebab Pro — Checkout' if ui_lang == 'en' else 'Nebab Pro — ክፍያ' }}{% endblock %}
+{% block meta_desc %}{{ 'Pro payment gateway is coming soon.' if ui_lang == 'en' else 'የNebab Pro የክፍያ አገልግሎት በቅርቡ ይጀመራል።' }}{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pro-checkout.css', v='1.0.0') }}" />
+{% endblock %}
+
+{% block content %}
+<main id="platform-main" class="pro-checkout-page">
+    <section class="pro-checkout-card" aria-labelledby="checkout-title">
+        <div class="pro-checkout-icon" aria-hidden="true">
+            {{ feature_icon('card', 28) }}
+        </div>
+        <span class="pro-checkout-eyebrow" data-am="የክፍያ መግቢያ" data-en="Payment gateway">{{ 'Payment gateway' if ui_lang == 'en' else 'የክፍያ መግቢያ' }}</span>
+        <h1 id="checkout-title" data-am="በቅርቡ ይመጣል" data-en="Coming soon">{{ 'Coming soon' if ui_lang == 'en' else 'በቅርቡ ይመጣል' }}</h1>
+        <p class="pro-checkout-lead" data-am="የNebab Pro ምዝገባ እና የክፍያ መግቢያ በአሁኑ ጊዜ በዝግጅት ላይ ናቸው። በቅርቡ እዚሁ ገጽ ላይ በቀላሉ መመዝገብ ይችላሉ።" data-en="Nebab Pro checkout and payment processing are not open yet. You will be able to subscribe directly from this page as soon as payments launch.">{{ 'Nebab Pro checkout and payment processing are not open yet. You will be able to subscribe directly from this page as soon as payments launch.' if ui_lang == 'en' else 'የNebab Pro ምዝገባ እና የክፍያ መግቢያ በአሁኑ ጊዜ በዝግጅት ላይ ናቸው። በቅርቡ እዚሁ ገጽ ላይ በቀላሉ መመዝገብ ይችላሉ።' }}</p>
+
+        {% if is_pro %}
+        <p class="pro-checkout-status" data-am="መለያዎ ቀድሞውኑ የPro አገልግሎት አለው።" data-en="Your account already has Pro access enabled.">{{ 'Your account already has Pro access enabled.' if ui_lang == 'en' else 'መለያዎ ቀድሞውኑ የPro አገልግሎት አለው።' }}</p>
+        {% endif %}
+
+        <div class="pro-checkout-actions">
+            <a class="pro-checkout-primary" href="{{ url_for('main.pro_comparison_page') }}">
+                {{ feature_icon('arrow-left', 18) }}
+                <span data-am="ወደ Pro ዕቅዶች ተመለስ" data-en="Back to Pro plans">{{ 'Back to Pro plans' if ui_lang == 'en' else 'ወደ Pro ዕቅዶች ተመለስ' }}</span>
+            </a>
+            <a class="pro-checkout-secondary" href="{{ url_for('main.books_catalog') }}" data-am="መጻሕፍትን ያስሱ" data-en="Browse books">{{ 'Browse books' if ui_lang == 'en' else 'መጻሕፍትን ያስሱ' }}</a>
+        </div>
+    </section>
+</main>
+{% endblock %}

@@ -1,0 +1,148 @@
+/* Empty payment gateway placeholder ("Coming soon") using Nebab theme tokens. */
+
+.pro-checkout-page {
+    display: grid;
+    width: min(640px, calc(100% - 2rem));
+    min-height: calc(100vh - var(--header-height) - 120px);
+    margin: 0 auto;
+    padding: clamp(2.5rem, 6vw, 4.5rem) 0;
+    place-items: center;
+    color: var(--ink);
+}
+
+.pro-checkout-card {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    align-items: center;
+    padding: clamp(2rem, 5vw, 3.25rem) clamp(1.5rem, 4vw, 2.75rem);
+    border: 1px solid color-mix(in srgb, var(--gilt) 30%, var(--rule));
+    border-radius: 20px;
+    background: var(--paper-raised);
+    box-shadow: var(--shadow-card);
+    text-align: center;
+}
+
+.pro-checkout-icon {
+    display: grid;
+    width: 56px;
+    height: 56px;
+    margin-bottom: 1.25rem;
+    place-items: center;
+    border: 1px solid color-mix(in srgb, var(--gilt) 32%, var(--rule));
+    border-radius: 16px;
+    background: var(--gilt-wash);
+    color: var(--gilt);
+}
+
+.pro-checkout-eyebrow {
+    color: var(--gilt);
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    line-height: 1.4;
+}
+
+.pro-checkout-card h1 {
+    margin: 0.5rem 0 0.9rem;
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: clamp(2rem, 5vw, 2.75rem);
+    font-weight: 500;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+}
+
+.pro-checkout-lead {
+    max-width: 44ch;
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.98rem;
+    line-height: 1.65;
+}
+
+.pro-checkout-status {
+    margin: 1.25rem 0 0;
+    padding: 0.55rem 0.95rem;
+    border: 1px solid color-mix(in srgb, var(--sage) 32%, var(--rule));
+    border-radius: 999px;
+    background: var(--sage-wash);
+    color: var(--sage);
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.pro-checkout-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem 1.25rem;
+    margin-top: 2rem;
+}
+
+.pro-checkout-primary {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.65rem 1.25rem;
+    border: 1px solid var(--gilt);
+    border-radius: 10px;
+    background: var(--gilt);
+    color: var(--on-gilt);
+    font-size: 0.92rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 180ms var(--ease), border-color 180ms var(--ease), transform 180ms var(--ease);
+}
+
+.pro-checkout-primary:hover {
+    border-color: color-mix(in srgb, var(--gilt) 84%, var(--ink));
+    background: color-mix(in srgb, var(--gilt) 84%, var(--ink));
+    transform: translateY(-1px);
+}
+
+.pro-checkout-secondary {
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+    font-weight: 500;
+    text-decoration: none;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink-soft) 35%, transparent);
+    padding-bottom: 2px;
+    transition: color 180ms var(--ease), border-color 180ms var(--ease);
+}
+
+.pro-checkout-secondary:hover {
+    color: var(--ink);
+    border-color: var(--ink);
+}
+
+.pro-checkout-page a:focus-visible {
+    outline: 2px solid var(--lapis);
+    outline-offset: 3px;
+}
+
+@media (max-width: 520px) {
+    .pro-checkout-page {
+        width: calc(100% - 1.25rem);
+        padding: 2rem 0 3rem;
+    }
+
+    .pro-checkout-actions {
+        width: 100%;
+        flex-direction: column;
+    }
+
+    .pro-checkout-primary {
+        width: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pro-checkout-primary,
+    .pro-checkout-secondary {
+        transition: none;
+    }
+}

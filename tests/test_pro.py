@@ -151,9 +151,17 @@ def test_admin_can_grant_and_revoke_pro_and_only_pro_users_see_badge(
     assert b"Standard and Pro" in comparison.data
     assert b"Bilingual book narration" in comparison.data
     assert b"Chapter bookmarks" in comparison.data
-    assert b"Passage highlights and personal notes are planned" in comparison.data
-    assert b"Available" in comparison.data
-    assert b"Pricing and checkout are not available yet" in comparison.data
+    assert b"Passage highlights and notes" in comparison.data
+    assert b"Available now" in comparison.data
+    assert b"Get Pro" in comparison.data
+    assert b"/pro/checkout" in comparison.data
+    assert b"$0" in comparison.data
+    assert b"Coming soon" in comparison.data
+
+    checkout = reader.get("/pro/checkout?lang=en")
+    assert checkout.status_code == 200
+    assert b"Coming soon" in checkout.data
+    assert b"Payment gateway" in checkout.data
 
 
 def test_worker_resolves_admin_and_pro_page_limits_from_owner_entitlements():

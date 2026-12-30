@@ -13,6 +13,7 @@ class ProService:
     """Manage named entitlements, with the ``pro`` plan granting every feature."""
 
     PRO_ENTITLEMENT = "pro"
+    READER_FOCUS_TOOLS = "reader_focus_tools"
 
     def __init__(self, db_service: Any):
         if db_service is None:
