@@ -59,6 +59,14 @@ All bookmark routes require a signed-in account and the `bookmarks` feature enti
 
 For the cross-book list, `available` means the chapter has content in the requested language. Errors: `401` sign-in required, `403` Pro bookmark entitlement required, `404` book unavailable (or chapter unavailable for `PUT`), and `503` database unavailable. The cross-book list also returns `400` for a language other than `am` or `en`. Flutter uses this same contract. See [Chapter bookmarks](../03-technical/chapter-bookmarks.md) for persistence, reader behavior, and maintenance details.
 
+## Pro capabilities
+
+| Method and path | Auth | Purpose / response |
+|---|---|---|
+| `GET /api/pro/capabilities` | Signed-in account | Returns server-resolved reader personalization access, including `{ "features": { "reader_focus_tools": true } }`. Returns `401` without a session and `503` when the database is unavailable. |
+
+Flutter uses this response to enable Pro-only reader width, line spacing, and focus controls. The values themselves are stored locally on the device and are not sent to this endpoint. See [Focused reading tools](../03-technical/focused-reading-tools.md) for preference keys and access flow.
+
 ## Background music
 
 | Method and path | Auth | Purpose / response |

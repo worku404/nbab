@@ -25,6 +25,7 @@
 | `GET /api/books/<slug>/bookmarks` | Signed-in Pro account | Loads the account's bookmarked chapter IDs for the current book. A `403` means bookmarks are unavailable on the current plan. |
 | `PUT /api/books/<slug>/bookmarks/<chapter_id>` | Signed-in Pro account | Saves the chapter bookmark. |
 | `DELETE /api/books/<slug>/bookmarks/<chapter_id>` | Signed-in Pro account | Removes the chapter bookmark. |
+| `GET /api/pro/capabilities` | Signed-in account | Returns server-verified Pro feature flags, including `features.reader_focus_tools`. |
 | `GET <chapter.download_url>` | Public if the book/chapter is visible | Fetches chapter JSON. The current Flask manifest points to `/api/books/<slug>/chapters/<id>?lang=<language>`. Client sends `If-None-Match` when it has a cached ETag. |
 | `GET /api/books/<slug>/assets/<filename>` | Public if visible; private-book access checked | Fetches protected book images. Remote mode can return a redirect to a short-lived storage URL. |
 | `PUT /api/books/<slug>/chapters/<id>` | Signed in; owner of editable database book or admin | Sends `{ "title", "body_markdown", "language" }` from the local edit queue. Flask independently enforces edit permission. |
@@ -43,6 +44,8 @@ For request validation, status codes, upload quotas, and additional backend-only
 The mobile catalog returns `api_version`, `books`, pagination fields, and `has_more`. Book summaries include titles/authors/descriptions, languages, status/source, audio flag, counts/stats, cover URLs, and `can_edit`. That permission field is for presenting controls; the backend still checks every write.
 
 `GET /api/bookmarks?lang=<am|en>` returns `{ "bookmarks": [...] }`. Each item contains `book_slug`, localized `book_title`, `chapter_id`, localized `chapter_label` and `chapter_title`, and `available`. `available` means the chapter has content in the requested language. The server omits books the account cannot currently view. A saved chapter that is missing or has no content in the requested language remains in the response with `available: false`, so it can still be removed. The route requires the `bookmarks` Pro entitlement and returns `401` without a session, `403` without that feature, and `400` for unsupported language values.
+
+`GET /api/pro/capabilities` requires a signed-in session and returns a `features` object with boolean feature access. Flutter reads it when the reader controls open (or when validating a stored Pro theme) and uses `features.reader_focus_tools` to enable page width, spacing, focus, premium themes, fonts, and text sizes. The route returns `401` without a session and `503` when the database is unavailable. Cached preferences do not grant access.
 
 A book manifest returns `api_version`, a `revision`, the `book` summary, and `chapters`. Each chapter entry includes `id`, `language`, `title`, label, word count, estimated reading seconds, and a `download_url`. The app uses the supplied URL instead of reconstructing it, and stores the manifest with its ETag.
 
