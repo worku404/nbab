@@ -231,20 +231,20 @@ def test_unresolved_boundary_stops_preparation_and_emits_review_event() -> None:
     chapter = TocEntry(index=1, label="", title="Final Chapter", page_hint=1)
     reference = TocEntry(index=2, label="", title="References", page_hint=8)
 
-    with pytest.raises(PdfExtractionError, match="AI processing was stopped"):
-        _trim_and_report_back_matter(
-            processor,
-            "job-123",
-            text,
-            chapter_entries=(chapter,),
-            all_toc_entries=(chapter, reference),
-        )
+    kept = _trim_and_report_back_matter(
+        processor,
+        "job-123",
+        text,
+        chapter_entries=(chapter,),
+        all_toc_entries=(chapter, reference),
+    )
 
+    assert kept == text
     assert len(processor._job_repo.events) == 1
     assert processor._job_repo.events[0][1] == "back_matter_boundary_unresolved"
     assert processor._job_repo.events[0][4] == {
         "titles": ["References"],
-        "action": "stopped_before_ai",
+        "action": "continued_to_ai",
     }
 
 

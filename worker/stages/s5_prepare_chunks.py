@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from app.services.pdf_jobs import JobStatus
@@ -12,6 +13,9 @@ from worker.pdf_job_artifacts import PersistedPdfArtifacts, build_archive
 from worker.stages.events import emit_event, save_raw_extraction
 from worker.stages.s2_job_mode import JobModeConfig
 from worker.toc_detector import PdfExtractionError, TocDetectionResult
+
+
+logger = logging.getLogger(__name__)
 
 
 def trim_and_report_back_matter(
@@ -28,18 +32,20 @@ def trim_and_report_back_matter(
     )
     if result.unresolved_titles:
         titles = list(result.unresolved_titles)
+        logger.warning(
+            "Back-matter boundary unresolved for job %s (%s); continuing to AI without local trimming.",
+            job_id,
+            ", ".join(titles),
+        )
         emit_event(
             processor,
             job_id,
             "back_matter_boundary_unresolved",
             "prepare",
-            "Detected back matter but could not safely locate its start; stopped before sending document text to AI",
-            {"titles": titles, "action": "stopped_before_ai"},
+            "Detected back matter but could not safely locate its start; continuing to AI without local trimming",
+            {"titles": titles, "action": "continued_to_ai"},
         )
-        raise PdfExtractionError(
-            "Could not safely locate the start of back matter "
-            f"({', '.join(titles)}); AI processing was stopped to avoid including it."
-        )
+        return result.markdown
     if result.removed_chars:
         emit_event(
             processor,

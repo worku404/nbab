@@ -169,8 +169,8 @@ def trim_back_matter_markdown(
     detected chapter headings provide the final-chapter anchor. Back-matter-like
     lines in prose are ignored: a match must be a Markdown heading or appear near
     the top of a PDF page. If a listed back-matter section cannot be located
-    safely, the caller receives an unresolved title and must stop before sending
-    document text to an AI provider.
+    safely, the unmodified markdown is returned alongside unresolved_titles so
+    the caller can log diagnostics and continue without local trimming.
     """
     text = markdown or ""
     if not text.strip():
