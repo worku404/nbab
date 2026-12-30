@@ -116,7 +116,7 @@
                         href="/books"
                         class="nav-pill {% if request.endpoint in ('main.books_catalog', 'main.book_overview') %}active{% endif %}"
                         data-am="መጻሕፍት"
-                        data-en="Books"
+                        data-en="Library"
                         >መጻሕፍት</a
                     >
                     <a
@@ -127,12 +127,11 @@
                         >ጫን</a
                     >
                     <a
-                        href="{{ url_for('main.pro_comparison_page') }}"
-                        class="nav-pill nav-pill-pro {% if request.endpoint == 'main.pro_comparison_page' %}active{% endif %}"
-                        data-am="Pro"
-                        data-en="Pro"
-                        aria-label="Pro plan comparison"
-                        >Pro</a
+                        href="/stats"
+                        class="nav-pill {% if request.endpoint == 'main.stats_page' %}active{% endif %}"
+                        data-am="ስታቲስቲክስ"
+                        data-en="Stats"
+                        >Stats</a
                     >
                     {% if nav_is_pro %}
                     <a
@@ -141,6 +140,15 @@
                         data-am="ዕልባቶቼ"
                         data-en="Bookmarks"
                         >Bookmarks</a
+                    >
+                    {% else %}
+                    <a
+                        href="{{ url_for('main.pro_comparison_page') }}"
+                        class="nav-pill nav-pill-pro {% if request.endpoint == 'main.pro_comparison_page' %}active{% endif %}"
+                        data-am="Pro"
+                        data-en="Pro"
+                        aria-label="Pro plan comparison"
+                        >Pro</a
                     >
                     {% endif %}
                     {% if not username %}
@@ -313,34 +321,6 @@
                                 >
                                 {% endif %}
                             </div>
-                            <a
-                                href="/upload"
-                                class="account-menu-item"
-                                role="menuitem"
-                                data-am="PDF ጫን"
-                                data-en="Upload PDF"
-                                >Upload PDF</a
-                            >
-                            {% if nav_is_pro %}
-                            <a
-                                href="{{ url_for('main.bookmarks_page') }}"
-                                class="account-menu-item"
-                                role="menuitem"
-                                data-am="ዕልባቶቼ"
-                                data-en="My bookmarks"
-                                >My bookmarks</a
-                            >
-                            {% endif %}
-                            {% if nav_is_admin %}
-                            <a
-                                href="/admin"
-                                class="account-menu-item"
-                                role="menuitem"
-                                data-am="የአስተዳዳሪ ገጽ"
-                                data-en="Admin dashboard"
-                                >Admin dashboard</a
-                            >
-                            {% endif %}
                             <div
                                 class="account-menu-divider"
                                 role="separator"
