@@ -193,28 +193,6 @@ endblock %} {% block content %}
             data-max-bytes="{{ '' if is_unlimited_uploads else (max_size_mb * 1024 * 1024) }}"
             data-blocked="{{ 'true' if (active_job or (not is_unlimited_uploads and remaining_today == 0)) else 'false' }}"
         >
-            <div class="form-group upload-source-language-field">
-                <label
-                    for="pdf-source-language"
-                    data-am="የመጽሐፉ ቋንቋ"
-                    data-en="Book language"
-                    >{{ 'Book language' if ui_lang == 'en' else 'የመጽሐፉ ቋንቋ' }}</label
-                >
-                <div class="upload-select-wrap">
-                    <select id="pdf-source-language" name="source_language">
-                    <option value="auto" data-am="በራስ-ሰር ይለይ" data-en="Detect automatically">
-                        {{ 'Detect automatically' if ui_lang == 'en' else 'በራስ-ሰር ይለይ' }}
-                    </option>
-                    <option value="en" data-am="እንግሊዝኛ — ወደ አማርኛም ተርጉም" data-en="English — also translate to Amharic">
-                        {{ 'English — also translate to Amharic' if ui_lang == 'en' else 'እንግሊዝኛ — ወደ አማርኛም ተርጉም' }}
-                    </option>
-                    <option value="am" data-am="አማርኛ — በአማርኛው አጽዳ" data-en="Amharic — clean the original">
-                        {{ 'Amharic — clean the original' if ui_lang == 'en' else 'አማርኛ — በአማርኛው አጽዳ' }}
-                    </option>
-                    </select>
-                    <svg class="upload-select-caret" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                </div>
-            </div>
             <label
                 for="pdf-file-input"
                 class="upload-dropzone"

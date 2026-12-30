@@ -50,7 +50,6 @@
         if (!form) return;
 
         const fileInput = document.getElementById('pdf-file-input');
-        const sourceLanguageSelect = document.getElementById('pdf-source-language');
         const dropzone = document.getElementById('pdf-dropzone');
         const fileNameEl = document.getElementById('pdf-file-name');
         const fileMetaEl = document.getElementById('pdf-file-meta');
@@ -236,7 +235,6 @@
                         filename: selectedFile.name,
                         file_size_bytes: selectedFile.size,
                         content_type: 'application/pdf',
-                        source_language: sourceLanguageSelect ? sourceLanguageSelect.value : 'auto',
                         processing_mode: requestedMode,
                     }),
                 });

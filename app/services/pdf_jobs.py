@@ -175,19 +175,11 @@ class PdfJobRepository:
         is_admin: bool = False,
         is_pro: bool = False,
         translate_to_amharic: bool = False,
-        source_language: str = "auto",
         processing_mode: str = ProcessingMode.STANDARD,
     ) -> dict[str, Any]:
         if not isinstance(translate_to_amharic, bool):
             raise PdfJobValidationError("translate_to_amharic must be a boolean.")
-        if not isinstance(source_language, str) or source_language.strip().lower() not in {"auto", "en", "am"}:
-            raise PdfJobValidationError("source_language must be 'auto', 'en', or 'am'.")
-        source_language = source_language.strip().lower()
         processing_mode = ProcessingMode.validate(processing_mode)
-        if source_language == "am" and translate_to_amharic:
-            raise PdfJobValidationError(
-                "An Amharic source cannot also request English-to-Amharic translation."
-            )
         self.validate_upload_request(
             owner_username,
             file_size_bytes,
@@ -204,8 +196,8 @@ class PdfJobRepository:
                 INSERT INTO pdf_jobs (
                     job_id, owner_username, pdf_b2_key, pdf_sha256,
                     file_size_bytes, status, stage_message, progress_percent,
-                    translate_to_amharic, source_language, processing_mode
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    translate_to_amharic, processing_mode
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     job_id,
@@ -217,7 +209,6 @@ class PdfJobRepository:
                     "Waiting for PDF upload",
                     0,
                     1 if translate_to_amharic else 0,
-                    source_language,
                     processing_mode,
                 ),
             )
@@ -518,7 +509,6 @@ class PdfJobRepository:
         book_slug: Optional[str] = None,
         page_count: Optional[int] = None,
         is_scanned: Optional[bool] = None,
-        source_language: Optional[str] = None,
         error_message: Optional[str] = None,
         clear_error: bool = False,
         allow_from_failed: bool = False,
@@ -542,13 +532,6 @@ class PdfJobRepository:
             fields["page_count"] = page_count
         if is_scanned is not None:
             fields["is_scanned"] = 1 if is_scanned else 0
-        if source_language is not None:
-            if not isinstance(source_language, str):
-                raise PdfJobValidationError("source_language must be 'auto', 'en', or 'am'.")
-            normalized_language = source_language.strip().lower()
-            if normalized_language not in {"auto", "en", "am"}:
-                raise PdfJobValidationError("source_language must be 'auto', 'en', or 'am'.")
-            fields["source_language"] = normalized_language
         if error_message is not None:
             fields["error_message"] = error_message
         elif clear_error or status == JobStatus.COMPLETED:

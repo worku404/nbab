@@ -77,7 +77,6 @@ def presign_pdf_upload():
             pdf_sha256=pdf_sha256,
             is_admin=is_admin,
             is_pro=is_pro,
-            source_language=data.get('source_language', 'auto'),
             processing_mode=processing_mode,
         )
     except PdfJobValidationError as exc:
