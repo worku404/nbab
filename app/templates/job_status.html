@@ -2,7 +2,7 @@
 endblock %} {% block extra_head %}
 <link
     rel="stylesheet"
-    href="{{ url_for('static', filename='css/job-status.css', v='3.0.0') }}"
+    href="{{ url_for('static', filename='css/job-status.css', v='3.0.1') }}"
 />
 {% endblock %} {% block content %}
 <main class="job-page" id="job-page">
@@ -56,18 +56,18 @@ endblock %} {% block extra_head %}
                     PDF TO READING DRAFT
                 </p>
                 <h1
-                    data-am="መጽሐፍዎ እየተዘጋጀ ነው"
-                    data-en="Your book is taking shape"
+                    data-am="መጽሐፍዎ እየተዘጋጀ ነው — ገጹን ለቀው በኋላ መመለስ ይችላሉ"
+                    data-en="Your book is taking shape — you can leave and come back later"
                 >
-                    Your book is taking shape
+                    Your book is taking shape — you can leave and come back later
                 </h1>
                 <p
                     class="job-intro"
-                    data-am="PDFዎ ወደ ረቂቅ ሲቀየር ይከታተሉ፤ ዝግጁ ምዕራፎችንም ወዲያውኑ ይክፈቱ።"
-                    data-en="Track your PDF as it becomes a draft. Review chapters as soon as they’re ready."
+                    data-am="ይህ ሂደት በዳራ ይከናወናል። ገጹን ቢለቁም ሲጠናቀቅ በድረ-ገጹ ላይ ማሳወቂያ ይደርስዎታል።"
+                    data-en="This runs in the background. You can leave this page and we’ll notify you on the website when it’s ready."
                 >
-                    Track your PDF as it becomes a draft. Review chapters as
-                    soon as they’re ready.
+                    This runs in the background. You can leave this page and
+                    we’ll notify you on the website when it’s ready.
                 </p>
             </div>
             <div class="job-heading-actions">
@@ -511,15 +511,24 @@ endblock %} {% block extra_head %}
             <aside
                 class="job-subprocess-panel"
                 id="job-subprocess-panel"
+                data-state="{{ job.status }}"
                 aria-labelledby="job-current-title"
             >
-                <p
-                    class="job-kicker"
-                    data-am="አሁን እየተሰራ ያለው"
-                    data-en="CURRENT STEP"
-                >
-                    CURRENT STEP
-                </p>
+                <div class="job-subprocess-header">
+                    <p
+                        class="job-kicker"
+                        data-am="አሁን እየተሰራ ያለው"
+                        data-en="CURRENT STEP"
+                    >
+                        CURRENT STEP
+                    </p>
+                    <span
+                        class="job-status-spinner"
+                        id="job-status-spinner"
+                        role="status"
+                        aria-label="Processing"
+                    ></span>
+                </div>
                 <p class="job-overline" id="job-current-stage" hidden>
                     Starting
                 </p>

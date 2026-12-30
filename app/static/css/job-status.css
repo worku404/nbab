@@ -333,6 +333,42 @@ html[lang="am"] .job-overline {
     line-height: 1.25;
 }
 
+.job-subprocess-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.job-status-spinner {
+    width: 22px;
+    height: 22px;
+    flex: 0 0 auto;
+    border: 2.5px solid color-mix(in srgb, var(--lapis) 22%, var(--rule-strong));
+    border-top-color: var(--lapis);
+    border-radius: 50%;
+    animation: job-spinner-rotate 0.85s linear infinite;
+}
+
+.job-subprocess-panel[data-state="completed"] .job-status-spinner,
+.job-subprocess-panel[data-state="failed"] .job-status-spinner,
+.job-subprocess-panel[data-state="cancelled"] .job-status-spinner {
+    display: none;
+}
+
+@keyframes job-spinner-rotate {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .job-status-spinner {
+        animation: none;
+        border-top-color: var(--lapis);
+    }
+}
+
 /* Vertical Stepper */
 .job-step-list {
     display: grid;
