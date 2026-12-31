@@ -12,10 +12,12 @@
   }) {
     const PREFETCH_THRESHOLD = 0.75;
     const TRANSITION_PROGRESS_RANGE = 1 - PREFETCH_THRESHOLD;
+    const SCROLL_RUNWAY_RATIO = PREFETCH_THRESHOLD;
     const chapterCache = new Map();
     const pendingRequests = new Map();
     const boundaryRequests = new Map();
     let revision = 0;
+    let viewportFillRequest = null;
 
     function cachedChapter(chapterId) {
       if (chapterCache.has(chapterId))
@@ -289,6 +291,53 @@
         });
     }
 
+    async function fillViewport(currentRevision) {
+      while (
+        currentRevision === revision &&
+        viewport.scrollHeight -
+          viewport.scrollTop -
+          viewport.clientHeight <
+          viewport.clientHeight * SCROLL_RUNWAY_RATIO
+      ) {
+        const chapters = container.querySelectorAll(".reader-chapter");
+        const lastChapter = chapters[chapters.length - 1];
+        if (!lastChapter) return;
+
+        const anchorId = Number(lastChapter.dataset.chapterId);
+        const targetId = getAdjacentChapterId(anchorId, 1);
+        if (targetId === null) return;
+
+        const boundary = container.querySelector(
+          `.chapter-transition[data-direction="next"][data-anchor-chapter-id="${anchorId}"]`,
+        );
+        if (boundary?.dataset.state === "error") return;
+
+        await ensureBoundary("next", anchorId);
+        if (currentRevision !== revision) return;
+        if (!findChapter(targetId)) return;
+      }
+    }
+
+    function ensureViewportScrollable() {
+      if (viewportFillRequest?.revision === revision)
+        return viewportFillRequest.promise;
+
+      const currentRevision = revision;
+      const promise = fillViewport(currentRevision);
+      viewportFillRequest = { revision: currentRevision, promise };
+      promise.then(
+        () => {
+          if (viewportFillRequest?.promise === promise)
+            viewportFillRequest = null;
+        },
+        () => {
+          if (viewportFillRequest?.promise === promise)
+            viewportFillRequest = null;
+        },
+      );
+      return promise;
+    }
+
     function reset() {
       revision += 1;
       chapterCache.clear();
@@ -300,6 +349,7 @@
       fetchChapterData: cachedChapter,
       onScroll,
       onActiveChapterChanged,
+      ensureViewportScrollable,
       reset,
     };
   }

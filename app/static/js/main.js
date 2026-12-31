@@ -777,7 +777,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  window.addEventListener("resize", restoreDesktopSidebarState);
+  window.addEventListener("resize", () => {
+    restoreDesktopSidebarState();
+    chapterStream?.ensureViewportScrollable();
+  });
 
   // --- AJAX Chapter Navigation ---
   sidebarLinks.forEach((link) => {
@@ -1010,6 +1013,12 @@ document.addEventListener("DOMContentLoaded", () => {
     getStrings: strings,
     formatTitle: prettyTitle,
   });
+  if (readerChapters && window.ResizeObserver) {
+    const readerLayoutObserver = new ResizeObserver(() => {
+      chapterStream.ensureViewportScrollable();
+    });
+    readerLayoutObserver.observe(readerChapters);
+  }
 
   function setActiveChapter(chapter, replaceHistory) {
     const chapterId = Number(chapter.dataset.chapterId);
@@ -1089,6 +1098,7 @@ document.addEventListener("DOMContentLoaded", () => {
         );
       }
       updateReadProgress();
+      chapterStream.ensureViewportScrollable();
     } catch (error) {
       if (revision === streamRevision) {
         if (!readerChapters.querySelector(".reader-chapter")) {
@@ -1675,6 +1685,7 @@ document.addEventListener("DOMContentLoaded", () => {
     readerViewport.dataset.renderedLanguage === currentLang
   ) {
     currentChapterId = Number(initialChapter.dataset.chapterId);
+    chapterStream.ensureViewportScrollable();
   } else {
     loadChapter(currentChapterId, false);
   }

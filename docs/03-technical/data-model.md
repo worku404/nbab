@@ -30,7 +30,7 @@ The diagram shows the principal foreign-key relationships. A book slug is also u
 | Table | Purpose / important columns | Identity |
 |---|---|---|
 | `users` | `username`, Werkzeug password hash in `password`, and `role` (`user` by default; `admin` is supported). | `username` unique |
-| `books` | Uploaded-book metadata, owner, `cover_key`, JSON language list, moderation status, aggregate chapter/word/time totals, timestamps. | `slug` |
+| `books` | Uploaded-book metadata, owner, `cover_key`, inline-asset storage slug, JSON language list, moderation status, aggregate chapter/word/time totals, timestamps. | `slug` |
 | `book_chapters` | Per-language chapter title, source Markdown, sanitized HTML, word count, read time, optional review note. | `(book_slug, chapter_id, language)` after migration `v7_bilingual_book_chapters` |
 | `book_enrollments` | Per-user book enrollment, `last_chapter_id`, `last_read_at`. | `(username, book_slug)` |
 | `chapter_progress` | Per-user completed state and update time. | `(username, book_slug, chapter_id)` |
@@ -42,9 +42,9 @@ The diagram shows the principal foreign-key relationships. A book slug is also u
 | `mobile_install_usage` | Hashed installation ID (`SHA-256`), `first_seen`, `last_seen`, and `launch_count` for release mobile launch metrics (migration `v10_mobile_install_usage`). | `installation_hash` |
 | `site_settings` | Key/value settings managed by administrators, including mobile announcement fields (migration `v11_admin_site_settings`). | `setting_key` |
 | `user_entitlements` | Named user plans/features with grantor and timestamp; `pro` grants the Pro feature bundle (migration `v13_user_entitlements`). | `(username, entitlement_code)` |
-| `schema_migrations` | Names of one-time data/schema upgrades applied by `app/services/db/migrations.py` (`v2` through `v16`). | `name` |
+| `schema_migrations` | Names of one-time data/schema upgrades applied by `app/services/db/migrations.py` (`v2` through `v17`). | `name` |
 
-Migration `v2_multibook_backfill` copies legacy reading progress. Migration `v14_remove_legacy_progress_tables` drops the old single-book tables. Migration `v16_remove_chapter_likes` drops chapter-like data; book-wide likes remain in `book_likes` and `user_book_likes`. New databases do not create chapter-like tables.
+Migration `v2_multibook_backfill` copies legacy reading progress. Migration `v14_remove_legacy_progress_tables` drops the old single-book tables. Migration `v16_remove_chapter_likes` drops chapter-like data; book-wide likes remain in `book_likes` and `user_book_likes`. Migration `v17_book_asset_storage_slug` tracks the original inline-asset storage prefix when an uploaded book's slug changes. New databases do not create chapter-like tables.
 
 ## Relationships and lifecycle
 
