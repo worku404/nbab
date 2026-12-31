@@ -291,6 +291,8 @@
 
     function reset() {
       revision += 1;
+      chapterCache.clear();
+      pendingRequests.clear();
       boundaryRequests.clear();
     }
 

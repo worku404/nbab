@@ -194,15 +194,16 @@ class _UploadScreenState extends State<UploadScreen>
     return accepted == true;
   }
 
-  Future<void> _selectPdf() async {
+  Future<void> _selectPdf([String mode = 'standard']) async {
     setState(() {
+      _processingMode = mode;
       _selecting = true;
       _error = null;
     });
     try {
       await widget.service.pickAndQueue(
         accountId: widget.accountId,
-        processingMode: _processingMode,
+        processingMode: mode,
         confirm: _confirmUpload,
       );
       await _reload();
@@ -466,7 +467,6 @@ class _UploadScreenState extends State<UploadScreen>
 
   Widget _buildHero(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final isSummarize = _processingMode == 'summarize';
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -474,57 +474,22 @@ class _UploadScreenState extends State<UploadScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              isSummarize
-                  ? localized(widget.language, 'Summarize a PDF', 'መጽሐፍ ያጠቃልሉ')
-                  : localized(widget.language, 'Upload a PDF', 'PDF ይስቀሉ'),
+              localized(widget.language, 'Upload a PDF', 'PDF ይስቀሉ'),
               style: textTheme.headlineSmall?.copyWith(
-                fontSize: 29,
+                fontSize: 28,
                 height: widget.language == 'am' ? 1.35 : 1.14,
               ),
             ),
-            const SizedBox(height: 7),
+            const SizedBox(height: 8),
             Text(
-              isSummarize
-                  ? localized(
-                      widget.language,
-                      'Nebab condenses each chapter into focused takeaways while keeping every chapter separate.',
-                      'ንባብ እያንዳንዱን ምዕራፍ ወደ ዋና ዋና ነጥቦች በተናጥል ያጠቃልላል።',
-                    )
-                  : localized(
-                      widget.language,
-                      'Nebab cleans the text and organizes chapters into a reading draft.',
-                      'ንባብ ጽሑፉን ያጸዳና ምዕራፎቹን ለግምገማ ያደራጃል።',
-                    ),
+              localized(
+                widget.language,
+                'Extract & organize chapters into a reading draft, or summarize each chapter into focused takeaways.',
+                'ምዕራፎችን ወደ የንባብ ረቂቅ ያደራጁ፣ ወይም እያንዳንዱን ምዕራፍ ወደ ዋና ዋና ነጥቦች ያጠቃልሉ።',
+              ),
               style: textTheme.bodyMedium,
             ),
-            const SizedBox(height: 14),
-            OutlinedButton.icon(
-              onPressed: _selecting
-                  ? null
-                  : () => setState(
-                      () => _processingMode = isSummarize
-                          ? 'standard'
-                          : 'summarize',
-                    ),
-              icon: Icon(
-                isSummarize ? Icons.menu_book_outlined : Icons.auto_awesome_outlined,
-                size: 18,
-              ),
-              label: Text(
-                isSummarize
-                    ? localized(
-                        widget.language,
-                        'Switch to full upload',
-                        'ወደ መደበኛ መስቀያ ተመለስ',
-                      )
-                    : localized(
-                        widget.language,
-                        'Summarize book instead',
-                        'በምትኩ መጽሐፍ ያጠቃልሉ',
-                      ),
-              ),
-            ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             const Divider(height: 1),
             const SizedBox(height: 16),
             _promiseRow(
@@ -622,17 +587,19 @@ class _UploadScreenState extends State<UploadScreen>
                         ),
                         const SizedBox(height: 16),
                         FilledButton.icon(
-                          onPressed: _selecting ? null : _selectPdf,
-                          icon: _selecting
+                          onPressed: _selecting
+                              ? null
+                              : () => _selectPdf('standard'),
+                          icon: _selecting && _processingMode == 'standard'
                               ? const SizedBox.square(
                                   dimension: 18,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
                                   ),
                                 )
-                              : const Icon(Icons.upload_file),
+                              : const Icon(Icons.menu_book_outlined),
                           label: Text(
-                            _selecting
+                            _selecting && _processingMode == 'standard'
                                 ? localized(
                                     widget.language,
                                     'Uploading…',
@@ -640,8 +607,35 @@ class _UploadScreenState extends State<UploadScreen>
                                   )
                                 : localized(
                                     widget.language,
-                                    'Upload & Process PDF',
-                                    'ጫን እና አዘጋጅ',
+                                    'Extract & organize PDF',
+                                    'የንባብ ረቂቅ ፍጠር',
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: _selecting
+                              ? null
+                              : () => _selectPdf('summarize'),
+                          icon: _selecting && _processingMode == 'summarize'
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.summarize_outlined),
+                          label: Text(
+                            _selecting && _processingMode == 'summarize'
+                                ? localized(
+                                    widget.language,
+                                    'Uploading…',
+                                    'በመጫን ላይ…',
+                                  )
+                                : localized(
+                                    widget.language,
+                                    'Summarize PDF',
+                                    'PDF አጠቃልል',
                                   ),
                           ),
                         ),
@@ -1003,8 +997,15 @@ class _UploadScreenState extends State<UploadScreen>
     BuildContext context,
     String state,
     Map<String, dynamic>? jobDetails,
-    List<Map<String, dynamic>> events,
-  ) {
+    List<Map<String, dynamic>> events, {
+    int? pageCount,
+    int sectionsDone = 0,
+    int sectionCount = 0,
+    List<Map<String, dynamic>> tocEntries = const [],
+    List<dynamic> readyChapterList = const [],
+    String? draftBookSlug,
+    String? jobError,
+  }) {
     const stages = <String>[
       'upload',
       'startup',
@@ -1103,95 +1104,155 @@ class _UploadScreenState extends State<UploadScreen>
       ),
     };
 
-    return Container(
-      margin: const EdgeInsets.only(top: 18),
-      padding: const EdgeInsets.fromLTRB(14, 13, 14, 6),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.outlineVariant),
+    String? stepMeta(String stage) => switch (stage) {
+      'toc' when tocEntries.isNotEmpty => localized(
+        widget.language,
+        '${tocEntries.length} chapters detected',
+        '${tocEntries.length} ምዕራፎች ተገኝተዋል',
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            localized(
-              widget.language,
-              'From PDF to reading draft',
-              'ከPDF ወደ የንባብ ረቂቅ',
-            ),
-            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 10),
-          for (var index = 0; index < stages.length; index++)
-            Builder(
-              builder: (context) {
-                final stage = stages[index];
-                final done = completed.contains(stage);
-                final active = stage == current && !done;
-                final copy = labels[stage]!;
-                final color = done
-                    ? colors.secondary
-                    : active
-                    ? colors.primary
-                    : colors.outline;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
+      'extract' when pageCount != null => localized(
+        widget.language,
+        '$pageCount pages extracted',
+        '$pageCount ገጾች ወጥተዋል',
+      ),
+      'structure' when readyChapterList.isNotEmpty => localized(
+        widget.language,
+        '${readyChapterList.length} chapters ready to review',
+        '${readyChapterList.length} ምዕራፎች ለግምገማ ዝግጁ ናቸው',
+      ),
+      'structure' when sectionCount > 0 => localized(
+        widget.language,
+        'Section $sectionsDone of $sectionCount',
+        'ክፍል $sectionsDone / $sectionCount',
+      ),
+      _ => null,
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var index = 0; index < stages.length; index++)
+          Builder(
+            builder: (context) {
+              final stage = stages[index];
+              final done = completed.contains(stage);
+              final active = stage == current && !done;
+              final failed =
+                  (state == 'failed' || state == 'error') && active;
+              final copy = labels[stage]!;
+              final title = localized(widget.language, copy.$1, copy.$2);
+              final description = localized(widget.language, copy.$3, copy.$4);
+              final meta = stepMeta(stage);
+              final color = failed
+                  ? colors.error
+                  : done
+                  ? colors.secondary
+                  : active
+                  ? colors.primary
+                  : colors.outline;
+              return InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  final stageEvents = events
+                      .where((e) => (e['stage'] as String? ?? '') == stage)
+                      .toList(growable: false);
+                  unawaited(
+                    Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => _JobStepDetailPage(
+                          language: widget.language,
+                          stage: stage,
+                          title: title,
+                          description: description,
+                          done: done,
+                          active: active,
+                          failed: failed,
+                          pageCount: pageCount,
+                          sectionsDone: sectionsDone,
+                          sectionCount: sectionCount,
+                          tocEntries: tocEntries,
+                          readyChapterList: readyChapterList,
+                          draftBookSlug: draftBookSlug,
+                          jobError: failed ? jobError : null,
+                          events: stageEvents,
+                          activityTitle: _activityTitle,
+                          activityTime: _activityTime,
+                          onOpenDraftChapter: widget.onOpenDraftChapter,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 12,
+                  ),
                   child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(
-                        width: 26,
+                        width: 28,
                         child: Icon(
-                          done
-                              ? Icons.check_circle
+                          failed
+                              ? Icons.error_outline_rounded
+                              : done
+                              ? Icons.check_circle_rounded
                               : active
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_unchecked,
-                          size: 19,
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.radio_button_unchecked_rounded,
+                          size: 20,
                           color: color,
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              localized(widget.language, copy.$1, copy.$2),
-                              style: textTheme.bodyMedium?.copyWith(
+                              title,
+                              style: textTheme.bodyLarge?.copyWith(
                                 fontWeight: active || done
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: active ? colors.primary : null,
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: active
+                                    ? colors.primary
+                                    : done
+                                    ? colors.onSurface
+                                    : colors.onSurfaceVariant,
                               ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              localized(widget.language, copy.$3, copy.$4),
-                              style: textTheme.bodySmall,
-                            ),
+                            if (meta != null || active) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                meta ??
+                                    localized(
+                                      widget.language,
+                                      'In progress',
+                                      'በሂደት ላይ',
+                                    ),
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: active
+                                      ? colors.primary
+                                      : colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
-                      if (active)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 3),
-                          child: Text(
-                            localized(widget.language, 'Now', 'አሁን'),
-                            style: textTheme.labelSmall?.copyWith(
-                              color: colors.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: colors.onSurfaceVariant,
+                      ),
                     ],
                   ),
-                );
-              },
-            ),
-        ],
-      ),
+                ),
+              );
+            },
+          ),
+      ],
     );
   }
 
@@ -1487,230 +1548,21 @@ class _UploadScreenState extends State<UploadScreen>
                     const SizedBox(height: 12),
                     _errorMessage(context, error),
                   ],
-                  const SizedBox(height: 12),
-                  _processTimeline(context, state, details, events),
-                  if (tocEntries.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              localized(
-                                widget.language,
-                                'Detected chapters',
-                                'የተገኙ ምዕራፎች',
-                              ),
-                              style: textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 8),
-                            for (final entry in tocEntries.take(15))
-                              Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 4),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${entry['id'] ?? ''}',
-                                      style: textTheme.labelMedium?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        entry['title'] as String? ?? '',
-                                        style: textTheme.bodyMedium,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                  if (readyChapterList is List && readyChapterList.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              localized(
-                                widget.language,
-                                'Chapters ready to review',
-                                'ለግምገማ ዝግጁ ምዕራፎች',
-                              ),
-                              style: textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              localized(
-                                widget.language,
-                                'Open a chapter to check its title and content.',
-                                'ርዕሱንና ይዘቱን ለማረጋገጥ ምዕራፉን ይክፈቱ።',
-                              ),
-                              style: textTheme.bodySmall,
-                            ),
-                            const SizedBox(height: 10),
-                            for (final item in readyChapterList.whereType<Map>())
-                              Builder(
-                                builder: (context) {
-                                  final chapter =
-                                      Map<String, dynamic>.from(item);
-                                  final chapterId = chapter['id'];
-                                  final chapterTitle =
-                                      chapter['title'] as String? ??
-                                      localized(
-                                        widget.language,
-                                        'Chapter $chapterId',
-                                        'ምዕራፍ $chapterId',
-                                      );
-                                  final rawLanguages = chapter['languages'];
-                                  final languages = rawLanguages is List
-                                      ? rawLanguages
-                                            .whereType<String>()
-                                            .toList(growable: false)
-                                      : const <String>[];
-                                  final chapterLanguage =
-                                      languages.contains(widget.language)
-                                      ? widget.language
-                                      : languages.firstOrNull;
-                                  final reference =
-                                      draftBookSlug != null &&
-                                          draftBookSlug.isNotEmpty &&
-                                          chapterId is int &&
-                                          chapterLanguage != null
-                                      ? DraftChapterReference(
-                                          bookSlug: draftBookSlug,
-                                          chapterId: chapterId,
-                                          language: chapterLanguage,
-                                          title: chapterTitle,
-                                        )
-                                      : null;
-                                  final row = Row(
-                                    children: [
-                                      Icon(
-                                        Icons.check_circle_outline,
-                                        size: 18,
-                                        color: colors.secondary,
-                                      ),
-                                      const SizedBox(width: 9),
-                                      Expanded(
-                                        child: Text(
-                                          chapterTitle,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: textTheme.bodyMedium,
-                                        ),
-                                      ),
-                                      if (reference != null &&
-                                          widget.onOpenDraftChapter != null)
-                                        const Icon(
-                                          Icons.edit_outlined,
-                                          size: 18,
-                                        ),
-                                    ],
-                                  );
-                                  if (reference == null ||
-                                      widget.onOpenDraftChapter == null) {
-                                    return Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 5,
-                                      ),
-                                      child: row,
-                                    );
-                                  }
-                                  return TextButton(
-                                    onPressed: () =>
-                                        widget.onOpenDraftChapter!(reference),
-                                    style: TextButton.styleFrom(
-                                      alignment: Alignment.centerLeft,
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 5,
-                                      ),
-                                      minimumSize: const Size(0, 0),
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                    ),
-                                    child: row,
-                                  );
-                                },
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                  if (events.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              localized(widget.language, 'Recent activity', 'የቅርብ እንቅስቃሴ'),
-                              style: textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 10),
-                            for (final event in events.reversed.take(20))
-                              Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 6),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Icon(
-                                      (event['event_type'] as String? ?? '')
-                                              .contains('failed')
-                                          ? Icons.error_outline
-                                          : Icons.check_circle_outline,
-                                      size: 18,
-                                      color: (event['event_type'] as String? ?? '')
-                                              .contains('failed')
-                                          ? colors.error
-                                          : colors.secondary,
-                                    ),
-                                    const SizedBox(width: 9),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            _activityTitle(event),
-                                            style: textTheme.bodyMedium?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          if (_activitySubtitle(event).isNotEmpty)
-                                            Text(
-                                              _activitySubtitle(event),
-                                              style: textTheme.bodySmall,
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                    if (_activityTime(event).isNotEmpty)
-                                      Text(
-                                        _activityTime(event),
-                                        style: textTheme.labelSmall,
-                                      ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                  const SizedBox(height: 16),
+                  _processTimeline(
+                    context,
+                    state,
+                    details,
+                    events,
+                    pageCount: pageCount is int ? pageCount : null,
+                    sectionsDone: sectionsDone,
+                    sectionCount: sectionCount,
+                    tocEntries: tocEntries,
+                    readyChapterList:
+                        readyChapterList is List ? readyChapterList : const [],
+                    draftBookSlug: draftBookSlug,
+                    jobError: jobError,
+                  ),
                 ],
               ),
             );
@@ -2291,4 +2143,226 @@ class _JobStatusPageState extends State<_JobStatusPage> {
     _cancel,
     _refresh,
   );
+}
+
+class _JobStepDetailPage extends StatelessWidget {
+  const _JobStepDetailPage({
+    required this.language,
+    required this.stage,
+    required this.title,
+    required this.description,
+    required this.done,
+    required this.active,
+    required this.failed,
+    required this.pageCount,
+    required this.sectionsDone,
+    required this.sectionCount,
+    required this.tocEntries,
+    required this.readyChapterList,
+    required this.draftBookSlug,
+    required this.jobError,
+    required this.events,
+    required this.activityTitle,
+    required this.activityTime,
+    required this.onOpenDraftChapter,
+  });
+
+  final String language;
+  final String stage;
+  final String title;
+  final String description;
+  final bool done;
+  final bool active;
+  final bool failed;
+  final int? pageCount;
+  final int sectionsDone;
+  final int sectionCount;
+  final List<Map<String, dynamic>> tocEntries;
+  final List<dynamic> readyChapterList;
+  final String? draftBookSlug;
+  final String? jobError;
+  final List<Map<String, dynamic>> events;
+  final String Function(Map<String, dynamic>) activityTitle;
+  final String Function(Map<String, dynamic>) activityTime;
+  final ValueChanged<DraftChapterReference>? onOpenDraftChapter;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final statusLabel = failed
+        ? localized(language, 'Needs attention', 'ትኩረት ያስፈልጋል')
+        : done
+        ? localized(language, 'Completed', 'ተጠናቋል')
+        : active
+        ? localized(language, 'In progress', 'በሂደት ላይ')
+        : localized(language, 'Waiting', 'በመጠበቅ ላይ');
+
+    return Scaffold(
+      appBar: AppBar(title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        children: [
+          Text(
+            statusLabel,
+            style: textTheme.labelMedium?.copyWith(
+              color: failed
+                  ? colors.error
+                  : active
+                  ? colors.primary
+                  : done
+                  ? colors.secondary
+                  : colors.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(description, style: textTheme.bodyMedium),
+          if (jobError != null && jobError!.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: colors.errorContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                friendlyApiError(jobError!, language),
+                style: textTheme.bodyMedium?.copyWith(
+                  color: colors.onErrorContainer,
+                ),
+              ),
+            ),
+          ],
+          if (stage == 'extract' && pageCount != null) ...[
+            const SizedBox(height: 20),
+            Text(
+              localized(
+                language,
+                '$pageCount pages extracted',
+                '$pageCount ገጾች ወጥተዋል',
+              ),
+              style: textTheme.titleMedium,
+            ),
+          ],
+          if (stage == 'toc' && tocEntries.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            Text(
+              localized(language, 'Detected chapters', 'የተገኙ ምዕራፎች'),
+              style: textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            for (final entry in tocEntries)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: Text(
+                  '${entry['id'] ?? ''}',
+                  style: textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                title: Text(entry['title'] as String? ?? ''),
+              ),
+          ],
+          if ((stage == 'structure' || stage == 'finalize') &&
+              readyChapterList.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            Text(
+              localized(
+                language,
+                'Chapters ready to review',
+                'ለግምገማ ዝግጁ ምዕራፎች',
+              ),
+              style: textTheme.titleMedium,
+            ),
+            if (sectionCount > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                localized(
+                  language,
+                  '$sectionsDone of $sectionCount sections processed',
+                  '$sectionsDone / $sectionCount ክፍሎች ተዘጋጅተዋል',
+                ),
+                style: textTheme.bodySmall,
+              ),
+            ],
+            const SizedBox(height: 8),
+            for (final item in readyChapterList.whereType<Map>())
+              Builder(
+                builder: (context) {
+                  final chapter = Map<String, dynamic>.from(item);
+                  final chapterId = chapter['id'];
+                  final chapterTitle =
+                      chapter['title'] as String? ??
+                      localized(
+                        language,
+                        'Chapter $chapterId',
+                        'ምዕራፍ $chapterId',
+                      );
+                  final rawLanguages = chapter['languages'];
+                  final languages = rawLanguages is List
+                      ? rawLanguages
+                            .whereType<String>()
+                            .toList(growable: false)
+                      : const <String>[];
+                  final chapterLanguage = languages.contains(language)
+                      ? language
+                      : languages.firstOrNull;
+                  final reference =
+                      draftBookSlug != null &&
+                          draftBookSlug!.isNotEmpty &&
+                          chapterId is int &&
+                          chapterLanguage != null
+                      ? DraftChapterReference(
+                          bookSlug: draftBookSlug!,
+                          chapterId: chapterId,
+                          language: chapterLanguage,
+                          title: chapterTitle,
+                        )
+                      : null;
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      Icons.check_circle_outline,
+                      size: 20,
+                      color: colors.secondary,
+                    ),
+                    title: Text(
+                      chapterTitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing:
+                        reference != null && onOpenDraftChapter != null
+                        ? const Icon(Icons.chevron_right_rounded)
+                        : null,
+                    onTap: reference != null && onOpenDraftChapter != null
+                        ? () => onOpenDraftChapter!(reference)
+                        : null,
+                  );
+                },
+              ),
+          ],
+          if (events.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            Text(
+              localized(language, 'Activity', 'እንቅስቃሴ'),
+              style: textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            for (final event in events.reversed)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(activityTitle(event)),
+                trailing: activityTime(event).isNotEmpty
+                    ? Text(activityTime(event), style: textTheme.labelSmall)
+                    : null,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
 }

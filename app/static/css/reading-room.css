@@ -3801,9 +3801,11 @@ html[lang="am"] .upload-eyebrow {
 .reader-controls .control-btn,
 .reader-controls .reader-bookmark-btn,
 .reader-controls .reader-more-toggle {
-    border: 0;
-    background: transparent;
-    box-shadow: none;
+    border: 1px solid var(--rule-strong);
+    background: color-mix(in srgb, var(--paper-raised) 88%, transparent);
+    box-shadow: var(--shadow-card);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
     color: var(--ink-heading);
     outline-offset: 3px;
 }
