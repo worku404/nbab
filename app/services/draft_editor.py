@@ -251,7 +251,10 @@ class DraftEditorService:
                     ) from exc
 
         try:
-            storage.delete_prefix(f"books/{slug}/")
+            asset_slug = book.get("asset_storage_slug") or slug
+            storage.delete_prefix(f"books/{asset_slug}/")
+            if asset_slug != slug:
+                storage.delete_prefix(f"books/{slug}/")
             for job in jobs:
                 pdf_key = job["pdf_b2_key"]
                 if storage.object_exists(pdf_key):

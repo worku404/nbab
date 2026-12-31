@@ -183,7 +183,8 @@ def book_asset(slug, filename):
     ):
         abort(400)
 
-    object_key = f"books/{slug}/images/{filename}"
+    asset_slug = book.get('asset_storage_slug') or slug
+    object_key = f"books/{asset_slug}/images/{filename}"
     if current_app.config['PDF_RUNTIME'] == 'local':
         asset_path = current_app.storage_service.path_for_key(object_key)
         if not asset_path.is_file():

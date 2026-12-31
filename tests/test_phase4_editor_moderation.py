@@ -209,6 +209,7 @@ def test_submit_for_review_and_admin_moderation_workflow(phase4_app):
     assert books_resp.status_code == 200
     assert b"alice-draft" in books_resp.data
     assert b"js-admin-book-delete" in books_resp.data
+    assert b"js-admin-book-slug-form" in books_resp.data
 
     # Reject without reason fails loudly with 400
     bad_rej = admin.post(
@@ -235,6 +236,96 @@ def test_submit_for_review_and_admin_moderation_workflow(phase4_app):
     assert app_resp.status_code == 200
     assert app_resp.get_json()["book"]["status"] == "public"
     assert guest.get("/books/alice-draft").status_code == 200
+
+
+def test_admin_can_rename_book_slug_without_losing_references(phase4_app):
+    app = phase4_app
+    admin = app.test_client()
+    alice = app.test_client()
+    _login(admin, "admin_user")
+    _login(alice, "alice")
+
+    with app.app_context():
+        app.book_repository.create_book(
+            slug="existing-book",
+            owner_username="alice",
+            title_en="Existing Book",
+            title_am="መጽሐፍ",
+            languages=["am"],
+        )
+        db = app.db_service
+        db.execute(
+            "INSERT INTO book_enrollments (username, book_slug) VALUES (?, ?)",
+            ("alice", "alice-draft"),
+        ).close()
+        db.execute(
+            "INSERT INTO chapter_progress (username, book_slug, chapter_id) VALUES (?, ?, ?)",
+            ("alice", "alice-draft", 1),
+        ).close()
+        db.execute(
+            "INSERT INTO user_bookmarks (username, book_slug, chapter_id) VALUES (?, ?, ?)",
+            ("alice", "alice-draft", 1),
+        ).close()
+        db.execute(
+            "INSERT INTO book_likes (book_slug, like_count) VALUES (?, ?)",
+            ("alice-draft", 4),
+        ).close()
+        db.execute(
+            """
+            UPDATE book_chapters
+            SET body_markdown = '![image](/api/books/alice-draft/assets/image.webp)'
+            WHERE book_slug = ?
+            """,
+            ("alice-draft",),
+        ).close()
+        db.commit()
+
+    assert alice.patch(
+        "/api/admin/books/alice-draft/slug",
+        json={"slug": "alice-renamed"},
+    ).status_code == 403
+    assert admin.patch(
+        "/api/admin/books/alice-draft/slug",
+        json={"slug": "existing-book"},
+    ).status_code == 409
+    renamed = admin.patch(
+        "/api/admin/books/alice-draft/slug",
+        json={"slug": "alice-renamed"},
+    )
+    assert renamed.status_code == 200
+    assert renamed.get_json()["book"]["slug"] == "alice-renamed"
+
+    with app.app_context():
+        assert app.book_repository.get_book("alice-draft") is None
+        assert app.book_repository.get_chapter("alice-renamed", 1)["title"] == "Chapter 1"
+        assert app.book_repository.get_book("alice-renamed")["asset_storage_slug"] == "alice-draft"
+        assert "/api/books/alice-renamed/assets/image.webp" in app.book_repository.get_chapter(
+            "alice-renamed", 1
+        )["body"]
+        assert app.user_service.get_progress("alice", book_slug="alice-renamed") == [1]
+        assert app.bookmark_service.list_chapter_ids("alice", "alice-renamed") == [1]
+        enrollments = app.db_service.execute(
+            "SELECT book_slug FROM book_enrollments WHERE username = ?",
+            ("alice",),
+        )
+        assert enrollments.fetchone()["book_slug"] == "alice-renamed"
+        enrollments.close()
+        likes = app.db_service.execute(
+            "SELECT like_count FROM book_likes WHERE book_slug = ?",
+            ("alice-renamed",),
+        )
+        assert likes.fetchone()["like_count"] == 4
+        likes.close()
+
+    assert admin.patch(
+        "/api/admin/books/alice-renamed/slug",
+        json={"slug": "not valid"},
+    ).status_code == 400
+    assert admin.patch(
+        "/api/admin/books/alice-renamed/slug",
+        json={"slug": "alice-renamed"},
+    ).status_code == 200
+    assert admin.get("/books/alice-draft").status_code == 404
 
 
 def test_delete_book_cleans_storage_records_history_and_quota(phase4_app):

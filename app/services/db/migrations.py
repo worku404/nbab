@@ -329,3 +329,14 @@ def run_migrations(cursor: Any, *, is_postgres: bool) -> None:
         cursor.execute("DROP TABLE IF EXISTS user_chapter_likes")
         cursor.execute("DROP TABLE IF EXISTS chapter_likes")
         _record_migration(cursor, "v16_remove_chapter_likes")
+
+    if not _migration_applied(cursor, "v17_book_asset_storage_slug"):
+        _add_column_if_missing(
+            cursor,
+            is_postgres=is_postgres,
+            table="books",
+            column="asset_storage_slug",
+            pg_definition="TEXT",
+            sqlite_definition="TEXT",
+        )
+        _record_migration(cursor, "v17_book_asset_storage_slug")

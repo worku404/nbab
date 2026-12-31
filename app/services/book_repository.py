@@ -12,6 +12,7 @@ from app.services.book_access import (
     BookStatus,
 )
 from app.services.markdown_renderer import render_markdown
+from app.services.pdf_jobs import JobStatus
 
 
 WORDS_PER_MINUTE = 200
@@ -101,6 +102,7 @@ class DatabaseBookRepository:
             "description_en": row["description_en"],
             "description_am": row["description_am"],
             "cover_key": cover_key,
+            "asset_storage_slug": row["asset_storage_slug"],
             "cover_static": f"/books/{slug}/cover" if cover_key else None,
             "format": "markdown",
             "languages": languages,
@@ -574,6 +576,152 @@ class DatabaseBookRepository:
             raise BookRepositoryError(f"Failed updating book '{clean_slug}': {exc}") from exc
 
         updated = self.get_book(clean_slug)
+        assert updated is not None
+        return updated
+
+    def rename_book_slug(self, book_slug: str, new_slug: str) -> dict[str, Any]:
+        clean_slug = self._clean_slug(book_slug)
+        clean_new_slug = self._validate_slug(new_slug)
+        book = self.get_book(clean_slug)
+        if not book:
+            raise BookNotFoundError(f"Book '{book_slug}' not found.")
+        if clean_new_slug == clean_slug:
+            return book
+        if self.get_book(clean_new_slug):
+            raise BookRepositoryError(
+                f"The slug '{clean_new_slug}' is already in use.",
+                code="DUPLICATE_SLUG",
+            )
+        active_statuses = tuple(JobStatus.ACTIVE)
+        placeholders = ", ".join("?" for _ in active_statuses)
+        cur = self.db_service.execute(
+            f"""
+            SELECT 1 FROM pdf_jobs
+            WHERE book_slug = ? AND status IN ({placeholders})
+            LIMIT 1
+            """,
+            (clean_slug, *active_statuses),
+        )
+        has_active_job = cur.fetchone() is not None
+        cur.close()
+        if has_active_job:
+            raise BookRepositoryError(
+                "The book cannot be renamed while a PDF job is active.",
+                code="ACTIVE_PDF_JOB",
+            )
+
+        old_asset_slug = book.get("asset_storage_slug") or clean_slug
+        try:
+            cur = self.db_service.execute(
+                """
+                INSERT INTO books (
+                    slug, owner_username, title_en, title_am, author_en, author_am,
+                    description_en, description_am, cover_key, asset_storage_slug,
+                    languages_json, chapter_label_en, chapter_label_am, status,
+                    rejection_reason, chapter_count, word_count, total_seconds,
+                    created_at, updated_at
+                )
+                SELECT ?, owner_username, title_en, title_am, author_en, author_am,
+                       description_en, description_am, cover_key, ?, languages_json,
+                       chapter_label_en, chapter_label_am, status, rejection_reason,
+                       chapter_count, word_count, total_seconds, created_at, CURRENT_TIMESTAMP
+                FROM books WHERE slug = ?
+                """,
+                (clean_new_slug, old_asset_slug, clean_slug),
+            )
+            cur.close()
+
+            old_asset_prefix = f"/api/books/{clean_slug}/assets/"
+            new_asset_prefix = f"/api/books/{clean_new_slug}/assets/"
+            cur = self.db_service.execute(
+                """
+                UPDATE book_chapters
+                SET book_slug = ?,
+                    body_markdown = REPLACE(body_markdown, ?, ?),
+                    body_html = REPLACE(body_html, ?, ?),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE book_slug = ?
+                """,
+                (
+                    clean_new_slug,
+                    old_asset_prefix,
+                    new_asset_prefix,
+                    old_asset_prefix,
+                    new_asset_prefix,
+                    clean_slug,
+                ),
+            )
+            cur.close()
+
+            for table, key_columns in (
+                ("book_enrollments", ("username",)),
+                ("user_book_likes", ("username",)),
+                ("chapter_progress", ("username", "chapter_id")),
+                ("user_bookmarks", ("username", "chapter_id")),
+            ):
+                conflict = " AND ".join(
+                    f"new.{column} = old.{column}" for column in key_columns
+                )
+                cur = self.db_service.execute(
+                    f"""
+                    DELETE FROM {table} AS old
+                    WHERE old.book_slug = ?
+                      AND EXISTS (
+                          SELECT 1 FROM {table} AS new
+                          WHERE new.book_slug = ? AND {conflict}
+                      )
+                    """,
+                    (clean_slug, clean_new_slug),
+                )
+                cur.close()
+                cur = self.db_service.execute(
+                    f"UPDATE {table} SET book_slug = ? WHERE book_slug = ?",
+                    (clean_new_slug, clean_slug),
+                )
+                cur.close()
+
+            cur = self.db_service.execute(
+                """
+                UPDATE book_likes
+                SET like_count = like_count + (
+                    SELECT COALESCE(like_count, 0) FROM book_likes WHERE book_slug = ?
+                )
+                WHERE book_slug = ?
+                """,
+                (clean_slug, clean_new_slug),
+            )
+            cur.close()
+            cur = self.db_service.execute(
+                """
+                DELETE FROM book_likes
+                WHERE book_slug = ?
+                  AND EXISTS (
+                      SELECT 1 FROM book_likes WHERE book_slug = ?
+                  )
+                """,
+                (clean_slug, clean_new_slug),
+            )
+            cur.close()
+            cur = self.db_service.execute(
+                "UPDATE book_likes SET book_slug = ? WHERE book_slug = ?",
+                (clean_new_slug, clean_slug),
+            )
+            cur.close()
+            cur = self.db_service.execute(
+                "UPDATE pdf_jobs SET book_slug = ? WHERE book_slug = ?",
+                (clean_new_slug, clean_slug),
+            )
+            cur.close()
+            cur = self.db_service.execute("DELETE FROM books WHERE slug = ?", (clean_slug,))
+            cur.close()
+            self.db_service.commit()
+        except Exception as exc:
+            self.db_service.rollback()
+            raise BookRepositoryError(
+                f"Failed renaming book '{clean_slug}' to '{clean_new_slug}': {exc}"
+            ) from exc
+
+        updated = self.get_book(clean_new_slug)
         assert updated is not None
         return updated
 

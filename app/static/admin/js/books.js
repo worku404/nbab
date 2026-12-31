@@ -45,6 +45,50 @@
                 }
             });
         });
+
+        list.querySelectorAll('.js-admin-book-slug-form').forEach(function (form) {
+            form.addEventListener('submit', async function (event) {
+                event.preventDefault();
+                const card = form.closest('.mod-card');
+                const input = form.querySelector('.js-admin-book-slug-input');
+                const button = form.querySelector('button[type="submit"]');
+                const oldSlug = card && card.dataset.slug;
+                const newSlug = input && input.value.trim().toLowerCase();
+                if (!oldSlug || !newSlug || oldSlug === newSlug) return;
+
+                if (!window.confirm('Update this book URL? The old URL will stop working.')) return;
+                if (error) error.classList.add('hidden');
+                button.disabled = true;
+                try {
+                    const response = await fetch(
+                        '/api/admin/books/' + encodeURIComponent(oldSlug) + '/slug',
+                        {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ slug: newSlug }),
+                        }
+                    );
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Could not update the book URL.');
+
+                    card.dataset.slug = data.book.slug;
+                    input.value = data.book.slug;
+                    card.querySelector('.js-admin-book-slug').textContent = data.book.slug;
+                    card.querySelector('.js-admin-book-preview').href = '/books/' + encodeURIComponent(data.book.slug);
+                    card.querySelector('.js-admin-book-edit').href = '/books/' + encodeURIComponent(data.book.slug) + '/edit';
+                    form.dataset.slug = data.book.slug;
+                } catch (err) {
+                    if (error) {
+                        error.textContent = err.message;
+                        error.classList.remove('hidden');
+                    } else {
+                        window.alert(err.message);
+                    }
+                } finally {
+                    button.disabled = false;
+                }
+            });
+        });
     }
 
     document.addEventListener('DOMContentLoaded', initAdminBookDeletion);

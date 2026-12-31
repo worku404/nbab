@@ -36,7 +36,7 @@
                         <p class="upload-card-desc">{{ book.title_am }}</p>
                         <div class="mod-card-meta">
                             <span>Owner: <strong>{{ book.owner_username }}</strong></span>
-                            <span>Slug: <strong>{{ book.slug }}</strong></span>
+                            <span>Slug: <strong class="js-admin-book-slug">{{ book.slug }}</strong></span>
                         </div>
                     </div>
                 </div>
@@ -44,10 +44,14 @@
             </div>
 
             <div class="mod-card-links">
-                <a href="/books/{{ book.slug }}" class="btn-outline" data-am="መጽሐፉን እይ" data-en="Preview">Preview</a>
-                <a href="/books/{{ book.slug }}/edit" class="btn-outline" data-am="አርትዕ" data-en="Edit">Edit</a>
+                <a href="/books/{{ book.slug }}" class="btn-outline js-admin-book-preview" data-am="መጽሐፉን እይ" data-en="Preview">Preview</a>
+                <a href="/books/{{ book.slug }}/edit" class="btn-outline js-admin-book-edit" data-am="አርትዕ" data-en="Edit">Edit</a>
                 <button type="button" class="btn-outline btn-danger-outline js-admin-book-delete" data-am="ሰርዝ" data-en="Delete">Delete</button>
             </div>
+            <form class="mod-card-links js-admin-book-slug-form" data-slug="{{ book.slug }}">
+                <input type="text" class="editor-input js-admin-book-slug-input" value="{{ book.slug }}" maxlength="120" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" aria-label="Book slug" required>
+                <button type="submit" class="btn-outline" data-am="URL አዘምን" data-en="Update URL">Update URL</button>
+            </form>
         </article>
         {% endfor %}
     </div>
@@ -56,5 +60,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='admin/js/books.js', v='1.0.0') }}"></script>
+<script src="{{ url_for('static', filename='admin/js/books.js', v='1.0.1') }}"></script>
 {% endblock %}
