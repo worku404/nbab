@@ -1,0 +1,141 @@
+{% extends "base_platform.html" %}
+
+{% block title %}The library | Nebab{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/library/library.css', v='1.0.3') }}">
+<link id="library-design-stylesheet" rel="stylesheet"
+      href="{{ url_for('static', filename=selected_design.stylesheet, v='1.0.1') }}">
+{% endblock %}
+
+{% block content %}
+<section class="platform-section library-page bookshelf-page" data-library-design="{{ selected_design_id }}">
+    <header class="section-head bookshelf-heading">
+        <div>
+            <h1 class="section-heading" data-am="መጽሐፍት" data-en="The library">The library</h1>
+            <p class="section-sub"
+               data-am="{{ total_books }} መጽሐፍት"
+               data-en="{{ total_books }} books">{{ total_books }} books</p>
+        </div>
+    </header>
+
+    {% if books %}
+    <div class="library-toolbar" role="search">
+        <div class="library-search-wrap">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="search" id="library-search-input" class="library-search-input"
+                   placeholder="Filter books by title or author..."
+                   aria-label="Filter books by title or author">
+            <button type="button" id="library-search-clear" class="library-search-clear hidden" aria-label="Clear filter">×</button>
+        </div>
+        <div class="library-filter-pills" role="group" aria-label="Filter library">
+            <button type="button" class="filter-chip active" data-lib-filter="all" data-am="ሁሉም" data-en="All">All</button>
+            <button type="button" class="filter-chip" data-lib-filter="enrolled" data-am="በንባብ ላይ" data-en="In Progress">In Progress</button>
+        </div>
+        <button type="button" id="library-edit-toggle" class="btn-outline library-edit-toggle"
+                aria-expanded="false" aria-controls="library-edit-tools"
+                data-am="አስተካክል" data-en="Edit">Edit</button>
+    </div>
+
+    <div id="library-edit-tools" class="library-edit-tools" hidden>
+        <div class="library-design-picker">
+            <label for="library-design-select" data-am="የመደርደሪያ ዲዛይን" data-en="Shelf design">Shelf design</label>
+            <select id="library-design-select" aria-label="Shelf design">
+                {% for design_id, design in designs.items() %}
+                <option value="{{ design_id }}"
+                        data-stylesheet="{{ url_for('static', filename=design.stylesheet, v='1.0.1') }}"
+                        data-am="{{ design.label_am }}{% if not is_pro and design_id != 'walnut' %} · Pro{% endif %}"
+                        data-en="{{ design.label_en }}{% if not is_pro and design_id != 'walnut' %} · Pro{% endif %}"
+                        {% if not is_pro and design_id != 'walnut' %}data-pro-required="true"{% endif %}
+                        {% if design_id == selected_design_id %}selected{% endif %}>
+                    {{ design.label_en if ui_lang == 'en' else design.label_am }}{% if not is_pro and design_id != 'walnut' %} · Pro{% endif %}
+                </option>
+                {% endfor %}
+            </select>
+            {% if not is_pro %}
+            <span class="library-design-lock" data-am="ዲዛይኑን መቀየር Pro ይፈልጋል" data-en="Changing the design requires Pro">Changing the design requires Pro</span>
+            {% endif %}
+            <p class="library-edit-hint" data-am="መጽሐፍን በመጎተት ወደ ሌላ ደረጃ ያንቀሳቅሱ።"
+               data-en="Drag a book by its handle to move it to another row.">Drag a book by its handle to move it to another row.</p>
+        </div>
+    </div>
+
+    <div class="library-bookcase" id="library-book-grid"
+         data-account-managed="{{ 'true' if username else 'false' }}"
+         data-is-pro="{{ 'true' if is_pro else 'false' }}"
+         data-move-url="{{ url_for('main.move_library_books') }}"
+         data-design-url="{{ url_for('main.save_library_design') }}">
+        {% for shelf in shelves %}
+        <section class="library-shelf" data-shelf-id="{{ shelf.id }}"
+                 role="group" aria-label="Bookshelf row {{ loop.index }}">
+            <div class="library-shelf-track" role="list">
+                {% for book in shelf.books %}
+                <article class="book-card library-book"
+                         data-book-slug="{{ book.slug }}"
+                         data-shelf-id="{{ book.shelf_id }}"
+                         data-book-position="{{ book.shelf_position }}"
+                         data-search-text="{{ (book.title_am ~ ' ' ~ book.title_en ~ ' ' ~ book.author_am ~ ' ' ~ book.author_en)|lower }}"
+                         data-enrolled="{{ 'true' if book.enrolled else 'false' }}"
+                         role="listitem">
+                    <a href="/books/{{ book.slug }}" class="library-book-link"
+                       aria-label="{{ book.title_en }} — {{ book.author_en }}">
+                        <span class="library-book-art">
+                            <img src="{{ book.cover_thumb_url }}"
+                                 alt="{{ book.title_en if ui_lang == 'en' else book.title_am }}"
+                                 width="240" height="310" loading="lazy" decoding="async">
+                        </span>
+                        <span class="library-book-title" data-am="{{ book.title_am }}" data-en="{{ book.title_en }}">{{ book.title_am if ui_lang == 'am' else book.title_en }}</span>
+                        <span class="library-book-author" data-am="{{ book.author_am }}" data-en="{{ book.author_en }}">{{ book.author_am if ui_lang == 'am' else book.author_en }}</span>
+                        {% if book.enrolled %}
+                        <span class="library-book-progress" aria-label="{{ book.progress_percent }}% complete">{{ book.progress_percent }}%</span>
+                        {% endif %}
+                    </a>
+                    <button type="button" class="library-book-drag-handle"
+                            title="Drag to another shelf">
+                        <span aria-hidden="true">⠿</span>
+                        <span class="sr-only" data-am="ይህን መጽሐፍ ወደ ሌላ ደረጃ ለመውሰድ ይጎትቱ፤ ወይም የቀስት ቁልፎችን ይጠቀሙ።"
+                              data-en="Drag this book to another row, or use the arrow keys to move it.">Drag this book to another row, or use the arrow keys to move it.</span>
+                    </button>
+                </article>
+                {% endfor %}
+                <span class="library-shelf-decor{% if loop.index == 1 %} library-decor-plant{% else %} library-decor-lamp{% endif %}"
+                      aria-hidden="true"></span>
+            </div>
+        </section>
+        {% endfor %}
+        <div class="library-no-matches hidden" id="library-no-matches">
+            <p data-am="ተዛማጅ መጽሐፍ አልተገኘም።" data-en="No books match your filter on this page.">No books match your filter on this page.</p>
+            <button type="button" class="btn-outline" id="library-reset-filter" data-am="ማጣሪያ አጽዳ" data-en="Reset filter">Reset filter</button>
+        </div>
+    </div>
+    {% else %}
+    <div class="library-empty">
+        <p data-am="በአሁኑ ጊዜ መጽሐፍት የሉም" data-en="There are no books to show yet">There are no books to show yet</p>
+        <a href="/upload" class="section-link" data-am="PDF ይጫኑ" data-en="Upload a PDF">Upload a PDF</a>
+    </div>
+    {% endif %}
+
+    {% if total_pages > 1 %}
+    <nav class="pagination-bar" aria-label="Books pagination">
+        {% if page > 1 %}
+        <a href="/books?page={{ page - 1 }}" class="btn-outline pagination-btn" data-am="ቀዳሚ" data-en="Previous">Previous</a>
+        {% else %}
+        <span class="btn-outline pagination-btn disabled" aria-disabled="true" data-am="ቀዳሚ" data-en="Previous">Previous</span>
+        {% endif %}
+        <span class="pagination-info" data-am="ገጽ {{ page }} ከ {{ total_pages }}" data-en="Page {{ page }} of {{ total_pages }}">Page {{ page }} of {{ total_pages }}</span>
+        {% if page < total_pages %}
+        <a href="/books?page={{ page + 1 }}" class="btn-outline pagination-btn" data-am="ቀጣይ" data-en="Next">Next</a>
+        {% else %}
+        <span class="btn-outline pagination-btn disabled" aria-disabled="true" data-am="ቀጣይ" data-en="Next">Next</span>
+        {% endif %}
+    </nav>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/library.js', v='1.0.4') }}"></script>
+{% endblock %}

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import math
-
 from flask import abort, current_app, redirect, render_template, request, url_for
 
 from app.request_context import viewer_context as _viewer_context
@@ -11,8 +9,6 @@ from app.services.book_access import BookAccessPolicy
 from app.services.books import format_reading_time
 from app.web import _get_ui_lang, bp
 from app.web.helpers import _book_cover_url, _build_book_card
-
-BOOKS_PER_PAGE = 12
 
 
 def _recommendation_score(card: dict) -> float:
@@ -73,49 +69,6 @@ def home():
         recent_books=recent_books,
         recommended_books=recommended_books,
         featured_book=featured_book,
-        username=username,
-        db_available=db_available,
-        ui_lang=ui_lang
-    )
-
-
-@bp.route('/books')
-def books_catalog():
-    ui_lang = _get_ui_lang()
-    db_available, username, is_admin = _viewer_context()
-
-    page_str = request.args.get('page', '1')
-    try:
-        page = max(1, int(page_str))
-    except ValueError:
-        page = 1
-
-    books = current_app.book_service.get_all_books(viewer_username=username, is_admin=is_admin)
-    enrolled_counts = current_app.user_service.get_all_enrollment_counts() if db_available else {}
-    book_likes = current_app.likes_service.get_all_book_likes() if db_available else {}
-    user_states = current_app.user_service.get_user_book_states(username) if (db_available and username) else {}
-    user_liked_slugs = current_app.likes_service.get_user_liked_books(username) if (db_available and username) else set()
-
-    all_cards = [
-        _build_book_card(book, enrolled_counts, book_likes, user_states, user_liked_slugs, ui_lang)
-        for book in books
-    ]
-
-    total_books = len(all_cards)
-    total_pages = max(1, math.ceil(total_books / BOOKS_PER_PAGE))
-    if page > total_pages:
-        page = total_pages
-
-    start = (page - 1) * BOOKS_PER_PAGE
-    end = start + BOOKS_PER_PAGE
-    paginated_books = all_cards[start:end]
-
-    return render_template(
-        'books.html',
-        books=paginated_books,
-        total_books=total_books,
-        page=page,
-        total_pages=total_pages,
         username=username,
         db_available=db_available,
         ui_lang=ui_lang

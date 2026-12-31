@@ -1,0 +1,20 @@
+.bookshelf-page[data-library-design="botanical"] {
+    --library-wood: #f4f0e8;
+    --library-wood-dark: #d3cabd;
+    --library-wall: #f8f3ed;
+    --library-shelf-text: #443a36;
+}
+
+.bookshelf-page[data-library-design="botanical"] .library-bookcase {
+    border-color: #e5d7d4;
+    background:
+        radial-gradient(ellipse at 16% 24%, rgb(215 157 163 / 0.22), transparent 38%),
+        radial-gradient(ellipse at 82% 68%, rgb(149 170 137 / 0.2), transparent 42%),
+        #fbf8f4;
+}
+
+.bookshelf-page[data-library-design="botanical"] .library-shelf-track {
+    border-bottom-color: #d3cabd;
+    box-shadow: 0 0.3rem 0.5rem rgb(60 46 37 / 0.08);
+}
+

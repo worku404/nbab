@@ -340,3 +340,24 @@ def run_migrations(cursor: Any, *, is_postgres: bool) -> None:
             sqlite_definition="TEXT",
         )
         _record_migration(cursor, "v17_book_asset_storage_slug")
+
+    if not _migration_applied(cursor, "v18_user_library_layouts"):
+        if is_postgres:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS user_library_layouts (
+                    username VARCHAR(255) PRIMARY KEY,
+                    layout_json TEXT NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+        else:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS user_library_layouts (
+                    username TEXT PRIMARY KEY,
+                    layout_json TEXT NOT NULL,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+                )
+            """)
+        _record_migration(cursor, "v18_user_library_layouts")

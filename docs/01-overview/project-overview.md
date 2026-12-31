@@ -13,7 +13,8 @@ The system has a Python/Flask website/backend and a native Flutter Android clien
 ### Reading and catalog
 
 - Home page recommendations and, for signed-in readers, recently read books.
-- Paginated book catalog and book overview pages.
+- Paginated, mobile-first bookshelf catalog with a continuous two-row bookcase, drag-and-drop shelf moves, browser-local guest preferences, and account-synced assignments; changing the shelf design is Pro-only.
+- Book overview pages with the existing public/private visibility rules.
 - One reader for filesystem JSON books, filesystem Markdown books, and database-backed Markdown books.
 - Reader options include Amharic/English UI language, available chapter-language switching, appearance controls, chapter navigation, sharing, and audio controls where audio is available.
 - Readers can enroll, save completed chapters, and like a book when signed in.

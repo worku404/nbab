@@ -26,7 +26,7 @@ Missing input returns `400`; login with a bad password returns `401`; unknown us
 | Method and path | Auth | Purpose / response |
 |---|---|---|
 | `GET /` | Public | Home page; recent and recommended books when account/database data is available. |
-| `GET /books?page=<n>` | Public | Paginated catalog, 12 books per page. |
+| `GET /books?page=<n>` | Public | Paginated bookshelf catalog, 12 books per page; preserves existing book links and reader visibility rules. |
 | `GET /books/<slug>` | Public if visible | Book overview. Non-public database books are only visible to their owner/admin. |
 | `POST /books/<slug>/enroll` | Optional session | Enrolls signed-in user if available and redirects to the reader. Guests can still read public books without saved enrollment. |
 | `GET /books/<slug>/read?chapter=<id>&lang=<am\|en>` | Public if visible | Reader page; chapter selection uses `chapter` only. |
@@ -35,6 +35,17 @@ Missing input returns `400`; login with a bad password returns `401`; unknown us
 | `GET /api/books/<slug>/assets/<filename>` | Public if visible | Protected uploaded-book image/asset route. |
 
 If a requested chapter or language is missing, chapter APIs return `404`; `/api/books/...` may include `LANGUAGE_UNAVAILABLE` or `CHAPTER_NOT_FOUND`.
+
+### Personal library
+
+The website's `/books` page presents two rows inside one continuous bookcase and offers five shelf designs in Edit mode. Guests store shelf assignments in the current browser; signed-in users save them to their account. All users can move books between the two rows by drag-and-drop. Changing the design is Pro-only. Existing layouts that contain legacy extra shelves are displayed in the first row, preserving their books and relative order.
+
+| Method and path | Auth | Purpose / request | Success |
+|---|---|---|---|
+| `POST /api/library/design` | Required + Pro | JSON: `{ "design_id": "walnut" }`; allowed IDs: `walnut`, `botanical`, `ivory`, `nocturne`, `candlelight`. | `{ "design_id": "walnut" }` |
+| `POST /api/library/move` | Required | JSON: `{ "book_slugs": ["book-slug"], "shelf_id": 1 }`; shelf IDs are `1` and `2` for all users. | Moved count, target shelf, and the fixed shelf list. |
+
+Both endpoints enforce account ownership and the applicable entitlement server-side. Invalid input returns `400`, missing sign-in returns `401`, non-Pro design changes return `403`, and database unavailability returns `503`.
 
 ## Likes and progress
 

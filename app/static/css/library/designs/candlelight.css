@@ -1,0 +1,15 @@
+.bookshelf-page[data-library-design="candlelight"] {
+    --library-wood: #7a492e;
+    --library-wood-dark: #432719;
+    --library-wall: #47352c;
+    --library-shelf-text: #f6e9d5;
+}
+
+.bookshelf-page[data-library-design="candlelight"] .library-bookcase {
+    border-color: #876244;
+    background:
+        radial-gradient(ellipse at 50% 58%, rgb(245 181 104 / 0.17), transparent 48%),
+        linear-gradient(145deg, #514033, #30231e);
+    box-shadow: inset 0 0 1.2rem rgb(8 5 3 / 0.44), 0 0.7rem 1.5rem rgb(0 0 0 / 0.22);
+}
+

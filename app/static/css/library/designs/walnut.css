@@ -1,0 +1,13 @@
+.bookshelf-page[data-library-design="walnut"] {
+    --library-wood: #925a2f;
+    --library-wood-dark: #57351f;
+    --library-wall: #c99c6a;
+    --library-shelf-text: #342113;
+}
+
+.bookshelf-page[data-library-design="walnut"] .library-bookcase {
+    background:
+        repeating-linear-gradient(90deg, rgb(70 36 15 / 0.1) 0 1px, transparent 1px 4.5rem),
+        linear-gradient(135deg, #d4aa79, #b57b48 55%, #d1a472);
+}
+
