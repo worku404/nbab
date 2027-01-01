@@ -19,6 +19,8 @@
 | `POST /api/auth/register` | Public | JSON `{ "username": "...", "password": "..." }`; expects a session cookie in `Set-Cookie`. |
 | `POST /api/auth/login` | Public | Same request shape; starts the signed website session. |
 | `POST /api/auth/logout` | Optional session | Requests server logout, then always clears the local session cookie/username. |
+| `GET /api/mobile/v1/stats?lang=<am\|en>` | Signed-in account | Returns completed-chapter count, estimated reading seconds, and each chapter's latest completion timestamp. |
+| `POST /api/mobile/v1/stats/completions` | Signed-in account; book/chapter must be visible | Syncs `{ "book_slug", "chapter_id", "language", "completed_at" }`; completion time must be a timezone-aware ISO timestamp. |
 | `GET /api/bookmarks?lang=<am\|en>` | Signed-in Pro account | Loads saved chapters across all currently visible books, with localized book and chapter titles. |
 | `GET /api/mobile/v1/catalog?page=<n>&per_page=50&lang=<am\|en>` | Public catalog; signed-in viewer gets applicable private rows/state | Fetches pages until `has_more` is false. The server accepts `per_page` up to 50 and applies book visibility rules. |
 | `GET /api/mobile/v1/books/<slug>/manifest` | Public if visible; owner/admin can access applicable private books | Returns book summary, revision, and chapter entries, with ETag/conditional response support. |
@@ -49,6 +51,8 @@ The mobile catalog returns `api_version`, `books`, pagination fields, and `has_m
 
 A book manifest returns `api_version`, a `revision`, the `book` summary, and `chapters`. Each chapter entry includes `id`, `language`, `title`, label, word count, estimated reading seconds, and a `download_url`. The app uses the supplied URL instead of reconstructing it, and stores the manifest with its ETag.
 
+The stats endpoint returns `{ "api_version": 1, "completed_chapters": n, "estimated_reading_seconds": n, "activity": [{ "completed_at": "..." }] }`. Reading time is estimated from the selected language's current chapter word counts at 200 words per minute. Mobile completion uploads are queued locally while offline and retried while the app is active. The server stores the latest completion timestamp per account/book/chapter; local completions made before this sync was added cannot be backfilled with accurate dates.
+
 Chapter response content uses the website schema, including `body`; the Flutter cache stores that string as `body_markdown`. A request with an unchanged ETag can return `304 Not Modified`. The client can use `304` only when it already has a cached body/file; an empty cache plus `304` is treated as an error.
 
 ## Authentication and permission semantics
@@ -63,4 +67,4 @@ For uploads, the client sends bytes to the exact `upload_url` returned by Flask 
 
 ## Routes intentionally not used by the Flutter app
 
-The current client stores reading progress locally and does not call the website progress-write endpoints. The retired per-section narration route is not part of the current API contract.
+The current client stores reading position locally and syncs new completed chapters through the mobile stats routes. Partial scroll position is not synchronized. The retired per-section narration route is not part of the current API contract.

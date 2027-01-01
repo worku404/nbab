@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from app.services.book_repository import BookStatus
 
@@ -135,6 +136,75 @@ def test_mobile_catalog_and_manifest_reuse_private_book_access(app):
 def test_mobile_catalog_rejects_invalid_pagination(app):
     response = app.test_client().get("/api/mobile/v1/catalog?page=0&per_page=20")
     assert response.status_code == 400
+
+
+def test_mobile_stats_syncs_timestamped_completions_and_requires_auth(app):
+    client = app.test_client()
+    stats_url = "/api/mobile/v1/stats?lang=en"
+    completion_url = "/api/mobile/v1/stats/completions"
+    assert client.get(stats_url).status_code == 401
+
+    registration = client.post(
+        "/api/auth/register",
+        json={"username": "mobile_stats_reader", "password": "test-password"},
+    )
+    assert registration.status_code == 200
+
+    completed_at = datetime.now(timezone.utc) - timedelta(days=3)
+    sync_response = client.post(
+        completion_url,
+        json={
+            "book_slug": "the-48-laws-of-power",
+            "chapter_id": 1,
+            "language": "en",
+            "completed_at": completed_at.isoformat(),
+        },
+    )
+    assert sync_response.status_code == 200
+    assert sync_response.get_json()["synced"] is True
+
+    with app.app_context():
+        book = app.book_service.get_book(
+            "the-48-laws-of-power",
+            viewer_username="mobile_stats_reader",
+        )
+        word_count = app.book_service.get_chapter_word_count(book, 1, "en")
+    stats = client.get(stats_url)
+    assert stats.status_code == 200
+    assert stats.headers["Cache-Control"] == "private, no-store"
+    payload = stats.get_json()
+    assert payload["completed_chapters"] == 1
+    assert payload["estimated_reading_seconds"] == round(word_count * 60 / 200)
+    assert len(payload["activity"]) == 1
+    assert datetime.fromisoformat(
+        payload["activity"][0]["completed_at"]
+    ) == completed_at
+
+    older_sync = client.post(
+        completion_url,
+        json={
+            "book_slug": "the-48-laws-of-power",
+            "chapter_id": 1,
+            "language": "en",
+            "completed_at": (completed_at - timedelta(days=1)).isoformat(),
+        },
+    )
+    assert older_sync.status_code == 200
+    latest_stats = client.get(stats_url).get_json()
+    assert datetime.fromisoformat(
+        latest_stats["activity"][0]["completed_at"]
+    ) == completed_at
+
+    invalid_timestamp = client.post(
+        completion_url,
+        json={
+            "book_slug": "the-48-laws-of-power",
+            "chapter_id": 2,
+            "language": "en",
+            "completed_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+        },
+    )
+    assert invalid_timestamp.status_code == 400
 
 
 def test_mobile_app_config_is_optional_and_validates_announcement(app):

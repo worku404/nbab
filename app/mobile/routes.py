@@ -1,14 +1,31 @@
 import hashlib
 import json
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, jsonify, make_response, request, url_for
 
 from app.request_context import viewer_context
 from app.services.book_access import BookAccessPolicy
 from app.services import mobile_announcements
+from app.services.reading_stats import build_reading_stats
 
 bp = Blueprint('mobile', __name__)
+
+
+def _parse_completion_time(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        timestamp = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    if timestamp.tzinfo is None:
+        return None
+    timestamp = timestamp.astimezone(timezone.utc)
+    if timestamp > datetime.now(timezone.utc) + timedelta(minutes=5):
+        return None
+    return timestamp.replace(tzinfo=None).isoformat(sep=' ')
 
 
 def _book_summary(
@@ -41,6 +58,83 @@ def _book_summary(
             is_admin=is_admin,
         ),
     }
+
+
+@bp.route('/api/mobile/v1/stats')
+def reading_stats_api():
+    db_available, username, is_admin = viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Sign in required.', 'auth_required': True}), 401
+
+    language = request.args.get('lang') or request.cookies.get('lang') or 'am'
+    if language not in ('am', 'en'):
+        return jsonify({'error': 'lang must be am or en.'}), 400
+
+    stats = build_reading_stats(
+        current_app.user_service,
+        current_app.book_service,
+        username=username,
+        language=language,
+        is_admin=is_admin,
+    )
+    response = jsonify({'api_version': 1, **stats})
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@bp.route('/api/mobile/v1/stats/completions', methods=['POST'])
+def sync_reading_completion_api():
+    db_available, username, is_admin = viewer_context()
+    if not db_available:
+        return jsonify({'error': 'Database offline'}), 503
+    if not username:
+        return jsonify({'error': 'Sign in required.', 'auth_required': True}), 401
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'A JSON request body is required.'}), 400
+    slug = data.get('book_slug')
+    chapter_id = data.get('chapter_id')
+    language = data.get('language')
+    completed_at = _parse_completion_time(data.get('completed_at'))
+    if not isinstance(slug, str) or not slug.strip():
+        return jsonify({'error': 'book_slug is required.'}), 400
+    if isinstance(chapter_id, bool) or not isinstance(chapter_id, int) or chapter_id < 1:
+        return jsonify({'error': 'chapter_id must be a positive integer.'}), 400
+    if not isinstance(language, str) or language not in ('am', 'en'):
+        return jsonify({'error': 'language must be am or en.'}), 400
+    if completed_at is None:
+        return jsonify({'error': 'completed_at must be a valid, non-future ISO timestamp.'}), 400
+
+    book = current_app.book_service.get_book(
+        slug.strip(),
+        viewer_username=username,
+        is_admin=is_admin,
+    )
+    if not book:
+        return jsonify({'error': 'Book not found.'}), 404
+    if current_app.book_service.get_chapter_word_count(
+        book, chapter_id, language
+    ) is None:
+        return jsonify({'error': 'Chapter not found.'}), 404
+
+    saved = current_app.user_service.save_progress(
+        username,
+        chapter_id,
+        slug.strip(),
+        completed=True,
+        completed_at=completed_at,
+    )
+    if not saved:
+        return jsonify({'error': 'Failed to sync reading progress.'}), 500
+
+    return jsonify({
+        'book_slug': slug.strip(),
+        'chapter_id': chapter_id,
+        'synced': True,
+    })
 
 
 @bp.route('/api/mobile/v1/catalog')
