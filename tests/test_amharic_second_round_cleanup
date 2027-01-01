@@ -1,0 +1,280 @@
+"""Mocked tests verifying regex splitting, second-round cleanup, and GeminiFormatter wiring."""
+
+from __future__ import annotations
+
+import io
+import json
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+from worker.language_detection import LANGUAGE_AMHARIC
+from worker.providers.gemini.amharic_regex import (
+    has_foreign_chars,
+    split_sentences_lossless,
+)
+from worker.providers.gemini.client import GeminiFormatter
+from worker.providers.gemini.config import GeminiConfig
+from worker.providers.gemini.second_round_cleanup import SECOND_ROUND_CLEANUP_MODEL
+
+
+class _FakeHTTPResponse:
+    def __init__(self, text: str) -> None:
+        payload = {
+            "candidates": [
+                {
+                    "finishReason": "STOP",
+                    "content": {"parts": [{"text": text}]},
+                }
+            ]
+        }
+        self._raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    def read(self) -> bytes:
+        return self._raw
+
+    def __enter__(self) -> "_FakeHTTPResponse":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        return False
+
+
+class _ScriptedTransport:
+    """Mock urlopen that records requests and replays scripted responses/errors."""
+
+    def __init__(self, scripted_events: list[object]) -> None:
+        self._events = list(scripted_events)
+        self.calls: list[dict[str, object]] = []
+
+    def __call__(self, req, timeout=None):
+        body = json.loads(req.data.decode("utf-8"))
+        self.calls.append(
+            {
+                "url": req.full_url,
+                "api_key": req.get_header("X-goog-api-key"),
+                "timeout": timeout,
+                "body": body,
+            }
+        )
+        if not self._events:
+            raise AssertionError(f"Unexpected extra HTTP call to {req.full_url}")
+
+        event = self._events.pop(0)
+        if isinstance(event, Exception):
+            raise event
+        return _FakeHTTPResponse(str(event))
+
+
+def _make_config() -> GeminiConfig:
+    return GeminiConfig(
+        api_keys=("test-key-1", "test-key-2"),
+        api_key_names=("API1_KEY", "API2_KEY"),
+        model="gemini-3.5-flash-lite",
+        fallback_model="gemini-3.1-flash-lite",
+        max_retry_window_seconds=0,
+    )
+
+
+class TestAmharicSecondRoundCleanup(unittest.TestCase):
+    def test_lossless_split_and_max_chars_truncation(self) -> None:
+        sample = (
+            "መግቢያ 3.5 እና test.py።\n\n"
+            "“በዚህ ሰዓት እፎይታ አለኝ?” የ내면 ሁኔታዎን ይመልከቱ!\n"
+            "መጨረሻ ዓረፍተ ነገር፧"
+        )
+        tokens = split_sentences_lossless(sample, max_chars=500)
+        self.assertEqual("".join(tokens), sample)
+
+        # Oversized sentence with no sentence-ending punctuation
+        long_sentence = " ".join(["አማርኛ"] * 40)
+        capped_tokens = split_sentences_lossless(long_sentence, max_chars=30)
+        self.assertEqual("".join(capped_tokens), long_sentence)
+        for tok in capped_tokens:
+            if not tok.isspace():
+                self.assertLessEqual(len(tok), 30)
+
+    def test_foreign_char_detector(self) -> None:
+        self.assertTrue(has_foreign_chars("የ내면 ሁኔታዎን"))
+        self.assertTrue(has_foreign_chars("እ वारंवार (ብዙ ጊዜ)"))
+        self.assertTrue(has_foreign_chars("重要 ፋይል"))
+        self.assertTrue(has_foreign_chars("ሰላም ъжq"))
+
+        self.assertFalse(has_foreign_chars("ሰላም ዓለም። Python 3.12 # ርዕስ *ነጥብ*"))
+        self.assertFalse(has_foreign_chars("“እፎይታ አለኝ?” — 100% ✅"))
+
+    @patch("worker.providers.gemini.client.structured_chunk_messages")
+    def test_structured_chunk_two_round_surgical_cleanup(self, mock_messages) -> None:
+        mock_messages.return_value = ("sys-primary", "user-primary")
+
+        first_round_json = json.dumps(
+            {
+                "segments": [
+                    {
+                        "chapter_index": 1,
+                        "title": "ምዕራፍ 1",
+                        "source_start": "Original source quote 1",
+                        "markdown": "ይህ ንጹሕ የአማርኛ ጽሑፍ ነው።",
+                    },
+                    {
+                        "chapter_index": 2,
+                        "title": "ምዕራፍ 2",
+                        "source_start": "Original source quote 2",
+                        "markdown": (
+                            "የመጀመሪያ ዓረፍተ ነገር። "
+                            "በልምምድ የ내면 ሁኔታዎን ይከታተሉ።\n\n"
+                            "ሦስተኛ ንጹሕ ዓረፍተ ነገር።"
+                        ),
+                    },
+                ]
+            },
+            ensure_ascii=False,
+        )
+        # Simulate model echoing <<< >>> delimiters around the cleaned sentence
+        second_round_reply = "<<<\nበልምምድ የውስጥ ሁኔታዎን ይከታተሉ።\n>>>"
+
+        transport = _ScriptedTransport([first_round_json, second_round_reply])
+        formatter = GeminiFormatter(
+            config=_make_config(),
+            urlopen_fn=transport,
+            shuffle_fn=lambda items: None,
+            sleep_fn=lambda _: None,
+        )
+        formatter.set_prompt_context(LANGUAGE_AMHARIC, "mixed")
+
+        window = [SimpleNamespace(index=1, title="Ch 1"), SimpleNamespace(index=2, title="Ch 2")]
+        result = formatter.process_structured_chunk(
+            chunk_md="<!-- page 1 -->\nsource text",
+            open_index=1,
+            window_entries=window,
+            chunk_index=0,
+            total_chunks=1,
+        )
+
+        # Exactly 2 API calls: 1 primary + 1 cleanup for the single broken sentence
+        self.assertEqual(len(transport.calls), 2)
+        self.assertIn("models/gemini-3.5-flash-lite:generateContent", transport.calls[0]["url"])
+        self.assertIn(f"models/{SECOND_ROUND_CLEANUP_MODEL}:generateContent", transport.calls[1]["url"])
+
+        # Cleanup request received ONLY the broken sentence, not clean sentences
+        cleanup_user_text = transport.calls[1]["body"]["contents"][0]["parts"][0]["text"]
+        self.assertIn("የ내면", cleanup_user_text)
+        self.assertNotIn("የመጀመሪያ ዓረፍተ ነገር", cleanup_user_text)
+        self.assertNotIn("ሦስተኛ ንጹሕ ዓረፍተ ነገር", cleanup_user_text)
+
+        # Schema fields & clean content untouched; broken sentence surgically spliced back
+        self.assertEqual(result["segments"][0]["markdown"], "ይህ ንጹሕ የአማርኛ ጽሑፍ ነው።")
+        self.assertEqual(result["segments"][1]["chapter_index"], 2)
+        self.assertEqual(result["segments"][1]["source_start"], "Original source quote 2")
+        self.assertEqual(
+            result["segments"][1]["markdown"],
+            "የመጀመሪያ ዓረፍተ ነገር። በልምምድ የውስጥ ሁኔታዎን ይከታተሉ።\n\nሦስተኛ ንጹሕ ዓረፍተ ነገር።",
+        )
+
+    @patch("worker.providers.gemini.client.amharic_translation_part_messages")
+    def test_translate_chapter_part_two_round_cleanup(self, mock_messages) -> None:
+        mock_messages.return_value = ("sys-translate", "user-translate")
+
+        first_round_plain = (
+            "<<<TITLE_AM>>>የ내면 ሰላም<<<END_TITLE_AM>>>\n"
+            "መግቢያ።\n\n"
+            "እርስዎን እ वारंवार (ብዙ ጊዜ) እራስዎን ይጠይቁ።\n\n"
+            "መደምደሚያ።"
+        )
+        cleaned_body_sentence = "ራስዎን በተደጋጋሚ ይጠይቁ።"
+        cleaned_title = "የውስጥ ሰላም"
+
+        transport = _ScriptedTransport(
+            [first_round_plain, cleaned_body_sentence, cleaned_title]
+        )
+        formatter = GeminiFormatter(
+            config=_make_config(),
+            urlopen_fn=transport,
+            shuffle_fn=lambda items: None,
+            sleep_fn=lambda _: None,
+        )
+
+        part = SimpleNamespace(part_id="ch1_p1")
+        result = formatter.translate_chapter_part(part)
+
+        self.assertEqual(len(transport.calls), 3)
+        self.assertIn("models/gemini-3.5-flash-lite:generateContent", transport.calls[0]["url"])
+        self.assertIn(f"models/{SECOND_ROUND_CLEANUP_MODEL}:generateContent", transport.calls[1]["url"])
+        self.assertIn(f"models/{SECOND_ROUND_CLEANUP_MODEL}:generateContent", transport.calls[2]["url"])
+
+        self.assertEqual(result["title_am"], "የውስጥ ሰላም")
+        self.assertEqual(
+            result["translation"],
+            "መግቢያ።\n\nራስዎን በተደጋጋሚ ይጠይቁ።\n\nመደምደሚያ።",
+        )
+
+    @patch("worker.providers.gemini.client.structured_chunk_messages")
+    def test_clean_chunk_makes_zero_second_round_calls(self, mock_messages) -> None:
+        mock_messages.return_value = ("sys", "user")
+        clean_json = json.dumps(
+            {
+                "segments": [
+                    {
+                        "chapter_index": 1,
+                        "title": "ርዕስ",
+                        "source_start": "quote",
+                        "markdown": "ሙሉ በሙሉ ንጹሕ የአማርኛ ጽሑፍ።",
+                    }
+                ]
+            },
+            ensure_ascii=False,
+        )
+        transport = _ScriptedTransport([clean_json])
+        formatter = GeminiFormatter(
+            config=_make_config(),
+            urlopen_fn=transport,
+            shuffle_fn=lambda items: None,
+            sleep_fn=lambda _: None,
+        )
+        formatter.set_prompt_context(LANGUAGE_AMHARIC, "native")
+
+        result = formatter.process_structured_chunk(
+            chunk_md="text",
+            open_index=1,
+            window_entries=[SimpleNamespace(index=1, title="Ch 1")],
+            chunk_index=0,
+            total_chunks=1,
+        )
+
+        self.assertEqual(len(transport.calls), 1)
+        self.assertEqual(result["segments"][0]["markdown"], "ሙሉ በሙሉ ንጹሕ የአማርኛ ጽሑፍ።")
+
+    @patch("worker.providers.gemini.client.amharic_translation_part_messages")
+    def test_second_round_rotates_keys_on_503_strictly_on_flash_lite(
+        self, mock_messages
+    ) -> None:
+        mock_messages.return_value = ("sys", "user")
+        first_round_plain = "<<<TITLE_AM>>>ንጹሕ ርዕስ<<<END_TITLE_AM>>>\nየ내면 ሁኔታ።"
+        err_503 = HTTPError(
+            url="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent",
+            code=503,
+            msg="Service Unavailable",
+            hdrs={},
+            fp=io.BytesIO(b'{"error": {"message": "high demand"}}'),
+        )
+        transport = _ScriptedTransport([first_round_plain, err_503, "የውስጥ ሁኔታ።"])
+        formatter = GeminiFormatter(
+            config=_make_config(),
+            urlopen_fn=transport,
+            shuffle_fn=lambda items: None,
+            sleep_fn=lambda _: None,
+        )
+
+        result = formatter.translate_chapter_part(SimpleNamespace(part_id="ch2_p1"))
+
+        self.assertEqual(len(transport.calls), 3)
+        # Both cleanup attempts stayed strictly on gemini-3.1-flash-lite and rotated keys
+        self.assertIn(f"models/{SECOND_ROUND_CLEANUP_MODEL}:generateContent", transport.calls[1]["url"])
+        self.assertIn(f"models/{SECOND_ROUND_CLEANUP_MODEL}:generateContent", transport.calls[2]["url"])
+        self.assertNotEqual(transport.calls[1]["api_key"], transport.calls[2]["api_key"])
+        self.assertEqual(result["translation"], "የውስጥ ሁኔታ።")
+
+
+if __name__ == "__main__":
+    unittest.main()

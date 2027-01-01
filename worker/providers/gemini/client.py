@@ -18,6 +18,7 @@ from worker.chapters.chapter_contract import ChapterPart
 from worker.formatters.formatter_settings import PAGE_HINT_SLACK_PAGES
 from worker.formatters.segment_markers import parse_translated_chapter_part
 from worker.language_detection import LANGUAGE_AMHARIC, SUPPORTED_LANGUAGE_MODES
+
 from worker.prompts import (
     METADATA_SCHEMA,
     STRUCTURED_CHUNK_SCHEMA,
@@ -37,6 +38,7 @@ from worker.providers.gemini.errors import (
     build_aggregated_failure,
     parse_error_response,
 )
+from worker.providers.gemini.second_round_cleanup import AmharicSecondRoundCleaner
 from worker.providers.gemini.key_pool import GeminiKeyPool
 from worker.providers.json_utils import (
     parse_json_payload,
@@ -77,6 +79,7 @@ class GeminiFormatter:
         self._source_mode = "mixed"
         self._translate_to_amharic = False
         self._processing_mode = "standard"
+        self._second_round_cleaner = AmharicSecondRoundCleaner.from_formatter(self)
 
     @property
     def model(self) -> str:
@@ -87,10 +90,12 @@ class GeminiFormatter:
     ) -> None:
         """Set an optional observer for transient retries; never receives prompts or API keys."""
         self._retry_observer = observer
+        self._second_round_cleaner.set_retry_observer(observer)
 
     def set_cancel_check(self, cancel_check: Optional[Callable[[], None]]) -> None:
         """Set an optional callback invoked between cooldown slices to abort on user cancellation."""
         self._cancel_check = cancel_check
+        self._second_round_cleaner.set_cancel_check(cancel_check)
 
     def set_prompt_context(
         self,
@@ -648,10 +653,14 @@ class GeminiFormatter:
             semantic_attempt=request_attempt,
             system_instruction=system_instruction,
         )
-        return parse_translated_chapter_part(
+        parsed = parse_translated_chapter_part(
             raw,
             error_cls=GeminiMalformedResponseError,
             provider_name="Gemini",
+        )
+        return self._second_round_cleaner.clean_translated_chapter_part(
+            parsed,
+            part_id=part.part_id,
         )
 
     def process_structured_chunk(
@@ -722,4 +731,9 @@ class GeminiFormatter:
             total_chunks,
             len(parsed["segments"]),
         )
+        if self._language_mode == LANGUAGE_AMHARIC or self._translate_to_amharic:
+            parsed = self._second_round_cleaner.clean_structured_chunk_result(
+                parsed,
+                chunk_label=f"{chunk_index + 1}/{total_chunks}",
+            )
         return parsed
