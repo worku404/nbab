@@ -71,6 +71,7 @@ class _LibraryScreenState extends State<LibraryScreen>
   bool _inProgressOnly = false;
   bool _isPro = false;
   int _selectedTab = 0;
+  int _statsRefreshToken = 0;
   String? _error;
 
   @override
@@ -159,7 +160,12 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (!widget.api.isConfigured || widget.username == null) return;
     try {
       await widget.chapterEditService.syncPendingEdits(widget.accountId);
-      await _readingProgressSync.syncPendingCompletions(widget.accountId);
+      final syncedCount = await _readingProgressSync.syncPendingCompletions(
+        widget.accountId,
+      );
+      if (mounted && syncedCount > 0 && _selectedTab == 3) {
+        setState(() => _statsRefreshToken++);
+      }
     } on Exception catch (error) {
       if (!mounted) return;
       setState(() {
@@ -286,13 +292,24 @@ class _LibraryScreenState extends State<LibraryScreen>
       if (widget.username == null) return;
     }
     if (index == 3 && widget.username != null) {
-      try {
-        await _readingProgressSync.syncPendingCompletions(widget.accountId);
-      } on Exception catch (error) {
-        if (mounted) _showMessage(friendlyApiError(error, widget.language));
-      }
+      setState(() => _selectedTab = index);
+      unawaited(_syncStatsCompletions());
+      return;
     }
     if (mounted) setState(() => _selectedTab = index);
+  }
+
+  Future<void> _syncStatsCompletions() async {
+    try {
+      final syncedCount = await _readingProgressSync.syncPendingCompletions(
+        widget.accountId,
+      );
+      if (mounted && syncedCount > 0) {
+        setState(() => _statsRefreshToken++);
+      }
+    } on Exception catch (error) {
+      if (mounted) _showMessage(friendlyApiError(error, widget.language));
+    }
   }
 
   Future<void> _logout() async {
@@ -744,9 +761,12 @@ class _LibraryScreenState extends State<LibraryScreen>
                       ),
                 StatsScreen(
                   api: widget.api,
+                  database: widget.database,
+                  accountId: widget.accountId,
                   language: widget.language,
                   signedIn: widget.username != null,
                   active: _selectedTab == 3,
+                  refreshToken: _statsRefreshToken,
                   onSignIn: widget.onSignIn,
                 ),
               ],

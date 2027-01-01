@@ -6,24 +6,31 @@ import '../../app/app_theme.dart';
 import '../../core/api/api_error_message.dart';
 import '../../core/api/mobile_api_client.dart';
 import '../../core/stats/reading_stats_repository.dart';
+import '../../core/storage/reading_stats_store.dart';
 
 enum _StatsRange { day, week, month }
 
 class StatsScreen extends StatefulWidget {
   const StatsScreen({
     required this.api,
+    required this.database,
+    required this.accountId,
     required this.language,
     required this.signedIn,
     required this.active,
     required this.onSignIn,
+    this.refreshToken = 0,
     super.key,
   });
 
   final MobileApiClient api;
+  final ReadingStatsStore database;
+  final String accountId;
   final String language;
   final bool signedIn;
   final bool active;
   final Future<void> Function() onSignIn;
+  final int refreshToken;
 
   @override
   State<StatsScreen> createState() => _StatsScreenState();
@@ -32,7 +39,9 @@ class StatsScreen extends StatefulWidget {
 class _StatsScreenState extends State<StatsScreen> {
   ReadingStats? _stats;
   Object? _error;
+  Object? _localError;
   bool _loading = false;
+  int _loadGeneration = 0;
   _StatsRange _range = _StatsRange.month;
 
   @override
@@ -44,35 +53,68 @@ class _StatsScreenState extends State<StatsScreen> {
   @override
   void didUpdateWidget(covariant StatsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final shouldLoad = widget.active &&
+    final accountChanged = oldWidget.accountId != widget.accountId;
+    final languageChanged = oldWidget.language != widget.language;
+    final signedOut = oldWidget.signedIn && !widget.signedIn;
+    if (accountChanged || languageChanged || signedOut) {
+      _loadGeneration++;
+      _stats = null;
+      _error = null;
+      _localError = null;
+      _loading = false;
+    }
+    final shouldLoad =
+        widget.active &&
         widget.signedIn &&
         (!oldWidget.active ||
-            oldWidget.language != widget.language ||
-            oldWidget.signedIn != widget.signedIn);
+            accountChanged ||
+            languageChanged ||
+            oldWidget.signedIn != widget.signedIn ||
+            oldWidget.refreshToken != widget.refreshToken);
     if (shouldLoad) unawaited(_load());
-    if (oldWidget.signedIn && !widget.signedIn) {
-      setState(() {
-        _stats = null;
-        _error = null;
-        _loading = false;
-      });
-    }
   }
 
   Future<void> _load() async {
+    final generation = ++_loadGeneration;
     setState(() {
       _loading = true;
       _error = null;
+      _localError = null;
     });
+    final repository = ReadingStatsRepository(
+      api: widget.api,
+      localStore: widget.database,
+    );
+    ReadingStats? localStats;
     try {
-      final stats = await ReadingStatsRepository(api: widget.api).fetch(
+      localStats = await repository.fetchLocal(
+        widget.accountId,
         widget.language,
       );
-      if (mounted) setState(() => _stats = stats);
+      if (mounted && generation == _loadGeneration) {
+        setState(() => _stats = localStats);
+      }
     } on Exception catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted && generation == _loadGeneration) {
+        setState(() => _localError = error);
+      }
+    }
+    try {
+      final stats = await repository.fetch(widget.language);
+      if (mounted && generation == _loadGeneration) {
+        setState(() {
+          _stats = stats;
+          _localError = null;
+        });
+      }
+    } on Exception catch (error) {
+      if (mounted && generation == _loadGeneration) {
+        setState(() => _error = error);
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && generation == _loadGeneration) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -111,11 +153,15 @@ class _StatsScreenState extends State<StatsScreen> {
               height: 220,
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (_error != null && _stats == null)
-            _buildError(context)
+          else if ((_error != null || _localError != null) && _stats == null)
+            _buildError(context, _error ?? _localError!)
           else if (_stats != null) ...[
             if (_error != null) ...[
-              _buildError(context),
+              _buildError(context, _error!),
+              const SizedBox(height: 12),
+            ],
+            if (_stats!.isLocal) ...[
+              _buildOfflineNotice(context, _stats!),
               const SizedBox(height: 12),
             ],
             _buildSummary(context, _stats!),
@@ -158,15 +204,18 @@ class _StatsScreenState extends State<StatsScreen> {
     );
   }
 
-  Widget _buildError(BuildContext context) {
-    final message = _error is ApiException &&
-            (_error as ApiException).statusCode == 401
+  Widget _buildError(BuildContext context, Object error) {
+    final message = error is ApiException && error.statusCode == 401
         ? localized(
             widget.language,
             'Sign in again to load your stats.',
             'ስታቲስቲክስዎን ለማሳየት እንደገና ይግቡ።',
           )
-        : friendlyApiError(_error!, widget.language);
+        : friendlyApiError(
+            error,
+            widget.language,
+            hasCachedData: _stats != null,
+          );
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -174,8 +223,7 @@ class _StatsScreenState extends State<StatsScreen> {
           children: [
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 12),
-            if (_error is ApiException &&
-                (_error as ApiException).statusCode == 401)
+            if (error is ApiException && error.statusCode == 401)
               FilledButton(
                 onPressed: _signIn,
                 child: Text(localized(widget.language, 'Sign in', 'ይግቡ')),
@@ -195,6 +243,39 @@ class _StatsScreenState extends State<StatsScreen> {
   Future<void> _signIn() async {
     await widget.onSignIn();
     if (mounted && widget.signedIn && !_loading) await _load();
+  }
+
+  Widget _buildOfflineNotice(BuildContext context, ReadingStats stats) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final estimatedChapterCount =
+        stats.completedChapters - stats.chaptersWithoutDuration;
+    final message = localized(
+      widget.language,
+      'Offline copy: showing this device’s saved progress. The chart only includes completions with saved dates. Reading-time estimates are available for $estimatedChapterCount of ${stats.completedChapters} completed chapters with cached data.',
+      'ከመስመር ውጭ ቅጂ፦ በዚህ መሣሪያ የተቀመጠውን እድገት እያሳየ ነው። ገበታው የተቀመጠ ቀን ያላቸውን ማጠናቀቂያዎች ብቻ ያሳያል። የንባብ ጊዜ ግምት ከ${stats.completedChapters} ምዕራፎች ውስጥ ለ$estimatedChapterCount በተቀመጠ ውሂብ ይገኛል።',
+    );
+    return Card(
+      color: colors.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.cloud_off_rounded, color: colors.onSurfaceVariant),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildSummary(BuildContext context, ReadingStats stats) {
@@ -352,7 +433,9 @@ class _StatsScreenState extends State<StatsScreen> {
                                   decoration: BoxDecoration(
                                     color: bucket.isCurrent
                                         ? colors.tertiary
-                                        : colors.primary.withValues(alpha: 0.68),
+                                        : colors.primary.withValues(
+                                            alpha: 0.68,
+                                          ),
                                     borderRadius: const BorderRadius.vertical(
                                       top: Radius.circular(6),
                                     ),
@@ -450,7 +533,8 @@ class _StatsScreenState extends State<StatsScreen> {
           label: _weekdayLabel(date.weekday),
           longLabel: '${_weekdayLabel(date.weekday)} ${date.day}',
           count: count,
-          isCurrent: date.year == now.year &&
+          isCurrent:
+              date.year == now.year &&
               date.month == now.month &&
               date.day == now.day,
         );
@@ -488,12 +572,32 @@ class _StatsScreenState extends State<StatsScreen> {
 
   String _monthLabel(int month) {
     const en = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     const am = [
-      'ጃን', 'ፌብ', 'ማር', 'ኤፕ', 'ሜይ', 'ጁን',
-      'ጁላ', 'ኦገ', 'ሴፕ', 'ኦክት', 'ኖቬ', 'ዲሴ',
+      'ጃን',
+      'ፌብ',
+      'ማር',
+      'ኤፕ',
+      'ሜይ',
+      'ጁን',
+      'ጁላ',
+      'ኦገ',
+      'ሴፕ',
+      'ኦክት',
+      'ኖቬ',
+      'ዲሴ',
     ];
     return (widget.language == 'en' ? en : am)[month - 1];
   }

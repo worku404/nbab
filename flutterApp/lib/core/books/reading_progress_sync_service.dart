@@ -8,11 +8,12 @@ class ReadingProgressSyncService {
   final LocalDatabase database;
   bool _syncing = false;
 
-  Future<void> syncPendingCompletions(String accountId) async {
-    if (_syncing || !api.isConfigured) return;
+  Future<int> syncPendingCompletions(String accountId) async {
+    if (_syncing || !api.isConfigured) return 0;
     _syncing = true;
     try {
       final completions = await database.getPendingReadingCompletions(accountId);
+      var syncedCount = 0;
       for (final completion in completions) {
         final slug = completion['book_slug'] as String;
         final chapterId = completion['chapter_id'] as int;
@@ -29,7 +30,9 @@ class ReadingProgressSyncService {
           chapterId: chapterId,
           language: language,
         );
+        syncedCount++;
       }
+      return syncedCount;
     } finally {
       _syncing = false;
     }

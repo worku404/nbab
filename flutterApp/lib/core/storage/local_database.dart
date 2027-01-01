@@ -4,7 +4,9 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
-class LocalDatabase {
+import 'reading_stats_store.dart';
+
+class LocalDatabase implements ReadingStatsStore {
   LocalDatabase._(this._database);
 
   final Database _database;
@@ -14,7 +16,7 @@ class LocalDatabase {
     final databasePath = p.join(appDirectory.path, 'nebab_offline.db');
     final database = await openDatabase(
       databasePath,
-      version: 7,
+      version: 8,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -41,6 +43,15 @@ class LocalDatabase {
         }
         if (oldVersion < 7) {
           await _createPendingReadingCompletions(db);
+        }
+        if (oldVersion < 8) {
+          await _createReadingCompletionHistory(db);
+          await db.execute('''
+            INSERT OR IGNORE INTO reading_completion_history
+              (account_id, book_slug, chapter_id, language, completed_at)
+            SELECT account_id, book_slug, chapter_id, language, completed_at
+            FROM pending_reading_completions
+          ''');
         }
       },
       onCreate: (db, version) async {
@@ -85,6 +96,7 @@ class LocalDatabase {
           )
         ''');
         await _createPendingReadingCompletions(db);
+        await _createReadingCompletionHistory(db);
         await db.execute('''
           CREATE TABLE pending_mutations (
             mutation_id TEXT PRIMARY KEY,
@@ -189,6 +201,25 @@ class LocalDatabase {
     await db.execute(
       'CREATE INDEX idx_pending_reading_completions_account '
       'ON pending_reading_completions(account_id, completed_at)',
+    );
+  }
+
+  static Future<void> _createReadingCompletionHistory(
+    DatabaseExecutor db,
+  ) async {
+    await db.execute('''
+      CREATE TABLE reading_completion_history (
+        account_id TEXT NOT NULL,
+        book_slug TEXT NOT NULL,
+        chapter_id INTEGER NOT NULL,
+        language TEXT NOT NULL,
+        completed_at TEXT NOT NULL,
+        PRIMARY KEY (account_id, book_slug, chapter_id, language)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX idx_reading_completion_history_account '
+      'ON reading_completion_history(account_id, completed_at)',
     );
   }
 
@@ -651,6 +682,71 @@ class LocalDatabase {
         .toList(growable: false);
   }
 
+  @override
+  Future<List<Map<String, dynamic>>> getReadingProgressForStats(
+    String accountId,
+  ) async {
+    final rows = await _database.query(
+      'reading_progress',
+      where: 'account_id = ?',
+      whereArgs: [accountId],
+    );
+    return rows
+        .map(
+          (row) => {
+            ...row,
+            'completed_chapters': (jsonDecode(
+              row['completed_chapters_json']! as String,
+            ) as List<dynamic>).map((value) => value as int).toSet(),
+          },
+        )
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getReadingCompletionHistoryForStats(
+    String accountId,
+  ) => _database.query(
+    'reading_completion_history',
+    where: 'account_id = ?',
+    whereArgs: [accountId],
+    orderBy: 'completed_at ASC',
+  );
+
+  @override
+  Future<List<Map<String, dynamic>>> getCachedChapterDurationsForStats(
+    String accountId,
+  ) => _database.query(
+    'chapters',
+    columns: ['book_slug', 'chapter_id', 'language', 'reading_seconds'],
+    where: 'account_id = ?',
+    whereArgs: [accountId],
+  );
+
+  @override
+  Future<List<Map<String, dynamic>>> getCachedBooksForStats(
+    String accountId,
+  ) async {
+    final rows = await _database.query(
+      'books',
+      columns: ['slug', 'metadata_json', 'manifest_json'],
+      where: 'account_id = ?',
+      whereArgs: [accountId],
+    );
+    return rows
+        .map((row) {
+          final metadata = jsonDecode(
+            row['metadata_json']! as String,
+          ) as Map<String, dynamic>;
+          final manifest = jsonDecode(row['manifest_json']! as String);
+          if (manifest is! Map<String, dynamic>) {
+            throw const FormatException('Cached book manifest is invalid.');
+          }
+          return {...metadata, 'slug': row['slug'], 'manifest': manifest};
+        })
+        .toList(growable: false);
+  }
+
   Future<void> saveProgress({
     required String accountId,
     required String slug,
@@ -672,13 +768,23 @@ class LocalDatabase {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
 
     if (completionAt != null) {
-      await txn.insert('pending_reading_completions', {
+      final completion = {
         'account_id': accountId,
         'book_slug': slug,
         'chapter_id': lastChapterId,
         'language': language,
         'completed_at': completionAt.toUtc().toIso8601String(),
-      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      };
+      await txn.insert(
+        'reading_completion_history',
+        completion,
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+      await txn.insert(
+        'pending_reading_completions',
+        completion,
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
     }
   });
 
