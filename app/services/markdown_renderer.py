@@ -29,10 +29,12 @@ ALLOWED_ATTRIBUTES = {
     "div": ["class", "id"],
 }
 
-CALLOUT_REGEX = re.compile(
-    r'>\s*\[\!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\n((?:>.*(?:\n|$))*)',
-    re.IGNORECASE
+CALLOUT_HEADING_RE = re.compile(
+    r'^ {0,3}(?:>[ \t]*)?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]'
+    r'(?:[+-])?(?:[ \t]+(.*))?[ \t]*$',
+    re.IGNORECASE,
 )
+_FENCE_OPEN_RE = re.compile(r'^[ ]{0,3}(`{3,}|~{3,})')
 
 
 class StrikethroughExtension(md.Extension):
@@ -43,28 +45,6 @@ class StrikethroughExtension(md.Extension):
         md_instance.inlinePatterns.register(
             SimpleTagInlineProcessor(pattern, 'del'), 'strikethrough', 175
         )
-
-
-def preconvert_callouts(text: str) -> str:
-    """Converts multi-line GitHub-style callout blockquotes before markdown parsing."""
-    def replace_callout(match: re.Match) -> str:
-        c_type = match.group(1).lower()
-        c_title = match.group(1).upper()
-        clean_lines = [
-            line[2:] if line.startswith("> ") else line[1:] if line.startswith(">") else line
-            for line in match.group(2).splitlines()
-        ]
-        body = "\n".join(clean_lines)
-        return (
-            f'<blockquote class="callout callout-{c_type}" markdown="1">\n'
-            f'<p class="callout-title callout-title-{c_type}">{c_title}</p>\n\n'
-            f'{body}\n</blockquote>\n'
-        )
-
-    return CALLOUT_REGEX.sub(replace_callout, text)
-
-
-_FENCE_OPEN_RE = re.compile(r'^[ ]{0,3}(`{3,}|~{3,})')
 
 
 def _strip_blockquote_prefix(line: str) -> str:
@@ -78,6 +58,128 @@ def _strip_blockquote_prefix(line: str) -> str:
 def _is_blockquote_line(line: str) -> bool:
     stripped = line.lstrip(' ')
     return len(line) - len(stripped) <= 3 and stripped.startswith('>')
+
+
+def _fence_open(line: str) -> tuple[str, int] | None:
+    match = _FENCE_OPEN_RE.match(line)
+    if match is None:
+        return None
+    marker = match.group(1)
+    return marker[0], len(marker)
+
+
+def _fence_closes(line: str, fence_char: str, fence_length: int) -> bool:
+    match = re.fullmatch(r' {0,3}(`+|~+)[ \t]*', line)
+    return bool(
+        match
+        and match.group(1)[0] == fence_char
+        and len(match.group(1)) >= fence_length
+    )
+
+
+def preconvert_callouts(text: str) -> str:
+    """Convert callouts one at a time, without interpreting fenced-code examples."""
+    lines = text.splitlines()
+    output: list[str] = []
+    index = 0
+    fence_char = ""
+    fence_length = 0
+    fence_is_quoted = False
+
+    while index < len(lines):
+        line = lines[index]
+        fence_line = (
+            _strip_blockquote_prefix(line)
+            if _is_blockquote_line(line)
+            else line
+        )
+        if fence_char:
+            closing_line = (
+                _strip_blockquote_prefix(line)
+                if fence_is_quoted and _is_blockquote_line(line)
+                else line
+            )
+            if _fence_closes(closing_line, fence_char, fence_length):
+                fence_char = ""
+                fence_length = 0
+                fence_is_quoted = False
+            output.append(line)
+            index += 1
+            continue
+
+        opened = _fence_open(fence_line)
+        if opened:
+            fence_char, fence_length = opened
+            fence_is_quoted = _is_blockquote_line(line)
+            output.append(line)
+            index += 1
+            continue
+
+        heading = CALLOUT_HEADING_RE.fullmatch(line)
+        if heading is None:
+            output.append(line)
+            index += 1
+            continue
+
+        callout_type = heading.group(1).lower()
+        body_lines: list[str] = []
+        inline_body = (heading.group(2) or "").rstrip()
+        if inline_body:
+            body_lines.append(inline_body)
+
+        next_index = index + 1
+        body_fence_char = ""
+        body_fence_length = 0
+        while next_index < len(lines):
+            candidate = lines[next_index]
+            if body_fence_char:
+                if not _is_blockquote_line(candidate):
+                    break
+                body_line = _strip_blockquote_prefix(candidate)
+                if _fence_closes(body_line, body_fence_char, body_fence_length):
+                    body_fence_char = ""
+                    body_fence_length = 0
+                body_lines.append(body_line)
+                next_index += 1
+                continue
+
+            if CALLOUT_HEADING_RE.fullmatch(candidate):
+                break
+            if _is_blockquote_line(candidate):
+                body_line = _strip_blockquote_prefix(candidate)
+                opened_body_fence = _fence_open(body_line)
+                if opened_body_fence:
+                    body_fence_char, body_fence_length = opened_body_fence
+                body_lines.append(body_line)
+                next_index += 1
+                continue
+            if (
+                not candidate.strip()
+                and next_index + 1 < len(lines)
+                and _is_blockquote_line(lines[next_index + 1])
+            ):
+                body_lines.append("")
+                next_index += 1
+                continue
+            break
+
+        body = "\n".join(body_lines).strip()
+        title = callout_type.upper()
+        output.extend(
+            [
+                f'<blockquote class="callout callout-{callout_type}" markdown="1">',
+                f'<p class="callout-title callout-title-{callout_type}">{title}</p>',
+            ]
+        )
+        if body:
+            output.extend(["", body])
+        output.extend(["</blockquote>", ""])
+        index = next_index
+
+    converted = "\n".join(output)
+    if text.endswith("\n") and converted:
+        converted += "\n"
+    return converted
 
 
 def _contains_fenced_code(lines: list[str]) -> bool:

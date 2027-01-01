@@ -61,6 +61,46 @@ After the callouts.
     expect(blocks.single.markdown, contains('[!NOTE]'));
   });
 
+  test('splits adjacent callouts and removes OCR sidecars outside code', () {
+    final blocks = splitMarkdownCallouts('''
+> [!TIP] Practical advice.
+> Keep this short.
+> [!note]+ More context.
+> This is the note body.
+> *OCR (conf 61.6):* ee / eee / ee / ce
+
+```markdown
+> *OCR (conf 61.6):* keep this code example
+> [!WARNING]
+```
+
+> ```markdown
+> *OCR (conf 61.6):* keep quoted code example
+> [!CAUTION]
+> ```
+''');
+    final callouts = blocks
+        .where((block) => block.calloutType != null)
+        .toList();
+    final normalMarkdown = blocks
+        .where((block) => block.calloutType == null)
+        .map((block) => block.markdown)
+        .join(' ');
+
+    expect(callouts.map((block) => block.calloutType).toList(), ['TIP', 'NOTE']);
+    expect(callouts[0].markdown, contains('Practical advice.'));
+    expect(callouts[0].markdown, contains('Keep this short.'));
+    expect(callouts[1].markdown, 'This is the note body.');
+    expect(normalMarkdown, isNot(contains('ee / eee / ee / ce')));
+    expect(normalMarkdown, contains('OCR (conf 61.6):* keep this code example'));
+    expect(normalMarkdown, contains('[!WARNING]'));
+    expect(
+      normalMarkdown,
+      contains('OCR (conf 61.6):* keep quoted code example'),
+    );
+    expect(normalMarkdown, contains('[!CAUTION]'));
+  });
+
   testWidgets('callout card styles warning and caution labels', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

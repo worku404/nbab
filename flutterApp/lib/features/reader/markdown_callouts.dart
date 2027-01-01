@@ -9,18 +9,75 @@ class MarkdownContentBlock {
   final String markdown;
 }
 
-List<MarkdownContentBlock> splitMarkdownCallouts(String markdown) {
+final _calloutHeadingPattern = RegExp(
+  r'^ {0,3}(?:>[ \t]*)?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]'
+  r'(?:[+-])?(?:[ \t]+(.*))?[ \t]*$',
+  caseSensitive: false,
+);
+final _ocrSidecarPattern = RegExp(
+  r'^ {0,3}(?:>[ \t]*)+\*{0,2}OCR[ \t]*\([ \t]*conf[ \t]+'
+  r'\d+(?:\.\d+)?%?[ \t]*\):\*{0,2}.*$',
+  caseSensitive: false,
+);
+final _fenceOpenPattern = RegExp(r'^ {0,3}(`{3,}|~{3,})');
+final _fenceClosePattern = RegExp(r'^ {0,3}(`+|~+)[ \t]*$');
+final _quotePattern = RegExp(r'^ {0,3}>[ \t]?(.*)$');
+
+({String character, int length})? _openedFence(String line) {
+  final match = _fenceOpenPattern.firstMatch(line);
+  if (match == null) return null;
+  final marker = match.group(1)!;
+  return (character: marker[0], length: marker.length);
+}
+
+bool _closesFence(String line, String character, int length) {
+  final match = _fenceClosePattern.firstMatch(line);
+  if (match == null) return false;
+  final marker = match.group(1)!;
+  return marker[0] == character && marker.length >= length;
+}
+
+String _stripOcrSidecarLines(String markdown) {
   final lines = markdown.split('\n');
-  final blocks = <MarkdownContentBlock>[];
-  final normalLines = <String>[];
-  final fencePattern = RegExp(r'^ {0,3}(`{3,}|~{3,})');
-  final calloutPattern = RegExp(
-    r'^ {0,3}(?:>[ \t]*)?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:[+-])?(?:[ \t]+(.*))?[ \t]*$',
-    caseSensitive: false,
-  );
-  final quotePattern = RegExp(r'^ {0,3}>[ \t]?(.*)$');
+  final keptLines = <String>[];
   var fenceCharacter = '';
   var fenceLength = 0;
+  var fenceIsQuoted = false;
+
+  for (final line in lines) {
+    final quote = _quotePattern.firstMatch(line);
+    final fenceLine = quote?.group(1) ?? line;
+    if (fenceCharacter.isNotEmpty) {
+      final closingLine = fenceIsQuoted ? fenceLine : line;
+      if (_closesFence(closingLine, fenceCharacter, fenceLength)) {
+        fenceCharacter = '';
+        fenceLength = 0;
+        fenceIsQuoted = false;
+      }
+      keptLines.add(line);
+      continue;
+    }
+
+    final opened = _openedFence(fenceLine);
+    if (opened != null) {
+      fenceCharacter = opened.character;
+      fenceLength = opened.length;
+      fenceIsQuoted = quote != null;
+      keptLines.add(line);
+    } else if (!_ocrSidecarPattern.hasMatch(line)) {
+      keptLines.add(line);
+    }
+  }
+  return keptLines.join('\n');
+}
+
+List<MarkdownContentBlock> splitMarkdownCallouts(String markdown) {
+  final lines = _stripOcrSidecarLines(markdown).split('\n');
+  final blocks = <MarkdownContentBlock>[];
+  final normalLines = <String>[];
+  var fenceCharacter = '';
+  var fenceLength = 0;
+  var fenceIsQuoted = false;
 
   void flushNormalLines() {
     if (normalLines.any((line) => line.trim().isNotEmpty)) {
@@ -31,25 +88,29 @@ List<MarkdownContentBlock> splitMarkdownCallouts(String markdown) {
 
   for (var index = 0; index < lines.length; index++) {
     final line = lines[index];
-    final fence = fencePattern.firstMatch(line);
-    if (fence != null) {
-      final marker = fence.group(1)!;
-      if (fenceCharacter.isEmpty) {
-        fenceCharacter = marker[0];
-        fenceLength = marker.length;
-      } else if (marker[0] == fenceCharacter && marker.length >= fenceLength) {
+    final quote = _quotePattern.firstMatch(line);
+    final fenceLine = quote?.group(1) ?? line;
+    if (fenceCharacter.isNotEmpty) {
+      final closingLine = fenceIsQuoted ? fenceLine : line;
+      if (_closesFence(closingLine, fenceCharacter, fenceLength)) {
         fenceCharacter = '';
         fenceLength = 0;
+        fenceIsQuoted = false;
       }
       normalLines.add(line);
       continue;
     }
-    if (fenceCharacter.isNotEmpty) {
+
+    final opened = _openedFence(fenceLine);
+    if (opened != null) {
+      fenceCharacter = opened.character;
+      fenceLength = opened.length;
+      fenceIsQuoted = quote != null;
       normalLines.add(line);
       continue;
     }
 
-    final heading = calloutPattern.firstMatch(line);
+    final heading = _calloutHeadingPattern.firstMatch(line);
     if (heading == null) {
       normalLines.add(line);
       continue;
@@ -61,17 +122,38 @@ List<MarkdownContentBlock> splitMarkdownCallouts(String markdown) {
     if (inlineBody.isNotEmpty) bodyLines.add(inlineBody);
 
     var next = index + 1;
+    var bodyFenceCharacter = '';
+    var bodyFenceLength = 0;
     while (next < lines.length) {
-      if (calloutPattern.hasMatch(lines[next])) break;
-      final quote = quotePattern.firstMatch(lines[next]);
-      if (quote != null) {
-        bodyLines.add(quote.group(1)!);
+      final candidate = lines[next];
+      final candidateQuote = _quotePattern.firstMatch(candidate);
+      if (bodyFenceCharacter.isNotEmpty) {
+        if (candidateQuote == null) break;
+        final bodyLine = candidateQuote.group(1)!;
+        if (_closesFence(bodyLine, bodyFenceCharacter, bodyFenceLength)) {
+          bodyFenceCharacter = '';
+          bodyFenceLength = 0;
+        }
+        bodyLines.add(bodyLine);
         next++;
         continue;
       }
-      if (lines[next].trim().isEmpty &&
+
+      if (_calloutHeadingPattern.hasMatch(candidate)) break;
+      if (candidateQuote != null) {
+        final bodyLine = candidateQuote.group(1)!;
+        final bodyFence = _openedFence(bodyLine);
+        if (bodyFence != null) {
+          bodyFenceCharacter = bodyFence.character;
+          bodyFenceLength = bodyFence.length;
+        }
+        bodyLines.add(bodyLine);
+        next++;
+        continue;
+      }
+      if (candidate.trim().isEmpty &&
           next + 1 < lines.length &&
-          quotePattern.hasMatch(lines[next + 1])) {
+          _quotePattern.hasMatch(lines[next + 1])) {
         bodyLines.add('');
         next++;
         continue;

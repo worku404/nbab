@@ -29,6 +29,33 @@ def test_markdown_renderer_callouts_details_and_strikethrough():
     assert "<strong>Answer:</strong>" in html
 
 
+def test_markdown_renderer_converts_adjacent_callouts_and_skips_fenced_examples():
+    source = (
+        "> [!TIP] Practical advice.\n"
+        "> Keep this short.\n"
+        "> [!note]+ More context.\n"
+        "> This is the note body.\n\n"
+        "```markdown\n"
+        "> [!WARNING]\n"
+        "> This is an example, not a callout.\n"
+        "```\n"
+        "> ```markdown\n"
+        "> [!CAUTION]\n"
+        "> ```\n"
+    )
+
+    html = str(render_markdown(source))
+
+    assert html.count('class="callout callout-tip"') == 1
+    assert html.count('class="callout callout-note"') == 1
+    assert 'class="callout-title callout-title-tip">TIP</p>' in html
+    assert 'class="callout-title callout-title-note">NOTE</p>' in html
+    assert "[!WARNING]" in html
+    assert "[!CAUTION]" in html
+    assert 'class="callout callout-warning"' not in html
+    assert 'class="callout callout-caution"' not in html
+
+
 def test_markdown_renderer_rejects_none_and_strips_script():
     with pytest.raises(ValueError, match="cannot be None"):
         render_markdown(None)

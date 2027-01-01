@@ -2131,7 +2131,6 @@ def _compute_cross_page_overrides(pages, cfg) -> dict[tuple[int, int], str]:
 def to_markdown(pages, cfg):
     out = []
     overrides = _compute_cross_page_overrides(pages, cfg)
-    inline_ocr = lambda o: " / ".join(ln for ln in o["text"].splitlines() if ln.strip())
 
     for pi, pg in enumerate(pages):
         out.append(f"\n<!-- page {pg['page']} -->\n")
@@ -2175,20 +2174,15 @@ def to_markdown(pages, cfg):
                         chunk = f"![{e['role']} p{pg['page']}]({e['file']})\n\n" + e["ocr"]["text"]
                 else:
                     chunk = f"![{e['role']} p{pg['page']}]({e['file']})"
-                    if e.get("ocr"):
-                        chunk += "\n\n> *OCR (conf {conf}):* {t}".format(
-                            conf=e["ocr"]["conf"], t=inline_ocr(e["ocr"])
-                        )
                     if e.get("scan") and e.get("ocr_incomplete"):
                         chunk = (
                             f"<!-- OCR incomplete on PDF page {pg['page']}; source scan retained for review -->\n"
                             + chunk
                         )
-                    for o in e.get("ocr_parts") or []:
-                        chunk += "\n\n> *OCR (conf {conf}):* {t}".format(conf=o["conf"], t=inline_ocr(o))
-                    if e.get("inner_text"):
+                    inner_text = e.get("inner_text")
+                    if inner_text:
                         chunk += "\n\n> *Text in figure:* " + " / ".join(
-                            t.replace("\n", " ") for t in e["inner_text"]
+                            t.replace("\n", " ") for t in inner_text
                         )
             if q and chunk:
                 same_run = (
