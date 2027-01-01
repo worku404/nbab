@@ -26,7 +26,7 @@ flutter run --dart-define=API_BASE_URL=https://your-backend.example
 - Local-first chapter edits for books the signed-in user is allowed to edit. Changed server content is saved as a local version before the local edit is applied.
 - PDF selection/validation, a persistent local queue, direct upload using a short-lived URL returned by Flask, job status/retry/cancel, and automatic caching of a processed book.
 
-Reading progress is stored locally by this client and is not synchronized to the website's progress API. Signing out clears the session but leaves account-keyed downloads and progress on the device. SQLite and downloaded files are app-private but are not encrypted by an app-level database encryption layer.
+Reading position is stored locally. New signed-in chapter completions are queued offline and synchronized to the website so stats are available across devices. Completion dates for local chapters completed before this sync was added cannot be reconstructed. Signing out clears the session but leaves account-keyed downloads and progress on the device. SQLite and downloaded files are app-private but are not encrypted by an app-level database encryption layer.
 
 ## Boundaries and limitations
 

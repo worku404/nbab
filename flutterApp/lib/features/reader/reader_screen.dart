@@ -1324,6 +1324,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     final completed = previous?['completed_chapters'] is Set<int>
         ? Set<int>.from(previous!['completed_chapters'] as Set<int>)
         : <int>{};
+    final newlyCompleted = fraction >= 0.98 && !completed.contains(id);
     if (fraction >= 0.98) completed.add(id);
     await widget.database.saveProgress(
       accountId: widget.accountId,
@@ -1332,6 +1333,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       lastChapterId: id,
       scrollFraction: fraction,
       completedChapters: completed,
+      completionAt: newlyCompleted && widget.username != null
+          ? DateTime.now().toUtc()
+          : null,
     );
     if (fraction >= 0.98 &&
         mounted &&

@@ -9,10 +9,12 @@ import '../../core/api/mobile_api_client.dart';
 import '../../core/books/bookmark_repository.dart';
 import '../../core/books/book_repository.dart';
 import '../../core/books/chapter_edit_service.dart';
+import '../../core/books/reading_progress_sync_service.dart';
 import '../../core/pro/pro_feature_repository.dart';
 import '../../core/storage/local_database.dart';
 import '../reader/edit_chapter_screen.dart';
 import '../reader/reader_screen.dart';
+import '../stats/stats_screen.dart';
 import '../upload/pdf_upload_service.dart';
 import '../upload/upload_screen.dart';
 import 'book_card.dart';
@@ -58,6 +60,7 @@ class LibraryScreen extends StatefulWidget {
 class _LibraryScreenState extends State<LibraryScreen>
     with WidgetsBindingObserver {
   late final BookRepository _repository;
+  late final ReadingProgressSyncService _readingProgressSync;
   final TextEditingController _searchController = TextEditingController();
   Timer? _editSyncTimer;
   Timer? _catalogRefreshTimer;
@@ -75,6 +78,10 @@ class _LibraryScreenState extends State<LibraryScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _repository = BookRepository(api: widget.api, database: widget.database);
+    _readingProgressSync = ReadingProgressSyncService(
+      api: widget.api,
+      database: widget.database,
+    );
     _searchController.addListener(_onSearchChanged);
     _initialize();
     _editSyncTimer = Timer.periodic(
@@ -152,6 +159,7 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (!widget.api.isConfigured || widget.username == null) return;
     try {
       await widget.chapterEditService.syncPendingEdits(widget.accountId);
+      await _readingProgressSync.syncPendingCompletions(widget.accountId);
     } on Exception catch (error) {
       if (!mounted) return;
       setState(() {
@@ -276,6 +284,13 @@ class _LibraryScreenState extends State<LibraryScreen>
       await widget.onSignIn();
       if (!mounted) return;
       if (widget.username == null) return;
+    }
+    if (index == 3 && widget.username != null) {
+      try {
+        await _readingProgressSync.syncPendingCompletions(widget.accountId);
+      } on Exception catch (error) {
+        if (mounted) _showMessage(friendlyApiError(error, widget.language));
+      }
     }
     if (mounted) setState(() => _selectedTab = index);
   }
@@ -727,7 +742,13 @@ class _LibraryScreenState extends State<LibraryScreen>
                         embedded: true,
                         onOpenDraftChapter: _openDraftChapter,
                       ),
-                _buildStatsScreen(),
+                StatsScreen(
+                  api: widget.api,
+                  language: widget.language,
+                  signedIn: widget.username != null,
+                  active: _selectedTab == 3,
+                  onSignIn: widget.onSignIn,
+                ),
               ],
             ),
           ),
@@ -759,59 +780,6 @@ class _LibraryScreenState extends State<LibraryScreen>
     await launchUrl(
       widget.api.resolveUri('/admin'),
       mode: LaunchMode.externalApplication,
-    );
-  }
-
-  Widget _buildStatsScreen() {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircleAvatar(
-              radius: 28,
-              backgroundColor: colors.surfaceContainerHighest,
-              child: Icon(
-                Icons.bar_chart_rounded,
-                size: 28,
-                color: colors.primary,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              localized(
-                widget.language,
-                'Stats coming soon',
-                'ስታቲስቲክስ በቅርቡ ይመጣል',
-              ),
-              style: theme.textTheme.titleLarge,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              localized(
-                widget.language,
-                'Your reading progress and insights will appear here.',
-                'የንባብ ሂደትዎ እና ስታቲስቲክስ እዚህ ይታያል።',
-              ),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 18),
-            FilledButton.tonal(
-              onPressed: () => _selectTab(1),
-              child: Text(
-                localized(widget.language, 'Browse Library', 'ወደ መጻሕፍት ሂድ'),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 

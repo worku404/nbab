@@ -14,7 +14,7 @@ class LocalDatabase {
     final databasePath = p.join(appDirectory.path, 'nebab_offline.db');
     final database = await openDatabase(
       databasePath,
-      version: 6,
+      version: 7,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -38,6 +38,9 @@ class LocalDatabase {
           await db.execute(
             "ALTER TABLE pending_pdf_uploads ADD COLUMN processing_mode TEXT NOT NULL DEFAULT 'standard'",
           );
+        }
+        if (oldVersion < 7) {
+          await _createPendingReadingCompletions(db);
         }
       },
       onCreate: (db, version) async {
@@ -81,6 +84,7 @@ class LocalDatabase {
             PRIMARY KEY (account_id, book_slug, language)
           )
         ''');
+        await _createPendingReadingCompletions(db);
         await db.execute('''
           CREATE TABLE pending_mutations (
             mutation_id TEXT PRIMARY KEY,
@@ -166,6 +170,25 @@ class LocalDatabase {
     await db.execute(
       'CREATE INDEX idx_pdf_uploads_account_state '
       'ON pending_pdf_uploads(account_id, state, created_at)',
+    );
+  }
+
+  static Future<void> _createPendingReadingCompletions(
+    DatabaseExecutor db,
+  ) async {
+    await db.execute('''
+      CREATE TABLE pending_reading_completions (
+        account_id TEXT NOT NULL,
+        book_slug TEXT NOT NULL,
+        chapter_id INTEGER NOT NULL,
+        language TEXT NOT NULL,
+        completed_at TEXT NOT NULL,
+        PRIMARY KEY (account_id, book_slug, chapter_id, language)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX idx_pending_reading_completions_account '
+      'ON pending_reading_completions(account_id, completed_at)',
     );
   }
 
@@ -635,17 +658,50 @@ class LocalDatabase {
     required int lastChapterId,
     required double scrollFraction,
     required Set<int> completedChapters,
-  }) async {
-    await _database.insert('reading_progress', {
+    DateTime? completionAt,
+  }) => _database.transaction((txn) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    await txn.insert('reading_progress', {
       'account_id': accountId,
       'book_slug': slug,
       'language': language,
       'last_chapter_id': lastChapterId,
       'scroll_fraction': scrollFraction.clamp(0, 1),
       'completed_chapters_json': jsonEncode(completedChapters.toList()..sort()),
-      'updated_at': DateTime.now().toUtc().toIso8601String(),
+      'updated_at': now,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
-  }
+
+    if (completionAt != null) {
+      await txn.insert('pending_reading_completions', {
+        'account_id': accountId,
+        'book_slug': slug,
+        'chapter_id': lastChapterId,
+        'language': language,
+        'completed_at': completionAt.toUtc().toIso8601String(),
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+  });
+
+  Future<List<Map<String, dynamic>>> getPendingReadingCompletions(
+    String accountId,
+  ) => _database.query(
+    'pending_reading_completions',
+    where: 'account_id = ?',
+    whereArgs: [accountId],
+    orderBy: 'completed_at ASC',
+  );
+
+  Future<void> removePendingReadingCompletion({
+    required String accountId,
+    required String slug,
+    required int chapterId,
+    required String language,
+  }) => _database.delete(
+    'pending_reading_completions',
+    where:
+        'account_id = ? AND book_slug = ? AND chapter_id = ? AND language = ?',
+    whereArgs: [accountId, slug, chapterId, language],
+  );
 
   Future<void> saveLocalChapterEdit({
     required String mutationId,
