@@ -151,6 +151,10 @@ def test_admin_can_grant_and_revoke_pro_and_only_pro_users_see_badge(
     assert b"Standard and Pro" in comparison.data
     assert b"Bilingual book narration" in comparison.data
     assert b"Chapter bookmarks" in comparison.data
+    assert b"Synced chapter completion stats" in comparison.data
+    assert b"Cross-device reading position" in comparison.data
+    assert b"Reading stats (all plans)" in comparison.data
+    assert b"Reading goals and streaks" in comparison.data
     assert b"Passage highlights and notes" in comparison.data
     assert b"Available now" in comparison.data
     assert b"Get Pro" in comparison.data

@@ -24,11 +24,13 @@ This document tracks the Version 2 platform roadmap and Pro feature status for a
 | Passage highlights, notes, and finding marked content | **Not implemented** | Needs a separate passage-anchor data model and API; do not reuse chapter-level `user_bookmarks`. |
 | English and Amharic book narration | **Not implemented** | Needs a dedicated audio-generation worker, job state, object storage keys, and cost estimation before catalog-wide generation. |
 | Better audio controls (speed, sleep timer, queue, resume) | **Not implemented** | Build together with book narration, not as a separate audio system. |
-| Cross-device reading position sync | **Not implemented** | Website stores reading progress on the server; Flutter currently stores progress locally on the device. |
+| Cross-device chapter-completion/stat sync | **Implemented** | New signed-in Flutter chapter completions sync to the account and feed shared web/mobile stats; offline uploads retry when the app is active. |
+| Cross-device reading position sync | **Not implemented** | Flutter's current chapter and scroll position remain local to the device and cannot yet be resumed across devices. |
 | Offline books and narration downloads | **Not implemented** | Needs download size management and sync rules. |
 | Search inside books and saved passages | **Not implemented** | Amharic and English search quality needs deliberate handling. |
 | Personal shelves and reading lists | **Not implemented** | Custom lists such as Reading, Finished, or user-created collections. |
-| Reading insights and goals | **Not implemented** | Reading time, completed chapters, streaks, and personal goal progress. |
+| Reading insights | **Implemented (all plans)** | Signed-in readers can view completed chapters, estimated reading time, and activity charts on web and Flutter. Flutter uses local completions and cached chapter estimates offline; offline totals are device-specific and older completions without saved dates cannot be charted. |
+| Streaks and personal reading goals | **Not implemented** | Streak tracking and goal creation/progress are not part of the current stats feature. |
 | Export notes and highlights | **Not implemented** | Portable export format for reader-saved highlights and notes. |
 | AI help for a selected passage | **Not implemented** | Defer until usage cost, limits, and privacy rules are defined. |
 | Payment / checkout integration | **Not implemented** | `/pro/checkout` is currently a `Coming soon` placeholder. Manual admin grants remain the active way to enable Pro. |
@@ -85,7 +87,7 @@ Ranked by reader value and practical build order. Effort is relative.
 | 4 | **Offline books and narration** | High | High | Download selected books and available audio with download size management and sync rules. |
 | 5 | **Search inside books and saved passages** | High | Medium–high | Search chapter text, headings, bookmarks, and highlights with deliberate Amharic and English handling. |
 | 6 | **Personal shelves and reading lists** | Medium–high | Medium | Organize books into built-in lists (e.g. Reading, Finished) and custom collections. |
-| 7 | **Reading insights and goals** | Medium | Medium | Show reading time, completed chapters, streaks, and personal goal progress. |
+| 7 | **Streaks and personal reading goals** | Medium | Medium | Add goal creation/progress and streak tracking; reading-time estimates, completed-chapter totals, and activity charts are already available. |
 | 8 | **Export notes and highlights** | Medium | Medium | Export saved highlights and notes in a portable format. |
 | 9 | **Better audio controls** | Medium | Medium | Playback speed, sleep timer, chapter queue, and resume position — build alongside narration. |
 | 10 | **AI help with a selected passage** | Medium–high | High (ongoing cost) | Explain or summarize only a reader-selected passage with clear limits and source context. Defer until cost and privacy rules are set. |

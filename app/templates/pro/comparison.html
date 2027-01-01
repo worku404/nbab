@@ -202,9 +202,18 @@
             <li class="pro-feature-item">
                 <span class="pro-feature-icon" aria-hidden="true">{{ feature_icon('sync', 20) }}</span>
                 <div class="pro-feature-body">
+                    <span class="pro-feature-tag pro-tag-live" data-am="አሁን ይገኛል" data-en="Available now">{{ 'Available now' if ui_lang == 'en' else 'አሁን ይገኛል' }}</span>
+                    <h3 data-am="የምዕራፍ ማጠናቀቂያ ስታቲስቲክስ ማመሳሰል" data-en="Synced chapter completion stats">{{ 'Synced chapter completion stats' if ui_lang == 'en' else 'የምዕራፍ ማጠናቀቂያ ስታቲስቲክስ ማመሳሰል' }}</h3>
+                    <p data-am="የተጠናቀቁ ምዕራፎችዎን በድርና በFlutter ላይ ይመልከቱ። አዲስ የFlutter ማጠናቀቂያዎች መስመር ሲኖር ይመሳሰላሉ፤ የንባብ ቦታ ግን አይመሳሰልም።" data-en="View completed chapters and account stats on web and Flutter. New mobile completions sync when online; reading position does not.">{{ 'View completed chapters and account stats on web and Flutter. New mobile completions sync when online; reading position does not.' if ui_lang == 'en' else 'የተጠናቀቁ ምዕራፎችዎን በድርና በFlutter ላይ ይመልከቱ። አዲስ የFlutter ማጠናቀቂያዎች መስመር ሲኖር ይመሳሰላሉ፤ የንባብ ቦታ ግን አይመሳሰልም።' }}</p>
+                </div>
+            </li>
+
+            <li class="pro-feature-item">
+                <span class="pro-feature-icon" aria-hidden="true">{{ feature_icon('sync', 20) }}</span>
+                <div class="pro-feature-body">
                     <span class="pro-feature-tag pro-tag-soon" data-am="በቅርቡ ይመጣል" data-en="Coming soon">{{ 'Coming soon' if ui_lang == 'en' else 'በቅርቡ ይመጣል' }}</span>
-                    <h3 data-am="በመሣሪያዎች መካከል የንባብ ማመሳሰል" data-en="Continue across devices">{{ 'Continue across devices' if ui_lang == 'en' else 'በመሣሪያዎች መካከል የንባብ ማመሳሰል' }}</h3>
-                    <p data-am="በድር ላይ ያቆሙበትን ምዕራፍ እና የንባብ ቦታ በስልክዎ ላይ ወዲያውኑ ይቀጥሉ።" data-en="Pick up on the exact chapter and reading position whether you switch from desktop browser to mobile app.">{{ 'Pick up on the exact chapter and reading position whether you switch from desktop browser to mobile app.' if ui_lang == 'en' else 'በድር ላይ ያቆሙበትን ምዕራፍ እና የንባብ ቦታ በስልክዎ ላይ ወዲያውኑ ይቀጥሉ።' }}</p>
+                    <h3 data-am="በመሣሪያዎች መካከል የንባብ ቦታ" data-en="Cross-device reading position">{{ 'Cross-device reading position' if ui_lang == 'en' else 'በመሣሪያዎች መካከል የንባብ ቦታ' }}</h3>
+                    <p data-am="በሌላ መሣሪያ ላይ ካቆሙበት ምዕራፍና የገጽ ቦታ ይቀጥሉ። ይህ ባህሪ ገና አልተተገበረም።" data-en="Resume at the same chapter and scroll position on another device. Flutter reading position is still stored locally.">{{ 'Resume at the same chapter and scroll position on another device. Flutter reading position is still stored locally.' if ui_lang == 'en' else 'በሌላ መሣሪያ ላይ ካቆሙበት ምዕራፍና የገጽ ቦታ ይቀጥሉ። ይህ ባህሪ ገና አልተተገበረም።' }}</p>
                 </div>
             </li>
 
@@ -238,9 +247,18 @@
             <li class="pro-feature-item">
                 <span class="pro-feature-icon" aria-hidden="true">{{ feature_icon('goals', 20) }}</span>
                 <div class="pro-feature-body">
+                    <span class="pro-feature-tag pro-tag-live" data-am="አሁን ይገኛል" data-en="Available now">{{ 'Available now' if ui_lang == 'en' else 'አሁን ይገኛል' }}</span>
+                    <h3 data-am="የንባብ ስታቲስቲክስ" data-en="Reading stats">{{ 'Reading stats' if ui_lang == 'en' else 'የንባብ ስታቲስቲክስ' }}</h3>
+                    <p data-am="የተጠናቀቁ ምዕራፎችን፣ ግምታዊ የንባብ ጊዜን እና የእንቅስቃሴ ገበታን ይመልከቱ። ለሁሉም የገቡ ተጠቃሚዎች ይገኛል፤ በFlutter ላይ ከመስመር ውጭ የዚህ መሣሪያ የተቀመጠ ውሂብ ይታያል።" data-en="See completed chapters, estimated reading time, and activity charts. Available to all signed-in readers; Flutter shows this device’s saved stats offline.">{{ 'See completed chapters, estimated reading time, and activity charts. Available to all signed-in readers; Flutter shows this device’s saved stats offline.' if ui_lang == 'en' else 'የተጠናቀቁ ምዕራፎችን፣ ግምታዊ የንባብ ጊዜን እና የእንቅስቃሴ ገበታን ይመልከቱ። ለሁሉም የገቡ ተጠቃሚዎች ይገኛል፤ በFlutter ላይ ከመስመር ውጭ የዚህ መሣሪያ የተቀመጠ ውሂብ ይታያል።' }}</p>
+                </div>
+            </li>
+
+            <li class="pro-feature-item">
+                <span class="pro-feature-icon" aria-hidden="true">{{ feature_icon('goals', 20) }}</span>
+                <div class="pro-feature-body">
                     <span class="pro-feature-tag pro-tag-soon" data-am="በቅርቡ ይመጣል" data-en="Coming soon">{{ 'Coming soon' if ui_lang == 'en' else 'በቅርቡ ይመጣል' }}</span>
-                    <h3 data-am="የንባብ ግቦች እና ግንዛቤዎች" data-en="Reading goals and insights">{{ 'Reading goals and insights' if ui_lang == 'en' else 'የንባብ ግቦች እና ግንዛቤዎች' }}</h3>
-                    <p data-am="የንባብ ጊዜዎን፣ የተጠናቀቁ ምዕራፎችን እና የግል ግቦችዎን በተረጋጋ እይታ ይከታተሉ።" data-en="Track reading time, completed chapters, streaks, and personal milestones designed to keep you consistent.">{{ 'Track reading time, completed chapters, streaks, and personal milestones designed to keep you consistent.' if ui_lang == 'en' else 'የንባብ ጊዜዎን፣ የተጠናቀቁ ምዕራፎችን እና የግል ግቦችዎን በተረጋጋ እይታ ይከታተሉ።' }}</p>
+                    <h3 data-am="የንባብ ግቦች እና ተከታታይ ቀናት" data-en="Reading goals and streaks">{{ 'Reading goals and streaks' if ui_lang == 'en' else 'የንባብ ግቦች እና ተከታታይ ቀናት' }}</h3>
+                    <p data-am="የግል የንባብ ግቦችን ያዘጋጁ እና ተከታታይ የንባብ ቀናትን ይከታተሉ። እነዚህ ገና አልተተገበሩም።" data-en="Set personal reading goals and track streaks. Neither feature is implemented yet.">{{ 'Set personal reading goals and track streaks. Neither feature is implemented yet.' if ui_lang == 'en' else 'የግል የንባብ ግቦችን ያዘጋጁ እና ተከታታይ የንባብ ቀናትን ይከታተሉ። እነዚህ ገና አልተተገበሩም።' }}</p>
                 </div>
             </li>
 
@@ -311,6 +329,14 @@
                         <td class="pro-col-pro"><span class="pro-table-check pro-table-check-gilt" aria-label="{{ 'Included' if ui_lang == 'en' else 'አለ' }}">{{ feature_icon('check', 16) }}</span></td>
                     </tr>
                     <tr>
+                        <th scope="row">
+                            <span data-am="የንባብ ስታቲስቲክስ (ለሁሉም ዕቅዶች)" data-en="Reading stats (all plans)">{{ 'Reading stats (all plans)' if ui_lang == 'en' else 'የንባብ ስታቲስቲክስ (ለሁሉም ዕቅዶች)' }}</span>
+                            <small class="pro-row-note" data-am="አሁን ይገኛል" data-en="Available now">{{ 'Available now' if ui_lang == 'en' else 'አሁን ይገኛል' }}</small>
+                        </th>
+                        <td><span class="pro-table-check" aria-label="{{ 'Included' if ui_lang == 'en' else 'አለ' }}">{{ feature_icon('check', 16) }}</span></td>
+                        <td class="pro-col-pro"><span class="pro-table-check pro-table-check-gilt" aria-label="{{ 'Included' if ui_lang == 'en' else 'አለ' }}">{{ feature_icon('check', 16) }}</span></td>
+                    </tr>
+                    <tr>
                         <th scope="row" data-am="የምዕራፍ ዕልባቶች (ድር እና Flutter)" data-en="Chapter bookmarks (web &amp; Flutter)">{{ 'Chapter bookmarks (web & Flutter)' if ui_lang == 'en' else 'የምዕራፍ ዕልባቶች (ድር እና Flutter)' }}</th>
                         <td class="pro-dash" aria-label="{{ 'Not included' if ui_lang == 'en' else 'አይካተትም' }}">—</td>
                         <td class="pro-col-pro"><span class="pro-table-check pro-table-check-gilt" aria-label="{{ 'Included' if ui_lang == 'en' else 'አለ' }}">{{ feature_icon('check', 16) }}</span></td>
@@ -333,7 +359,7 @@
                     </tr>
                     <tr>
                         <th scope="row">
-                            <span data-am="በመሣሪያዎች መካከል ማመሳሰል እና ከመስመር ውጭ ንባብ" data-en="Cross-device sync &amp; offline reading">{{ 'Cross-device sync & offline reading' if ui_lang == 'en' else 'በመሣሪያዎች መካከል ማመሳሰል እና ከመስመር ውጭ ንባብ' }}</span>
+                            <span data-am="በመሣሪያዎች መካከል የንባብ ቦታ ማመሳሰል" data-en="Cross-device reading position">{{ 'Cross-device reading position' if ui_lang == 'en' else 'በመሣሪያዎች መካከል የንባብ ቦታ ማመሳሰል' }}</span>
                             <small class="pro-row-note" data-am="በቅርቡ" data-en="Coming soon">{{ 'Coming soon' if ui_lang == 'en' else 'በቅርቡ' }}</small>
                         </th>
                         <td class="pro-dash">—</td>
