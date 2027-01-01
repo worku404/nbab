@@ -9,6 +9,7 @@ from flask import abort, current_app, redirect, render_template, request, url_fo
 from app.request_context import viewer_context as _viewer_context
 from app.services.book_access import BookAccessPolicy
 from app.services.books import format_reading_time
+from app.services.reading_stats import build_reading_stats
 from app.web import _get_ui_lang, bp
 from app.web.helpers import _book_cover_url, _build_book_card
 
@@ -27,7 +28,31 @@ def _recommendation_score(card: dict) -> float:
 
 @bp.route('/stats')
 def stats_page():
-    return render_template('stats.html')
+    ui_lang = _get_ui_lang()
+    db_available, username, is_admin = _viewer_context()
+    stats = (
+        build_reading_stats(
+            current_app.user_service,
+            current_app.book_service,
+            username=username,
+            language=ui_lang,
+            is_admin=is_admin,
+        )
+        if db_available and username
+        else {'activity': [], 'completed_chapters': 0, 'estimated_reading_seconds': 0}
+    )
+
+    return render_template(
+        'stats.html',
+        ui_lang=ui_lang,
+        username=username,
+        db_available=db_available,
+        activity=stats['activity'],
+        total_chapters=stats['completed_chapters'],
+        estimated_reading_time=format_reading_time(
+            stats['estimated_reading_seconds'], ui_lang
+        ),
+    )
 
 
 @bp.route('/')

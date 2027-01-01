@@ -245,12 +245,36 @@ class UserService:
         cursor.close()
         return [int(row['chapter_id']) for row in rows]
 
+    def get_completed_chapter_activity(self, username: str) -> list[dict]:
+        """Fetches the latest completion timestamp for each completed chapter."""
+        if not username:
+            return []
+        cursor = self.db_service.execute(
+            """
+            SELECT book_slug, chapter_id, updated_at
+            FROM chapter_progress
+            WHERE username = ? AND completed = 1
+            """,
+            (username.strip(),),
+        )
+        rows = cursor.fetchall()
+        cursor.close()
+        return [
+            {
+                'book_slug': row['book_slug'],
+                'chapter_id': int(row['chapter_id']),
+                'updated_at': row['updated_at'],
+            }
+            for row in rows
+        ]
+
     def save_progress(
         self,
         username: str,
         chapter_id: int,
         book_slug: str,
         completed: bool = True,
+        completed_at: str | None = None,
     ) -> bool:
         """Saves chapter progress and records/refreshes book enrollment activity."""
         if not username:
@@ -261,17 +285,32 @@ class UserService:
             if self.db_service.is_postgres():
                 cursor = self.db_service.execute("""
                     INSERT INTO chapter_progress (username, book_slug, chapter_id, completed, updated_at)
-                    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
                     ON CONFLICT (username, book_slug, chapter_id)
-                    DO UPDATE SET completed = EXCLUDED.completed, updated_at = CURRENT_TIMESTAMP
-                """, (uname, book_slug, chapter_id, completed_val))
+                    DO UPDATE SET
+                        completed = EXCLUDED.completed,
+                        updated_at = GREATEST(chapter_progress.updated_at, EXCLUDED.updated_at)
+                """, (uname, book_slug, chapter_id, completed_val, completed_at))
             else:
                 cursor = self.db_service.execute("""
                     INSERT INTO chapter_progress (username, book_slug, chapter_id, completed, updated_at)
-                    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
                     ON CONFLICT (username, book_slug, chapter_id)
-                    DO UPDATE SET completed = ?, updated_at = CURRENT_TIMESTAMP
-                """, (uname, book_slug, chapter_id, completed_val, completed_val))
+                    DO UPDATE SET
+                        completed = ?,
+                        updated_at = MAX(
+                            chapter_progress.updated_at,
+                            COALESCE(?, CURRENT_TIMESTAMP)
+                        )
+                """, (
+                    uname,
+                    book_slug,
+                    chapter_id,
+                    completed_val,
+                    completed_at,
+                    completed_val,
+                    completed_at,
+                ))
             cursor.close()
 
             # Ensure enrollment exists and updates recency timestamp + last_chapter_id

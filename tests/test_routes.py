@@ -1,4 +1,5 @@
 import json
+from app.services.books import format_reading_time
 
 def test_home_page_renders_with_visitor_cookie(client):
     response = client.get('/')
@@ -103,6 +104,34 @@ def test_chapter_progress_api_flow(client):
     assert response.status_code == 200
     assert json.loads(response.data)['completed_chapters'] == [1]
     assert json.loads(client.get(progress_url).data)['completed_chapters'] == [1]
+
+def test_stats_page_uses_completed_chapters_and_200_wpm_estimate(client):
+    assert client.post(
+        '/api/auth/register',
+        json={'username': 'statsuser', 'password': 'password'},
+    ).status_code == 200
+    chapter = client.application.book_service.get_chapter(
+        'the-48-laws-of-power', 1, lang='en', viewer_username='statsuser'
+    )
+    assert chapter is not None
+    expected_seconds = round(chapter['word_count'] * 60 / 200)
+
+    completion = client.post(
+        '/api/books/the-48-laws-of-power/progress/complete',
+        json={'chapter_id': 1},
+    )
+    assert completion.status_code == 200
+
+    response = client.get('/stats?lang=en')
+    assert response.status_code == 200
+    html = response.data.decode('utf-8')
+    assert 'Estimated at 200 words per minute' in html
+    assert format_reading_time(expected_seconds, 'en') in html
+
+    activity_json = html.split('id="stats-activity-data">', 1)[1].split('</script>', 1)[0]
+    activity = json.loads(activity_json)
+    assert len(activity) == 1
+    assert activity[0]['completed_at'].endswith('+00:00')
 
 def test_permanent_session_on_auth(client):
     reg = client.post('/api/auth/register', json={'username': 'longtermuser', 'password': 'mypassword'})

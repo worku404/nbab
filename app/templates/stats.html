@@ -1,19 +1,68 @@
 {% extends "base_platform.html" %}
 {% block title %}Stats — Nebab{% endblock %}
 
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/stats.css', v='1.0.0') }}" />
+{% endblock %}
+
 {% block content %}
-<section class="page-section stats-empty-section">
-    <div class="stats-empty-card">
-        <span class="stats-empty-icon" aria-hidden="true">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" y1="20" x2="18" y2="10"></line>
-                <line x1="12" y1="20" x2="12" y2="4"></line>
-                <line x1="6" y1="20" x2="6" y2="14"></line>
-            </svg>
-        </span>
-        <h1 data-am="ስታቲስቲክስ በቅርቡ ይመጣል" data-en="Stats coming soon">Stats coming soon</h1>
-        <p data-am="የንባብ ሂደትዎ እና ስታቲስቲክስ እዚህ ይታያል።" data-en="Your reading progress and insights will appear here.">Your reading progress and insights will appear here.</p>
-        <a href="/books" class="stats-empty-cta" data-am="ወደ መጻሕፍት ሂድ" data-en="Browse Library">Browse Library</a>
+<section class="stats-page">
+    <header class="stats-header">
+        <p class="stats-eyebrow" data-am="የንባብ ማጠቃለያ" data-en="YOUR READING">YOUR READING</p>
+        <h1 data-am="የንባብ ስታቲስቲክስ" data-en="Reading stats">Reading stats</h1>
+        <p data-am="የተጠናቀቁ ምዕራፎችዎን እና የንባብ ጊዜ ግምትዎን ይመልከቱ።" data-en="See your completed chapters and estimated reading time.">See your completed chapters and estimated reading time.</p>
+    </header>
+
+    {% if not db_available %}
+    <div class="stats-message-card" role="status">
+        <h2 data-am="ስታቲስቲክስ አሁን አይገኙም" data-en="Stats are temporarily unavailable">Stats are temporarily unavailable</h2>
+        <p data-am="የንባብ መረጃዎ ለማሳየት የውሂብ ጎታ ግንኙነት ያስፈልጋል።" data-en="A database connection is required to show your reading activity.">A database connection is required to show your reading activity.</p>
     </div>
+    {% elif not username %}
+    <div class="stats-message-card">
+        <h2 data-am="የንባብ ሂደትዎን ይከታተሉ" data-en="Keep track of your reading">Keep track of your reading</h2>
+        <p data-am="የተጠናቀቁ ምዕራፎችን እና ግምታዊ የንባብ ጊዜዎን ለማየት ይግቡ።" data-en="Sign in to see your completed chapters and estimated reading time.">Sign in to see your completed chapters and estimated reading time.</p>
+        <button type="button" class="stats-login-button" id="stats-login-button" data-am="ይግቡ" data-en="Sign in">Sign in</button>
+    </div>
+    {% else %}
+    <div class="stats-summary">
+        <article class="stats-summary-card">
+            <span class="stats-summary-label" data-am="የተጠናቀቁ ምዕራፎች" data-en="Chapters completed">Chapters completed</span>
+            <strong>{{ total_chapters }}</strong>
+        </article>
+        <article class="stats-summary-card">
+            <span class="stats-summary-label" data-am="የተገመተ የንባብ ጊዜ" data-en="Estimated reading time">Estimated reading time</span>
+            <strong>{{ estimated_reading_time }}</strong>
+            <span class="stats-summary-note" data-am="በደቂቃ 200 ቃላት ግምት" data-en="Estimated at 200 words per minute">Estimated at 200 words per minute</span>
+        </article>
+    </div>
+
+    <section class="stats-chart-card" aria-labelledby="stats-chart-heading">
+        <div class="stats-chart-header">
+            <div>
+                <h2 id="stats-chart-heading" data-am="የተጠናቀቁ ምዕራፎች" data-en="Chapters completed">Chapters completed</h2>
+                <p id="stats-chart-period" data-am="በዚህ ዓመት" data-en="This year">This year</p>
+            </div>
+            <div class="stats-range-switch" role="group" aria-label="Chart time range">
+                <button type="button" data-stats-range="day" data-am="ቀን" data-en="Day" aria-pressed="false">Day</button>
+                <button type="button" data-stats-range="week" data-am="ሳምንት" data-en="Week" aria-pressed="false">Week</button>
+                <button type="button" data-stats-range="month" data-am="ወር" data-en="Month" aria-pressed="true">Month</button>
+            </div>
+        </div>
+        <div class="stats-chart" id="stats-chart" role="img" aria-label="Chapter completion activity">
+            <div class="stats-chart-bars" id="stats-chart-bars"></div>
+            <div class="stats-chart-labels" id="stats-chart-labels" aria-hidden="true"></div>
+        </div>
+        <p class="stats-chart-note" data-am="እያንዳንዱ ምዕራፍ በቅርብ የተጠናቀቀበት ጊዜ ይቆጠራል። የንባብ ጊዜ በደቂቃ 200 ቃላት ይገመታል።" data-en="Each chapter is counted at its latest completion time. Reading time is estimated at 200 words per minute.">Each chapter is counted at its latest completion time. Reading time is estimated at 200 words per minute.</p>
+        {% if total_chapters == 0 %}
+        <p class="stats-no-activity" data-am="ገና የተጠናቀቀ ምዕራፍ የለም። ማንበብ ሲጀምሩ እዚህ ይታያል።" data-en="No completed chapters yet. Your activity will appear here as you read.">No completed chapters yet. Your activity will appear here as you read.</p>
+        {% endif %}
+        <script type="application/json" id="stats-activity-data">{{ activity|tojson }}</script>
+    </section>
+    {% endif %}
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/stats.js', v='1.0.0') }}"></script>
 {% endblock %}

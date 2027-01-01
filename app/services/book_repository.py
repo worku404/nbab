@@ -527,6 +527,23 @@ class DatabaseBookRepository:
             "review_note": row["review_note"] or "",
         }
 
+    def get_chapter_word_count(
+        self, book_slug: str, chapter_id: int, language: Optional[str] = None
+    ) -> Optional[int]:
+        clean_slug = self._clean_slug(book_slug)
+        lang = _normalize_lang(language)
+        cur = self.db_service.execute(
+            """
+            SELECT word_count
+            FROM book_chapters
+            WHERE book_slug = ? AND chapter_id = ? AND language = ?
+            """,
+            (clean_slug, chapter_id, lang),
+        )
+        row = cur.fetchone()
+        cur.close()
+        return int(row["word_count"]) if row else None
+
     def update_book_metadata(
         self,
         book_slug: str,

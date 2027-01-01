@@ -254,6 +254,24 @@ class BookService:
         language_stats = stats.get(lang, {})
         return int(language_stats.get('total_chapters') or language_stats.get('chapter_count') or 0)
 
+    def get_chapter_word_count(
+        self, book: dict[str, Any], chapter_id: int, lang: str
+    ) -> Optional[int]:
+        """Return a chapter's word count without loading or rendering its content."""
+        if lang not in book.get('languages', []):
+            return None
+        if book.get('source') == 'database' and self.book_repository is not None:
+            return self.book_repository.get_chapter_word_count(
+                book['slug'], chapter_id, language=lang
+            )
+
+        chapters_key = 'chapters_en' if lang == 'en' else 'chapters_am'
+        chapter = next(
+            (item for item in book.get(chapters_key, []) if item['id'] == chapter_id),
+            None,
+        )
+        return int(chapter['word_count']) if chapter else None
+
     def resolve_content_lang(self, book: dict[str, Any], requested_lang: str) -> tuple[str, bool]:
         """
         Validate the requested language without silently substituting another one.
@@ -347,6 +365,7 @@ class BookService:
                 'format': 'markdown',
                 'language': ch_lang,
                 'exact_language': exact,
+                'word_count': db_ch['word_count'],
                 'reading_seconds': db_ch['reading_seconds'],
                 'review_note': db_ch.get('review_note', ''),
             }
@@ -387,6 +406,7 @@ class BookService:
             'format': 'markdown',
             'language': resolved_lang,
             'exact_language': exact_lang,
+            'word_count': int(chapter_meta.get('word_count') or calculate_reading_seconds(raw_md)[0]),
             'reading_seconds': reading_seconds,
         }
         self._rendered_cache[cache_key] = result
