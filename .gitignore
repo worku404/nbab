@@ -231,3 +231,4 @@ instance/local_dev.sqlite3*
 instance/local_pdf_storage/
 
 local_migration/
+instance/
