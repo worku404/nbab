@@ -1,34 +1,57 @@
 {% extends "base_platform.html" %}
 {% from "pro/_feature_icon.html" import feature_icon %}
+{% macro t(en, am, tag='span', cls='') -%}
+<{{ tag }} class="{{ cls }}" data-en="{{ en }}" data-am="{{ am }}">{{ en if ui_lang == 'en' else am }}</{{ tag }}>
+{%- endmacro %}
 
 {% block title %}{{ 'Nebab Pro — Checkout' if ui_lang == 'en' else 'Nebab Pro — ክፍያ' }}{% endblock %}
-{% block meta_desc %}{{ 'Pro payment gateway is coming soon.' if ui_lang == 'en' else 'የNebab Pro የክፍያ አገልግሎት በቅርቡ ይጀመራል።' }}{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/pro-checkout.css', v='1.0.0') }}" />
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pro-checkout.css', v='2.0.0') }}" />
 {% endblock %}
 
 {% block content %}
 <main id="platform-main" class="pro-checkout-page">
-    <section class="pro-checkout-card" aria-labelledby="checkout-title">
-        <div class="pro-checkout-icon" aria-hidden="true">
-            {{ feature_icon('card', 28) }}
-        </div>
-        <span class="pro-checkout-eyebrow" data-am="የክፍያ መግቢያ" data-en="Payment gateway">{{ 'Payment gateway' if ui_lang == 'en' else 'የክፍያ መግቢያ' }}</span>
-        <h1 id="checkout-title" data-am="በቅርቡ ይመጣል" data-en="Coming soon">{{ 'Coming soon' if ui_lang == 'en' else 'በቅርቡ ይመጣል' }}</h1>
-        <p class="pro-checkout-lead" data-am="የNebab Pro ምዝገባ እና የክፍያ መግቢያ በአሁኑ ጊዜ በዝግጅት ላይ ናቸው። በቅርቡ እዚሁ ገጽ ላይ በቀላሉ መመዝገብ ይችላሉ።" data-en="Nebab Pro checkout and payment processing are not open yet. You will be able to subscribe directly from this page as soon as payments launch.">{{ 'Nebab Pro checkout and payment processing are not open yet. You will be able to subscribe directly from this page as soon as payments launch.' if ui_lang == 'en' else 'የNebab Pro ምዝገባ እና የክፍያ መግቢያ በአሁኑ ጊዜ በዝግጅት ላይ ናቸው። በቅርቡ እዚሁ ገጽ ላይ በቀላሉ መመዝገብ ይችላሉ።' }}</p>
+    <section class="pro-checkout-card">
+        <div class="pro-checkout-icon" aria-hidden="true">{{ feature_icon('card', 28) }}</div>
+        <h1>Nebab Pro: {{ price }} ETB</h1>
+        {{ t('Pay once, keep Pro for life.', 'አንድ ጊዜ ይክፈሉ፣ Proን ለዘላለም ይጠቀሙ።', 'p') }}
 
         {% if is_pro %}
-        <p class="pro-checkout-status" data-am="መለያዎ ቀድሞውኑ የPro አገልግሎት አለው።" data-en="Your account already has Pro access enabled.">{{ 'Your account already has Pro access enabled.' if ui_lang == 'en' else 'መለያዎ ቀድሞውኑ የPro አገልግሎት አለው።' }}</p>
+            {{ t('Your account already has Pro.', 'መለያዎ ቀድሞውኑ Pro አለው።', 'p', 'pro-checkout-status') }}
+        {% elif not username %}
+            {{ t('Sign in first, so Pro is added to your account. Do not pay before signing in.', 'Pro ወደ መለያዎ እንዲጨመር መጀመሪያ ይግቡ። ሳይገቡ አይክፈሉ።', 'p', 'pro-checkout-status') }}
+        {% elif not accounts %}
+            {{ t('Payments are not open yet.', 'ክፍያ ገና አልተከፈተም።', 'p', 'pro-checkout-status') }}
+        {% else %}
+            <form id="pro-pay-form" class="pro-pay" data-url="{{ url_for('main.pro_verify_payment_api') }}">
+                <fieldset>
+                    <legend>{{ t('1. Send the money to one account', '1. ገንዘቡን ወደ አንዱ ሂሳብ ይላኩ') }}</legend>
+                    {% for slug, account in accounts.items() %}
+                    <div class="pro-account">
+                        <label>
+                            <input type="radio" name="provider" value="{{ slug }}" {% if loop.first %}checked{% endif %} />
+                            <span>{{ account.label }}<strong>{{ account.number }}</strong>{{ account.name }}</span>
+                        </label>
+                        <button type="button" data-copy="{{ account.number }}">{{ t('Copy', 'ቅዳ') }}</button>
+                    </div>
+                    {% endfor %}
+                </fieldset>
+                <label for="pro-sms">{{ t('2. Paste the whole confirmation SMS', '2. ሙሉውን የማረጋገጫ SMS ይለጥፉ') }}</label>
+                <textarea id="pro-sms" name="sms" rows="6" maxlength="1000" required></textarea>
+                {{ t('Your SMS is sent to DinarCheck to verify the payment. Nebab does not store the message.', 'ክፍያውን ለማረጋገጥ SMSዎ ወደ DinarCheck ይላካል። Nebab መልእክቱን አያስቀምጥም።', 'small') }}
+                <button type="submit" class="pro-checkout-primary">{{ t('Verify payment', 'ክፍያውን አረጋግጥ') }}</button>
+                <p id="pro-result" role="status"></p>
+            </form>
         {% endif %}
 
-        <div class="pro-checkout-actions">
-            <a class="pro-checkout-primary" href="{{ url_for('main.pro_comparison_page') }}">
-                {{ feature_icon('arrow-left', 18) }}
-                <span data-am="ወደ Pro ዕቅዶች ተመለስ" data-en="Back to Pro plans">{{ 'Back to Pro plans' if ui_lang == 'en' else 'ወደ Pro ዕቅዶች ተመለስ' }}</span>
-            </a>
-            <a class="pro-checkout-secondary" href="{{ url_for('main.books_catalog') }}" data-am="መጻሕፍትን ያስሱ" data-en="Browse books">{{ 'Browse books' if ui_lang == 'en' else 'መጻሕፍትን ያስሱ' }}</a>
-        </div>
+        <p>{{ t('Problem with a payment?', 'ክፍያ ላይ ችግር አለ?') }}
+            <a href="https://t.me/{{ support }}" target="_blank" rel="noopener">Telegram @{{ support }}</a></p>
+        <a class="pro-checkout-secondary" href="{{ url_for('main.pro_comparison_page') }}">{{ t('Back to Pro plans', 'ወደ Pro ዕቅዶች ተመለስ') }}</a>
     </section>
 </main>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/pro-checkout.js', v='1.0.0') }}"></script>
 {% endblock %}

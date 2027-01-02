@@ -90,8 +90,8 @@
                 </header>
 
                 <div class="pro-tier-price-block">
-                    <span class="pro-tier-price pro-tier-price-soon" data-am="በቅርቡ ይመጣል" data-en="Coming soon">{{ 'Coming soon' if ui_lang == 'en' else 'በቅርቡ ይመጣል' }}</span>
-                    <span class="pro-tier-period" data-am="የክፍያ መግቢያ በዝግጅት ላይ" data-en="Pricing announced at launch">{{ 'Pricing announced at launch' if ui_lang == 'en' else 'የክፍያ መግቢያ በዝግጅት ላይ' }}</span>
+                    <span class="pro-tier-price">{{ price }} ETB</span>
+                    <span class="pro-tier-period" data-am="/ አንድ ጊዜ፣ ለዘላለም" data-en="/ once, lifetime">{{ '/ once, lifetime' if ui_lang == 'en' else '/ አንድ ጊዜ፣ ለዘላለም' }}</span>
                 </div>
 
                 <ul class="pro-tier-features">
@@ -134,7 +134,7 @@
             </article>
         </div>
 
-        <p class="pro-tiers-footnote" data-am="* በቅርቡ የሚለቀቁ ባህሪያት ከታች ተዘርዝረዋል። የPro ዋጋ እና ክፍያ ሲከፈት እዚሁ ገጽ ላይ ይገለጻል።" data-en="* Tools labeled Coming soon below roll out to Pro members automatically as they release. Checkout opens soon.">{{ '* Tools labeled Coming soon below roll out to Pro members automatically as they release. Checkout opens soon.' if ui_lang == 'en' else '* በቅርቡ የሚለቀቁ ባህሪያት ከታች ተዘርዝረዋል። የPro ዋጋ እና ክፍያ ሲከፈት እዚሁ ገጽ ላይ ይገለጻል።' }}</p>
+        <p class="pro-tiers-footnote" data-am="* በቅርቡ የሚለቀቁ ባህሪያት ከታች ተዘርዝረዋል። የአንድ ጊዜ ክፍያ ነው።" data-en="* Tools labeled Coming soon below roll out to Pro members automatically as they release. Pro is a one-time payment.">{{ '* Tools labeled Coming soon below roll out to Pro members automatically as they release. Pro is a one-time payment.' if ui_lang == 'en' else '* በቅርቡ የሚለቀቁ ባህሪያት ከታች ተዘርዝረዋል። የአንድ ጊዜ ክፍያ ነው።' }}</p>
 
         <aside class="pro-value-strip" aria-label="{{ 'Why readers choose Pro' if ui_lang == 'en' else 'አንባቢዎች Pro የሚመርጡበት ምክንያት' }}">
             <span class="pro-value-icon" aria-hidden="true">{{ feature_icon('shield', 20) }}</span>
@@ -394,7 +394,7 @@
                     <tr class="pro-price-row">
                         <th scope="row" data-am="ዋጋ" data-en="Price">{{ 'Price' if ui_lang == 'en' else 'ዋጋ' }}</th>
                         <td class="pro-price-cell pro-num">$0</td>
-                        <td class="pro-col-pro pro-price-cell pro-price-cell-gilt" data-am="በቅርቡ ይመጣል" data-en="Coming soon">{{ 'Coming soon' if ui_lang == 'en' else 'በቅርቡ ይመጣል' }}</td>
+                        <td class="pro-col-pro pro-price-cell pro-price-cell-gilt">{{ price }} ETB</td>
                     </tr>
                 </tfoot>
             </table>
@@ -405,7 +405,7 @@
     <section class="pro-closing" aria-labelledby="pro-closing-title">
         <div class="pro-closing-copy">
             <h2 id="pro-closing-title" data-am="የንባብ ልምድዎን ለማሳደግ ዝግጁ ነዎት?" data-en="Ready to upgrade how you read?">{{ 'Ready to upgrade how you read?' if ui_lang == 'en' else 'የንባብ ልምድዎን ለማሳደግ ዝግጁ ነዎት?' }}</h2>
-            <p data-am="የክፍያ መግቢያው በቅርቡ ይከፈታል። ወደ Pro ምዝገባ ገጽ ይቀጥሉና ዝግጁ ሲሆን ይመዝገቡ።" data-en="Pricing and checkout are opening soon. Head to the Pro checkout page to get ready for launch.">{{ 'Pricing and checkout are opening soon. Head to the Pro checkout page to get ready for launch.' if ui_lang == 'en' else 'የክፍያ መግቢያው በቅርቡ ይከፈታል። ወደ Pro ምዝገባ ገጽ ይቀጥሉና ዝግጁ ሲሆን ይመዝገቡ።' }}</p>
+            <p data-am="አንድ ጊዜ በTelebirr ወይም CBE ይክፈሉ፣ ከዚያ በSMS ያረጋግጡ።" data-en="Pay once by Telebirr or CBE, then confirm with your payment SMS.">{{ 'Pay once by Telebirr or CBE, then confirm with your payment SMS.' if ui_lang == 'en' else 'አንድ ጊዜ በTelebirr ወይም CBE ይክፈሉ፣ ከዚያ በSMS ያረጋግጡ።' }}</p>
         </div>
         <a class="pro-cta-primary" href="{{ url_for('main.pro_checkout_page') }}">
             <span data-am="Pro ያግኙ" data-en="Get Pro">{{ 'Get Pro' if ui_lang == 'en' else 'Pro ያግኙ' }}</span>

@@ -340,3 +340,22 @@ def run_migrations(cursor: Any, *, is_postgres: bool) -> None:
             sqlite_definition="TEXT",
         )
         _record_migration(cursor, "v17_book_asset_storage_slug")
+
+    if not _migration_applied(cursor, "v18_pro_payments"):
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS pro_payments (
+                provider VARCHAR(32) NOT NULL,
+                invoice_id VARCHAR(128) NOT NULL,
+                username VARCHAR(255) NOT NULL,
+                amount VARCHAR(32) NOT NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (provider, invoice_id)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS pro_payment_attempts (
+                username VARCHAR(255) NOT NULL,
+                attempted_at BIGINT NOT NULL
+            )
+        """)
+        _record_migration(cursor, "v18_pro_payments")

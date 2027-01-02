@@ -146,3 +146,16 @@
         transition: none;
     }
 }
+
+/* Payment form */
+.pro-pay { display: grid; width: 100%; gap: 0.75rem; margin: 1.5rem 0; text-align: left; }
+.pro-pay fieldset { display: grid; gap: 0.6rem; margin: 0; padding: 0; border: 0; }
+.pro-pay legend { margin-bottom: 0.6rem; font-weight: 600; }
+.pro-account { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.8rem; border: 1px solid var(--rule-strong); border-radius: 8px; }
+.pro-account:has(input:checked) { border-color: var(--gilt); background: var(--gilt-wash); }
+.pro-account label { display: flex; gap: 0.75rem; align-items: center; }
+.pro-account strong { display: block; font-size: 1.35rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pro-pay textarea { width: 100%; box-sizing: border-box; padding: 0.75rem; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule-strong); border-radius: 8px; }
+.pro-pay button { cursor: pointer; font: inherit; }
+.pro-pay button:disabled { opacity: 0.6; cursor: wait; }
+#pro-result.bad { color: var(--danger); }
