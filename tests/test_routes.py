@@ -12,6 +12,14 @@ def test_home_page_renders_with_visitor_cookie(client):
     assert '48ቱ የሥልጣን ሕጎች' in html
     assert 'Log in to save progress' in html
 
+
+def test_legal_pages_use_the_shared_stylesheet(client):
+    for path in ('/privacy', '/terms'):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert b'css/legal.css?v=1.0.0' in response.data
+
+
 def test_android_app_download_link_matches_authentication_state(client):
     apk_url = 'https://github.com/worku404/nbab/releases/download/v0.1.0/Nebab-v0.1.0-arm64.apk'
 

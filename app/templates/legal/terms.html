@@ -1,0 +1,38 @@
+{% extends "legal/layout.html" %}
+{% block title %}Terms and Conditions | Nebab{% endblock %}
+{% block legal %}
+<h1>Terms and Conditions</h1>
+<p>Last updated {{ legal.updated }}. By using Nebab you agree to these terms and to the <a href="{{ url_for('main.privacy_page') }}">Privacy Policy</a>.</p>
+
+<h2>Your account</h2>
+<p>You must be {{ legal.min_age }} or older to create an account. Keep your password private. You are responsible for activity on your account.</p>
+
+<h2>Uploads and copyright</h2>
+<ul>
+    <li>Upload only works you own, have permission to use, or that are in the public domain. Permission to read a book is not permission to publish or translate it.</li>
+    <li>You keep your rights. You allow us to store, process, translate and display your upload as needed to provide Nebab, and to publish it if you submit it and we approve it.</li>
+    <li>Do not upload illegal, hateful or harmful content, or other people's private information.</li>
+    <li>We may reject or remove content and suspend accounts that break these terms.</li>
+</ul>
+<p>If a book on Nebab infringes your rights, message us with the work, the page link and proof of ownership. We will review it and remove infringing material.</p>
+
+<h2>AI processing</h2>
+<p>Text recognition, cleanup, summaries and translations can contain mistakes. Check important passages against the original.</p>
+
+<h2>Nebab Pro</h2>
+<ul>
+    <li>Pro is a one-time payment at the price shown at checkout. "Lifetime" means for as long as Nebab operates, not a promise that it will operate forever.</li>
+    <li>Features marked "Coming soon" are not available yet and may change.</li>
+    <li>Pro removes the standard daily, file size and page limits. We may pause use that is abusive or threatens the service.</li>
+    <li>Pro belongs to one account. Payments are made by transfer and checked through DinarCheck.</li>
+</ul>
+
+<h2>Refunds</h2>
+<p>If you paid but Pro was not activated and we cannot activate it, or you paid twice, we will refund the affected payment. For any other reason, you can ask within {{ legal.refund_days }} days and we will review the request. Send your transaction number, not your password.</p>
+
+<h2>Availability and liability</h2>
+<p>Nebab is provided as it is. It may be interrupted or contain errors, so keep your own copy of anything important. As far as the law allows, we are not liable for indirect losses. Nothing here removes rights the law gives you.</p>
+
+<h2>Changes and law</h2>
+<p>We may update these terms and will change the date above. Continued use means you accept the update. Ethiopian law applies.</p>
+{% endblock %}

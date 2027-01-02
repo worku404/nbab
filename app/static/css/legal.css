@@ -1,0 +1,100 @@
+/* Shared presentation for the Terms and Privacy pages. */
+.legal {
+    box-sizing: border-box;
+    width: min(76ch, calc(100% - 2rem));
+    margin: clamp(1.5rem, 5vw, 3.75rem) auto;
+    padding: clamp(1.5rem, 5vw, 3.5rem);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-l);
+    background: var(--paper-raised);
+    box-shadow: var(--shadow-card);
+    color: var(--ink);
+    font-size: 1rem;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+}
+
+.legal h1,
+.legal h2 {
+    color: var(--ink-heading);
+    font-family: var(--font-display);
+    line-height: 1.25;
+}
+
+.legal h1 {
+    margin: 0 0 1.35rem;
+    padding-bottom: 1.15rem;
+    border-bottom: 1px solid var(--rule);
+    font-size: clamp(2rem, 5vw, 3rem);
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    line-height: 1.12;
+}
+
+.legal h2 {
+    margin: 2.5rem 0 0.75rem;
+    padding-inline-start: 0.8rem;
+    border-inline-start: 2px solid var(--gilt);
+    font-size: clamp(1.18rem, 2.5vw, 1.4rem);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+}
+
+.legal p {
+    margin: 0.75rem 0;
+}
+
+.legal > p:first-of-type {
+    color: var(--ink-soft);
+    font-size: 0.94rem;
+}
+
+.legal ul {
+    display: grid;
+    gap: 0.65rem;
+    margin: 1rem 0 1.2rem;
+    padding-inline-start: 1.4rem;
+}
+
+.legal li {
+    padding-inline-start: 0.2rem;
+}
+
+.legal li::marker {
+    color: var(--gilt);
+}
+
+.legal strong {
+    color: var(--ink-heading);
+}
+
+.legal a {
+    color: var(--lapis);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.18em;
+}
+
+.legal a:hover {
+    color: var(--lapis-strong);
+}
+
+.legal a:focus-visible {
+    border-radius: 2px;
+    outline: 2px solid var(--lapis);
+    outline-offset: 3px;
+}
+
+@media (max-width: 520px) {
+    .legal {
+        width: calc(100% - 1.25rem);
+        margin: 1rem auto 2rem;
+        padding: 1.4rem 1.1rem 1.8rem;
+        border-radius: var(--radius-m);
+        font-size: 0.96rem;
+        line-height: 1.75;
+    }
+
+    .legal h2 {
+        margin-top: 2rem;
+    }
+}

@@ -1,0 +1,47 @@
+{% extends "legal/layout.html" %}
+{% block title %}Privacy Policy | Nebab{% endblock %}
+{% block legal %}
+<h1>Privacy Policy</h1>
+<p>Last updated {{ legal.updated }}. Nebab is run by {{ legal.owner }} from Ethiopia. This policy covers the website and the Android app.</p>
+
+<h2>What we collect</h2>
+<ul>
+    <li><strong>Account:</strong> username and a hashed password.</li>
+    <li><strong>Reading activity:</strong> enrolled books, progress, likes and bookmarks.</li>
+    <li><strong>Uploads:</strong> your PDFs, the text extracted from them, covers and your edits.</li>
+    <li><strong>Payments:</strong> receipt number, method, amount, your username, date and recent verification attempts. We do not store your payment SMS.</li>
+    <li><strong>Visits:</strong> page views and general device and location information through Vercel Web Analytics. Our host also processes technical data such as IP addresses.</li>
+    <li><strong>Android app:</strong> a random installation ID (stored by us in hashed form), first and last launch times and a launch count. Your session cookie, downloads and reading data are also kept on your device.</li>
+</ul>
+
+<h2>Cookies and browser storage</h2>
+<p>We use a sign-in cookie (up to 30 days), a random visitor ID cookie (1 year), a language preference and browser storage for settings such as your theme.</p>
+
+<h2>Why we use it</h2>
+<p>To run your account, process books, verify payments, prevent abuse and improve Nebab. We do not sell your data or show ads.</p>
+
+<h2>Services that process your data</h2>
+<ul>
+    <li>Vercel (hosting and analytics), Neon (database) and Backblaze B2 (files).</li>
+    <li>GitHub Actions (runs PDF processing).</li>
+    <li>Google Gemini and Groq (text cleanup, structuring and translation of uploads). On free service tiers, a provider may use submitted content to improve its products, and people may review it.</li>
+    <li>DinarCheck (payment checks). It receives your full confirmation SMS, which can include your name, phone number and balance.</li>
+    <li>Google Fonts (your browser requests fonts from Google).</li>
+</ul>
+<p><strong>Do not upload private, confidential or sensitive documents.</strong> These services operate outside Ethiopia, so your data is transferred abroad, where protection may differ. By creating an account, uploading or paying, you agree to that transfer.</p>
+
+<h2>Who can see uploads</h2>
+<p>Drafts are not shown to other readers. Nebab administrators can access them. A book you submit becomes public if it is approved.</p>
+
+<h2>How long we keep it</h2>
+<p>The source PDF is deleted after a draft is successfully created. Failed or unfinished jobs may keep files longer. Account data and books are kept until you delete them or ask us to. Payment records are kept to prevent reuse of receipts and to settle disputes.</p>
+
+<h2>Your choices and rights</h2>
+<p>You can delete your uploaded books in Nebab. You can ask to see, correct or delete your data, close your account or withdraw consent by messaging us. We may ask you to prove the account is yours.</p>
+
+<h2>Age</h2>
+<p>Nebab accounts are for people aged {{ legal.min_age }} or older.</p>
+
+<h2>Changes</h2>
+<p>We will post changes here and update the date above.</p>
+{% endblock %}

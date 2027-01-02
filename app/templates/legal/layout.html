@@ -1,0 +1,11 @@
+{% extends "base_platform.html" %}
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/legal.css', v='1.0.0') }}" />
+{% endblock %}
+{% block content %}
+<article class="legal" lang="en">
+    {% block legal %}{% endblock %}
+    <h2>Contact</h2>
+    <p>{{ legal.owner }}, Telegram <a href="https://t.me/{{ legal.telegram }}">@{{ legal.telegram }}</a>.</p>
+</article>
+{% endblock %}
