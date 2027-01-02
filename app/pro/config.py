@@ -3,7 +3,7 @@
 import os
 from decimal import Decimal
 
-PRO_PRICE_ETB = Decimal("500")  # PLACEHOLDER: set your lifetime price
+PRO_PRICE_ETB = Decimal("50")  # PLACEHOLDER: set your lifetime price
 PAYMENT_MAX_AGE_HOURS = 72
 MAX_ATTEMPTS_PER_HOUR = 5
 ACCEPTED_STATUSES = {"completed"}
