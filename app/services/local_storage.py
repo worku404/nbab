@@ -103,6 +103,15 @@ class LocalFileStorage(ObjectStorage):
                 f"Failed to check local object '{object_key}': {exc}"
             ) from exc
 
+    def get_object_size(self, object_key: str) -> int | None:
+        path = self.path_for_key(object_key)
+        try:
+            return path.stat().st_size if path.is_file() else None
+        except OSError as exc:
+            raise StorageOperationError(
+                f"Failed to get size of local object '{object_key}': {exc}"
+            ) from exc
+
     def configure_cors(self, allowed_origins: list[str]) -> None:
         raise StorageOperationError(
             "CORS configuration is only available for remote object storage.",

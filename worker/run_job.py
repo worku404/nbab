@@ -28,10 +28,15 @@ def _max_pages_for_job(app: Any, job: dict[str, Any]) -> int | None:
     user_service = getattr(app, "user_service", None)
     pro_service = getattr(app, "pro_service", None)
     is_admin = bool(user_service and user_service.is_admin(owner))
-    has_unlimited_pages = bool(
-        pro_service and pro_service.has_feature(owner, "unlimited_pdf_pages")
+    has_individual_unlimited_pages = bool(
+        pro_service
+        and pro_service.has_entitlement(owner, "unlimited_pdf_pages")
     )
-    return None if is_admin or has_unlimited_pages else PdfJobRepository.MAX_PAGES
+    if is_admin or has_individual_unlimited_pages:
+        return None
+    if pro_service and pro_service.is_pro(owner):
+        return PdfJobRepository.PRO_MAX_PAGES
+    return PdfJobRepository.MAX_PAGES
 
 
 def _stop_before_worker_start(app: Any, job_id: str) -> bool:

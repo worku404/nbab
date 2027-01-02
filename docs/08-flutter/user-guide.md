@@ -48,7 +48,7 @@ The mobile app does not currently provide every website book-management/moderati
 5. On completion, the app automatically downloads the resulting book for offline reading when the backend returns a book identifier.
 6. Use retry/cancel/discard controls when available. A transfer interrupted before server processing may have to resend the full file from the beginning; the app does not support chunk-level resume.
 
-The current client rejects an empty file, files above 25 MiB, a non-`.pdf` extension, or a file without the `%PDF-` signature. The backend enforces its own validation and account/job quotas. Upload completion creates a private draft; publication and moderation remain governed by the website/backend workflow.
+The client rejects empty files, files above the account's file-size limit (25 MiB for Standard, 50 MiB for Pro), a non-`.pdf` extension, or a file without the `%PDF-` signature. Standard accounts can upload two PDFs per rolling 24 hours; Pro accounts can upload ten, up to 400 pages each. Both plans allow one active job at a time. The backend enforces these limits and verifies the stored file size. Upload completion creates a private draft; publication and moderation remain governed by the website/backend workflow.
 
 ## Sign out and device storage
 

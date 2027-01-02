@@ -76,11 +76,11 @@ Active jobs may move through `cancelling` to `cancelled`. Errors transition a jo
 
 Per-user ordinary upload policy in `PdfJobRepository`:
 
-- Maximum file size: 25 MiB for ordinary users; unlimited for Pro users and administrators.
-- One non-stale active job at a time for ordinary and Pro users.
-- Two non-failed, non-deleted jobs per rolling 24-hour window for ordinary users; Pro users and administrators have no daily upload limit.
+- Standard: maximum file size 25 MiB, 250 pages, and two non-failed, non-deleted jobs per rolling 24-hour window.
+- Pro: maximum file size 50 MiB, 400 pages, and ten non-failed, non-deleted jobs per rolling 24-hour window.
+- Standard and Pro users may have one non-stale active job at a time.
 - Administrators bypass the file-size, page-count, active-job, and daily limits.
-- Worker page limit: 250 for ordinary users; unlimited for Pro users and administrators. The limit is checked after the PDF is opened.
+- Worker page limits are checked after the PDF is opened.
 - Processing modes (`ProcessingMode`): `standard` (verbatim cleanup/structuring) and `summarize` (per-chapter condensation with on-demand GitHub callouts).
 
 Pro access is granted or revoked manually from the admin dashboard; subscription billing is not included. `user_entitlements` also supports future feature-specific grants.

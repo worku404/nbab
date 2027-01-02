@@ -18,7 +18,7 @@ flowchart LR
 
     Browser -- "1. Request upload slot" --> Vercel
     Vercel -- "2. Create job & check quota" --> Neon
-    Browser -- "3. Direct PUT (<= 25 MB PDF)" --> B2
+    Browser -- "3. Direct PUT (plan file-size limit)" --> B2
     Browser -- "4. Confirm upload & start" --> Vercel
     Vercel -- "5. workflow_dispatch (job_id)" --> GHA
     GHA -- "6. Download raw PDF" --> B2
@@ -51,9 +51,9 @@ sequenceDiagram
     participant Gemini as Gemini translation formatter
 
     User->>UI: Pick .pdf file
-    UI->>UI: Validate extension, <= 25 MB, %PDF- header
+    UI->>UI: Validate extension, plan file-size limit, %PDF- header
     UI->>Web: POST /api/uploads/presign
-    Web->>DB: Check active job (<=1) & 24h quota (<=2)
+    Web->>DB: Check active job and plan-specific 24h quota
     DB-->>Web: Quota OK, insert pdf_jobs (status='uploading')
     Web->>B2: Generate 15-min pre-signed PUT URL
     Web-->>UI: { job_id, upload_url, pdf_b2_key }
@@ -70,7 +70,7 @@ sequenceDiagram
 
     GHA->>DB: Load job row
     GHA->>B2: Download uploads/<user>/<uuid>.pdf
-    GHA->>GHA: Validate %PDF- & <= 250 pages (PyMuPDF; admin unlimited)
+    GHA->>GHA: Validate %PDF- & plan page limit (250 Standard, 400 Pro; admin unlimited)
     GHA->>DB: Update job -> 'extracting' (15%)
     GHA->>GHA: Classify PDF; extract scanned books as OCR text or retain native-PDF visuals
     GHA->>DB: Update job -> 'formatting' (50%, page_count, is_scanned)
@@ -91,12 +91,13 @@ sequenceDiagram
 ### Stage 1: Client-Side Validation & Upload Slot (`app/static/js/upload.js`, `POST /api/uploads/presign`)
 1. The browser verifies:
    - File extension ends with `.pdf`
-   - File size is between `1 byte` and `25 MB` (`26,214,400` bytes)
+   - File size is within the account's plan limit: Standard `25 MiB`, Pro `50 MiB`; administrators have no cap
    - First 5 bytes equal `%PDF-` (using `FileReader` on `file.slice(0, 5)`).
 2. `POST /api/uploads/presign` (authenticated users only; guests get `401`) validates `filename`, `content_type == "application/pdf"`, `file_size_bytes`, and optional 64-char hex `sha256`.
 3. `PdfJobRepository` (`app/services/pdf_jobs.py`) enforces per-account limits before issuing an upload URL:
-   - **Regular users:** Maximum **1 active job** (`uploading`, `queued`, `extracting`, `formatting`, or `cancelling` -> `409 Conflict`) and maximum **2 non-failed, non-deleted jobs per 24 hours** (`429 Too Many Requests`).
-   - **Admins** (`ADMIN_USERNAMES` env var or `users.role == 'admin'`): Bypass active-job and daily limits.
+   - **Standard users:** Maximum **1 active job** (`uploading`, `queued`, `extracting`, `formatting`, or `cancelling` -> `409 Conflict`) and **2 eligible jobs per rolling 24 hours** (`429 Too Many Requests`), plus the 25 MiB and 250-page caps.
+   - **Pro users:** Maximum **1 active job** and **10 eligible jobs per rolling 24 hours**, plus 50 MiB and 400-page caps.
+   - **Admins** (`ADMIN_USERNAMES` env var or `users.role == 'admin'`): Bypass all upload limits.
 4. A row is created in `pdf_jobs` with `status = 'uploading'`, `progress_percent = 0`, and `pdf_b2_key = 'uploads/<username>/<uuid>.pdf'`.
 5. `B2StorageService.create_presigned_upload_url()` signs a `15-minute` (`900s`) S3v4 `PUT` URL. If signing fails, the job is marked `failed` immediately so the user is not stuck.
 

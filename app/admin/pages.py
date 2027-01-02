@@ -4,6 +4,7 @@ from flask import abort, current_app, render_template, request
 
 from app.admin import bp
 from app.request_context import viewer_context
+from app.services.pdf_jobs import PdfJobRepository
 
 
 def _ui_language() -> str:
@@ -59,12 +60,21 @@ def notifications_page():
 @bp.route('/admin/pro-users')
 def pro_users_page():
     db_available, username, is_admin = _require_admin_page()
+    daily_limit, max_file_size_bytes, max_pages = (
+        PdfJobRepository.upload_limits_for(is_pro=True)
+    )
+    assert daily_limit is not None
+    assert max_file_size_bytes is not None
+    assert max_pages is not None
     return render_template(
         'admin/pro_users.html',
         ui_lang=_ui_language(),
         db_available=db_available,
         username=username,
         is_admin=is_admin,
+        pro_daily_limit=daily_limit,
+        pro_max_size_mb=max_file_size_bytes // (1024 * 1024),
+        pro_max_pages=max_pages,
     )
 
 

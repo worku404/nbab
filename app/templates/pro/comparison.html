@@ -2,7 +2,7 @@
 {% from "pro/_feature_icon.html" import feature_icon %}
 
 {% block title %}{{ 'Nebab Pro — Plans & Pricing' if ui_lang == 'en' else 'Nebab Pro — ዕቅዶች እና ዋጋ' }}{% endblock %}
-{% block meta_desc %}{{ 'Compare Nebab Standard and Pro. Unlimited PDF uploads, synced chapter bookmarks, and the complete suite of upcoming reading tools.' if ui_lang == 'en' else 'የNebab Standard እና Pro ዕቅዶችን ያነጻጽሩ።' }}{% endblock %}
+{% block meta_desc %}{{ 'Compare Nebab Standard and Pro, including higher PDF upload limits, synced chapter bookmarks, and upcoming reading tools.' if ui_lang == 'en' else 'የNebab Standard እና Pro ዕቅዶችን ያነጻጽሩ።' }}{% endblock %}
 
 {% block extra_head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/pro-comparison.css', v='2.0.0') }}" />
@@ -86,7 +86,7 @@
                         <span class="pro-tier-icon pro-tier-icon-gilt" aria-hidden="true">{{ feature_icon('crown', 18) }}</span>
                         <h2>Pro</h2>
                     </div>
-                    <p class="pro-tier-desc" data-am="ያልተገደቡ መጻሕፍት፣ ድምፅ እና የጥናት መሣሪያዎችን ለሚፈልጉ አንባቢዎች።" data-en="Built for committed readers who want unlimited uploads and a complete study workspace.">{{ 'Built for committed readers who want unlimited uploads and a complete study workspace.' if ui_lang == 'en' else 'ያልተገደቡ መጻሕፍት፣ ድምፅ እና የጥናት መሣሪያዎችን ለሚፈልጉ አንባቢዎች።' }}</p>
+                    <p class="pro-tier-desc" data-am="ለPDF ተጨማሪ ቦታ እና የተሟላ የጥናት መሣሪያ ስብስብ ለሚፈልጉ አንባቢዎች።" data-en="More room for PDFs and a complete study workspace for committed readers.">{{ 'More room for PDFs and a complete study workspace for committed readers.' if ui_lang == 'en' else 'ለPDF ተጨማሪ ቦታ እና የተሟላ የጥናት መሣሪያ ስብስብ ለሚፈልጉ አንባቢዎች።' }}</p>
                 </header>
 
                 <div class="pro-tier-price-block">
@@ -101,7 +101,7 @@
                     </li>
                     <li>
                         <span class="pro-check-ring pro-check-ring-gilt" aria-hidden="true">{{ feature_icon('check', 13) }}</span>
-                        <strong data-am="ያልተገደበ የPDF ጭነት፣ መጠን እና ገጾች" data-en="Unlimited PDF uploads, file size &amp; pages">{{ 'Unlimited PDF uploads, file size & pages' if ui_lang == 'en' else 'ያልተገደበ የPDF ጭነት፣ መጠን እና ገጾች' }}</strong>
+                        <strong data-am="በ24 ሰዓት {{ pro_daily_limit }} PDF፣ እስከ {{ pro_max_size_mb }} MB እና {{ pro_max_pages }} ገጽ" data-en="{{ pro_daily_limit }} uploads/24h, up to {{ pro_max_size_mb }} MB &amp; {{ pro_max_pages }} pages">{{ ('Up to ' ~ pro_daily_limit ~ ' uploads/24h, ' ~ pro_max_size_mb ~ ' MB & ' ~ pro_max_pages ~ ' pages') if ui_lang == 'en' else ('በ24 ሰዓት እስከ ' ~ pro_daily_limit ~ ' PDF፣ ' ~ pro_max_size_mb ~ ' MB እና ' ~ pro_max_pages ~ ' ገጽ') }}</strong>
                     </li>
                     <li>
                         <span class="pro-check-ring pro-check-ring-gilt" aria-hidden="true">{{ feature_icon('check', 13) }}</span>
@@ -140,33 +140,25 @@
             <span class="pro-value-icon" aria-hidden="true">{{ feature_icon('shield', 20) }}</span>
             <div>
                 <strong data-am="አንድ ዕቅድ። እያንዳንዱ መሣሪያ።" data-en="One plan. Every Pro feature.">{{ 'One plan. Every Pro feature.' if ui_lang == 'en' else 'አንድ ዕቅድ። እያንዳንዱ መሣሪያ።' }}</strong>
-                <p data-am="ዛሬ ያልተገደበ PDF ጭነት እና የምዕራፍ ዕልባቶችን ያግኙ፤ አዲስ የPro ባህሪያት ሲለቀቁም ያለ ተጨማሪ ዕቅድ በቀጥታ ይከፈቱልዎታል።" data-en="Start with unlimited PDF uploads and synced chapter bookmarks today. Every new Pro reading, audio, and study tool unlocks automatically as soon as it launches.">{{ 'Start with unlimited PDF uploads and synced chapter bookmarks today. Every new Pro reading, audio, and study tool unlocks automatically as soon as it launches.' if ui_lang == 'en' else 'ዛሬ ያልተገደበ PDF ጭነት እና የምዕራፍ ዕልባቶችን ያግኙ፤ አዲስ የPro ባህሪያት ሲለቀቁም ያለ ተጨማሪ ዕቅድ በቀጥታ ይከፈቱልዎታል።' }}</p>
+                <p data-am="በ24 ሰዓት እስከ {{ pro_daily_limit }} PDF ይስቀሉ፤ እያንዳንዱ እስከ {{ pro_max_size_mb }} MB እና {{ pro_max_pages }} ገጾች ሊሆን ይችላል። የተመሳሰሉ የምዕራፍ ዕልባቶችንም ያግኙ፤ አዲስ የPro መሣሪያዎች ሲለቀቁ በቀጥታ ይከፈታሉ።" data-en="Get up to {{ pro_daily_limit }} PDF uploads per 24 hours, each up to {{ pro_max_size_mb }} MB and {{ pro_max_pages }} pages, plus synced chapter bookmarks. New Pro tools unlock as they launch.">{{ ('Get up to ' ~ pro_daily_limit ~ ' PDF uploads per 24 hours, each up to ' ~ pro_max_size_mb ~ ' MB and ' ~ pro_max_pages ~ ' pages, plus synced chapter bookmarks. New Pro tools unlock as they launch.') if ui_lang == 'en' else ('በ24 ሰዓት እስከ ' ~ pro_daily_limit ~ ' PDF ይስቀሉ፤ እያንዳንዱ እስከ ' ~ pro_max_size_mb ~ ' MB እና ' ~ pro_max_pages ~ ' ገጾች ሊሆን ይችላል። የተመሳሰሉ የምዕራፍ ዕልባቶችንም ያግኙ፤ አዲስ የPro መሣሪያዎች ሲለቀቁ በቀጥታ ይከፈታሉ።') }}</p>
             </div>
         </aside>
     </section>
 
     {# ── 3. Unified Feature Directory (no generic 2D boxes) ───────────── #}
-    <section class="pro-directory" aria-labelledby="pro-directory-title">
-        <header class="pro-section-header">
-            <span class="pro-section-eyebrow" data-am="በPro ውስጥ ያሉ ሁሉም ነገሮች" data-en="Everything inside Pro">{{ 'Everything inside Pro' if ui_lang == 'en' else 'በPro ውስጥ ያሉ ሁሉም ነገሮች' }}</span>
-            <h2 id="pro-directory-title" data-am="ለጥልቅ ንባብ የተገነቡ መሣሪያዎች" data-en="Every tool for deeper reading">{{ 'Every tool for deeper reading' if ui_lang == 'en' else 'ለጥልቅ ንባብ የተገነቡ መሣሪያዎች' }}</h2>
-            <p data-am="መጻሕፍትን በፍጥነት፣ በትኩረት እና ያለ ገደብ እንዲያነቡ፣ እንዲያዳምጡ እና እንዲያስታውሱ የሚያግዝ የተሟላ ስብስብ።" data-en="A focused suite built to help you upload, read, listen, and remember more from every book you open.">{{ 'A focused suite built to help you upload, read, listen, and remember more from every book you open.' if ui_lang == 'en' else 'መጻሕፍትን በፍጥነት፣ በትኩረት እና ያለ ገደብ እንዲያነቡ፣ እንዲያዳምጡ እና እንዲያስታውሱ የሚያግዝ የተሟላ ስብስብ።' }}</p>
-        </header>
-
+    <section class="pro-directory" aria-label="{{ 'Pro feature directory' if ui_lang == 'en' else 'የPro ባህሪያት' }}">
         <ul class="pro-feature-list">
             <li class="pro-feature-item">
                 <span class="pro-feature-icon" aria-hidden="true">{{ feature_icon('upload', 20) }}</span>
                 <div class="pro-feature-body">
-                    <span class="pro-feature-tag pro-tag-live" data-am="አሁን ይገኛል" data-en="Available now">{{ 'Available now' if ui_lang == 'en' else 'አሁን ይገኛል' }}</span>
-                    <h3 data-am="ያልተገደበ PDF ጭነት" data-en="Unlimited PDF uploads">{{ 'Unlimited PDF uploads' if ui_lang == 'en' else 'ያልተገደበ PDF ጭነት' }}</h3>
-                    <p data-am="ያለ የቀን፣ የፋይል መጠን እና የገጽ ብዛት ገደብ ረጅም መጻሕፍትንም ጭምር ወደ የግል ቤተ-መጽሐፍትዎ ይቀይሩ።" data-en="Convert full-length books and research PDFs with no daily cap, no {{ max_size_mb }} MB limit, and no {{ max_pages }}-page ceiling.">{{ 'Convert full-length books and research PDFs with no daily cap, no ' ~ max_size_mb ~ ' MB limit, and no ' ~ max_pages ~ '-page ceiling.' if ui_lang == 'en' else 'ያለ የቀን፣ የፋይል መጠን እና የገጽ ብዛት ገደብ ረጅም መጻሕፍትንም ጭምር ወደ የግል ቤተ-መጽሐፍትዎ ይቀይሩ።' }}</p>
+                    <h3 data-am="PDF ጭነቶች" data-en="PDF uploads">{{ 'PDF uploads' if ui_lang == 'en' else 'PDF ጭነቶች' }}</h3>
+                    <p data-am="በ24 ሰዓት እስከ {{ pro_daily_limit }} PDF ይስቀሉ፤ እያንዳንዱ እስከ {{ pro_max_size_mb }} MB እና {{ pro_max_pages }} ገጾች ሊሆን ይችላል።" data-en="Upload up to {{ pro_daily_limit }} PDFs per 24 hours, each up to {{ pro_max_size_mb }} MB and {{ pro_max_pages }} pages.">{{ ('Upload up to ' ~ pro_daily_limit ~ ' PDFs per 24 hours, each up to ' ~ pro_max_size_mb ~ ' MB and ' ~ pro_max_pages ~ ' pages.') if ui_lang == 'en' else ('በ24 ሰዓት እስከ ' ~ pro_daily_limit ~ ' PDF ይስቀሉ፤ እያንዳንዱ እስከ ' ~ pro_max_size_mb ~ ' MB እና ' ~ pro_max_pages ~ ' ገጾች ሊሆን ይችላል።') }}</p>
                 </div>
             </li>
 
             <li class="pro-feature-item">
                 <span class="pro-feature-icon" aria-hidden="true">{{ feature_icon('bookmark', 20) }}</span>
                 <div class="pro-feature-body">
-                    <span class="pro-feature-tag pro-tag-live" data-am="አሁን ይገኛል" data-en="Available now">{{ 'Available now' if ui_lang == 'en' else 'አሁን ይገኛል' }}</span>
                     <h3 data-am="የምዕራፍ ዕልባቶች" data-en="Chapter bookmarks">{{ 'Chapter bookmarks' if ui_lang == 'en' else 'የምዕራፍ ዕልባቶች' }}</h3>
                     <p data-am="አስፈላጊ ምዕራፎችን ያስቀምጡና በድር እና በFlutter መተግበሪያ ከዕልባቶቼ ገጽ በአንድ ንክኪ ይመለሱ።" data-en="Save key chapters to your account and jump straight back to them from My Bookmarks on both web and Flutter.">{{ 'Save key chapters to your account and jump straight back to them from My Bookmarks on both web and Flutter.' if ui_lang == 'en' else 'አስፈላጊ ምዕራፎችን ያስቀምጡና በድር እና በFlutter መተግበሪያ ከዕልባቶቼ ገጽ በአንድ ንክኪ ይመለሱ።' }}</p>
                 </div>
@@ -202,7 +194,6 @@
             <li class="pro-feature-item">
                 <span class="pro-feature-icon" aria-hidden="true">{{ feature_icon('sync', 20) }}</span>
                 <div class="pro-feature-body">
-                    <span class="pro-feature-tag pro-tag-live" data-am="አሁን ይገኛል" data-en="Available now">{{ 'Available now' if ui_lang == 'en' else 'አሁን ይገኛል' }}</span>
                     <h3 data-am="የምዕራፍ ማጠናቀቂያ ስታቲስቲክስ ማመሳሰል" data-en="Synced chapter completion stats">{{ 'Synced chapter completion stats' if ui_lang == 'en' else 'የምዕራፍ ማጠናቀቂያ ስታቲስቲክስ ማመሳሰል' }}</h3>
                     <p data-am="የተጠናቀቁ ምዕራፎችዎን በድርና በFlutter ላይ ይመልከቱ። አዲስ የFlutter ማጠናቀቂያዎች መስመር ሲኖር ይመሳሰላሉ፤ የንባብ ቦታ ግን አይመሳሰልም።" data-en="View completed chapters and account stats on web and Flutter. New mobile completions sync when online; reading position does not.">{{ 'View completed chapters and account stats on web and Flutter. New mobile completions sync when online; reading position does not.' if ui_lang == 'en' else 'የተጠናቀቁ ምዕራፎችዎን በድርና በFlutter ላይ ይመልከቱ። አዲስ የFlutter ማጠናቀቂያዎች መስመር ሲኖር ይመሳሰላሉ፤ የንባብ ቦታ ግን አይመሳሰልም።' }}</p>
                 </div>
@@ -247,7 +238,6 @@
             <li class="pro-feature-item">
                 <span class="pro-feature-icon" aria-hidden="true">{{ feature_icon('goals', 20) }}</span>
                 <div class="pro-feature-body">
-                    <span class="pro-feature-tag pro-tag-live" data-am="አሁን ይገኛል" data-en="Available now">{{ 'Available now' if ui_lang == 'en' else 'አሁን ይገኛል' }}</span>
                     <h3 data-am="የንባብ ስታቲስቲክስ" data-en="Reading stats">{{ 'Reading stats' if ui_lang == 'en' else 'የንባብ ስታቲስቲክስ' }}</h3>
                     <p data-am="የተጠናቀቁ ምዕራፎችን፣ ግምታዊ የንባብ ጊዜን እና የእንቅስቃሴ ገበታን ይመልከቱ። ለሁሉም የገቡ ተጠቃሚዎች ይገኛል፤ በFlutter ላይ ከመስመር ውጭ የዚህ መሣሪያ የተቀመጠ ውሂብ ይታያል።" data-en="See completed chapters, estimated reading time, and activity charts. Available to all signed-in readers; Flutter shows this device’s saved stats offline.">{{ 'See completed chapters, estimated reading time, and activity charts. Available to all signed-in readers; Flutter shows this device’s saved stats offline.' if ui_lang == 'en' else 'የተጠናቀቁ ምዕራፎችን፣ ግምታዊ የንባብ ጊዜን እና የእንቅስቃሴ ገበታን ይመልከቱ። ለሁሉም የገቡ ተጠቃሚዎች ይገኛል፤ በFlutter ላይ ከመስመር ውጭ የዚህ መሣሪያ የተቀመጠ ውሂብ ይታያል።' }}</p>
                 </div>
@@ -274,7 +264,6 @@
             <li class="pro-feature-item">
                 <span class="pro-feature-icon" aria-hidden="true">{{ feature_icon('focus', 20) }}</span>
                 <div class="pro-feature-body">
-                    <span class="pro-feature-tag pro-tag-live" data-am="አሁን ይገኛል" data-en="Available now">{{ 'Available now' if ui_lang == 'en' else 'አሁን ይገኛል' }}</span>
                     <h3 data-am="የተሻለ የማንበቢያ ማስተካከያ" data-en="Reader appearance tools">{{ 'Reader appearance tools' if ui_lang == 'en' else 'የተሻለ የማንበቢያ ማስተካከያ' }}</h3>
                     <p data-am="የንባብ ስፋትንና የመስመር ክፍተትን ያስተካክሉ፣ የምዕራፍ ዝርዝሩንም በትኩረት መደረሻ ይደብቁ።" data-en="Choose page themes, preview typefaces and sizes, adjust width and spacing, or hide the chapter list with focus mode.">{{ 'Choose page themes, preview typefaces and sizes, adjust width and spacing, or hide the chapter list with focus mode.' if ui_lang == 'en' else 'የንባብ ስፋትንና የመስመር ክፍተትን ያስተካክሉ፣ የምዕራፍ ዝርዝሩንም በትኩረት መደረሻ ይደብቁ።' }}</p>
                 </div>
@@ -311,17 +300,17 @@
                     <tr>
                         <th scope="row" data-am="የቀን PDF ጭነት" data-en="PDF uploads per day">{{ 'PDF uploads per day' if ui_lang == 'en' else 'የቀን PDF ጭነት' }}</th>
                         <td class="pro-num">{{ daily_limit }}</td>
-                        <td class="pro-col-pro pro-strong" data-am="ያልተገደበ" data-en="Unlimited">{{ 'Unlimited' if ui_lang == 'en' else 'ያልተገደበ' }}</td>
+                        <td class="pro-col-pro pro-strong" data-am="በቀን {{ pro_daily_limit }}" data-en="{{ pro_daily_limit }}/day">{{ (pro_daily_limit ~ '/day') if ui_lang == 'en' else ('በቀን ' ~ pro_daily_limit) }}</td>
                     </tr>
                     <tr>
                         <th scope="row" data-am="የPDF ፋይል መጠን" data-en="PDF file size">{{ 'PDF file size' if ui_lang == 'en' else 'የPDF ፋይል መጠን' }}</th>
                         <td class="pro-num">{{ max_size_mb }} MB</td>
-                        <td class="pro-col-pro pro-strong" data-am="ያልተገደበ" data-en="Unlimited">{{ 'Unlimited' if ui_lang == 'en' else 'ያልተገደበ' }}</td>
+                        <td class="pro-col-pro pro-strong" data-am="እስከ {{ pro_max_size_mb }} MB" data-en="Up to {{ pro_max_size_mb }} MB">{{ ('Up to ' ~ pro_max_size_mb ~ ' MB') if ui_lang == 'en' else ('እስከ ' ~ pro_max_size_mb ~ ' MB') }}</td>
                     </tr>
                     <tr>
                         <th scope="row" data-am="ገጾች በአንድ PDF" data-en="Pages per PDF">{{ 'Pages per PDF' if ui_lang == 'en' else 'ገጾች በአንድ PDF' }}</th>
                         <td class="pro-num">{{ max_pages }}</td>
-                        <td class="pro-col-pro pro-strong" data-am="ያልተገደበ" data-en="Unlimited">{{ 'Unlimited' if ui_lang == 'en' else 'ያልተገደበ' }}</td>
+                        <td class="pro-col-pro pro-strong" data-am="እስከ {{ pro_max_pages }} ገጾች" data-en="Up to {{ pro_max_pages }}">{{ ('Up to ' ~ pro_max_pages) if ui_lang == 'en' else ('እስከ ' ~ pro_max_pages) }}</td>
                     </tr>
                     <tr>
                         <th scope="row" data-am="መጻሕፍትን ማንበብ እና የንባብ እድገት" data-en="Book reading &amp; progress">{{ 'Book reading & progress' if ui_lang == 'en' else 'መጻሕፍትን ማንበብ እና የንባብ እድገት' }}</th>
@@ -331,7 +320,6 @@
                     <tr>
                         <th scope="row">
                             <span data-am="የንባብ ስታቲስቲክስ (ለሁሉም ዕቅዶች)" data-en="Reading stats (all plans)">{{ 'Reading stats (all plans)' if ui_lang == 'en' else 'የንባብ ስታቲስቲክስ (ለሁሉም ዕቅዶች)' }}</span>
-                            <small class="pro-row-note" data-am="አሁን ይገኛል" data-en="Available now">{{ 'Available now' if ui_lang == 'en' else 'አሁን ይገኛል' }}</small>
                         </th>
                         <td><span class="pro-table-check" aria-label="{{ 'Included' if ui_lang == 'en' else 'አለ' }}">{{ feature_icon('check', 16) }}</span></td>
                         <td class="pro-col-pro"><span class="pro-table-check pro-table-check-gilt" aria-label="{{ 'Included' if ui_lang == 'en' else 'አለ' }}">{{ feature_icon('check', 16) }}</span></td>

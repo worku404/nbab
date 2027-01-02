@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.pro import config
 from app.services.pdf_jobs import PdfJobRepository
 from worker.run_job import _max_pages_for_job
 from worker.stages.s3_extract_pdf import PyMuPdfExtractor
@@ -18,6 +19,16 @@ def test_pro_page_and_navigation_are_visible_to_guests(app):
     assert response.status_code == 200
     assert b'class="nav-pill nav-pill-pro' in response.data
     assert b'id="platform-login-btn"' in response.data
+
+
+def test_signed_out_checkout_has_login_modal_action(app):
+    response = app.test_client().get('/pro/checkout?lang=en')
+    assert response.status_code == 200
+    assert (
+        b'class="pro-checkout-primary js-open-auth" data-auth-tab="login"'
+        in response.data
+    )
+    assert b'Sign in to continue' in response.data
 
 
 def test_entitlements_support_pro_bundle_and_individual_features(app):
@@ -126,10 +137,22 @@ def test_admin_can_grant_and_revoke_pro_and_only_pro_users_see_badge(
     assert b'data-en="Pro"' in pro_home
     assert b"data-en=\"Admin\"" not in pro_home
 
-    pro_upload = reader.get("/upload").data
-    assert b"Unlimited size and pages" in pro_upload
-    assert pro_upload.count(b'data-en="Unlimited"') == 3
-    assert b'data-max-bytes=""' in pro_upload
+    pro_upload = reader.get("/upload?lang=en").data
+    assert b"Up to 50 MB and 400 pages" in pro_upload
+    assert b"10 / 10" in pro_upload
+    assert b'data-max-bytes="52428800"' in pro_upload
+    pro_upload_limits = reader.get("/api/pro/capabilities").get_json()["upload_limits"]
+    assert pro_upload_limits == {
+        "daily_limit": 10,
+        "max_size_bytes": 50 * 1024 * 1024,
+        "max_pages": 400,
+    }
+    admin_upload_limits = staff.get("/api/pro/capabilities").get_json()["upload_limits"]
+    assert admin_upload_limits == {
+        "daily_limit": None,
+        "max_size_bytes": None,
+        "max_pages": None,
+    }
 
     revoked = staff.post(
         "/api/admin/pro-users", json={"username": "reader", "action": "revoke"}
@@ -143,7 +166,7 @@ def test_admin_can_grant_and_revoke_pro_and_only_pro_users_see_badge(
     regular_upload = reader.get("/upload").data
     assert b"2 / 2" in regular_upload
     assert b'data-max-bytes="26214400"' in regular_upload
-    assert b'data-en="Unlimited uploads and more with Pro"' in regular_upload
+    assert b'data-en="Pro: 10 uploads/24h, 50 MB &amp; 400 pages"' in regular_upload
     assert b'href="/pro"' in regular_upload
 
     comparison = reader.get("/pro?lang=en")
@@ -156,7 +179,10 @@ def test_admin_can_grant_and_revoke_pro_and_only_pro_users_see_badge(
     assert b"Reading stats (all plans)" in comparison.data
     assert b"Reading goals and streaks" in comparison.data
     assert b"Passage highlights and notes" in comparison.data
-    assert b"Available now" in comparison.data
+    assert b"Every tool for deeper reading" not in comparison.data
+    assert b"A focused suite built" not in comparison.data
+    assert b'class="pro-feature-tag pro-tag-live"' not in comparison.data
+    assert comparison.data.count(b'data-en="Available now"') == 1
     assert b"Get Pro" in comparison.data
     assert b"/pro/checkout" in comparison.data
     assert b"$0" in comparison.data
@@ -164,7 +190,7 @@ def test_admin_can_grant_and_revoke_pro_and_only_pro_users_see_badge(
 
     checkout = reader.get("/pro/checkout?lang=en")
     assert checkout.status_code == 200
-    assert b"Nebab Pro: 500 ETB" in checkout.data
+    assert f"Nebab Pro: {config.PRO_PRICE_ETB} ETB".encode() in checkout.data
     assert b"Pay once, keep Pro for life." in checkout.data
 
 
@@ -174,15 +200,22 @@ def test_worker_resolves_admin_and_pro_page_limits_from_owner_entitlements():
             return username == "admin"
 
     class ProService:
-        def has_feature(self, username: str, feature_code: str) -> bool:
-            return username == "pro" and feature_code == "unlimited_pdf_pages"
+        def is_pro(self, username: str) -> bool:
+            return username == "pro"
+
+        def has_entitlement(self, username: str, feature_code: str) -> bool:
+            return username == "unlimited" and feature_code == "unlimited_pdf_pages"
 
     class FakeApp:
         user_service = UserService()
         pro_service = ProService()
 
     assert _max_pages_for_job(FakeApp(), {"owner_username": "admin"}) is None
-    assert _max_pages_for_job(FakeApp(), {"owner_username": "pro"}) is None
+    assert (
+        _max_pages_for_job(FakeApp(), {"owner_username": "pro"})
+        == PdfJobRepository.PRO_MAX_PAGES
+    )
+    assert _max_pages_for_job(FakeApp(), {"owner_username": "unlimited"}) is None
     assert (
         _max_pages_for_job(FakeApp(), {"owner_username": "ordinary"})
         == PdfJobRepository.MAX_PAGES
@@ -190,10 +223,12 @@ def test_worker_resolves_admin_and_pro_page_limits_from_owner_entitlements():
     assert _max_pages_for_job(FakeApp(), {}) == PdfJobRepository.MAX_PAGES
 
 
-def test_ordinary_page_cap_and_unlimited_page_policy():
-    ordinary_extractor = PyMuPdfExtractor()
+def test_standard_and_pro_page_limits():
+    standard_extractor = PyMuPdfExtractor()
     with pytest.raises(PdfExtractionError, match="250-page limit"):
-        ordinary_extractor.validate_page_count(PdfJobRepository.MAX_PAGES + 1)
+        standard_extractor.validate_page_count(PdfJobRepository.MAX_PAGES + 1)
 
-    pro_extractor = PyMuPdfExtractor(max_pages=None)
-    pro_extractor.validate_page_count(PdfJobRepository.MAX_PAGES + 1000)
+    pro_extractor = PyMuPdfExtractor(max_pages=PdfJobRepository.PRO_MAX_PAGES)
+    pro_extractor.validate_page_count(PdfJobRepository.PRO_MAX_PAGES)
+    with pytest.raises(PdfExtractionError, match="400-page limit"):
+        pro_extractor.validate_page_count(PdfJobRepository.PRO_MAX_PAGES + 1)

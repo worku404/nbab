@@ -5,11 +5,11 @@
 ## Before you upload
 
 - Sign in; PDF uploads require an account.
-- Select a `.pdf` file no larger than 25 MiB. The browser checks the file extension, size, and `%PDF-` header before upload.
-- The worker rejects non-admin PDFs over 250 pages after it opens the uploaded document. (Administrators bypass file-size, page-count, and daily upload limits.)
+- Select a `.pdf` within your plan's limit. Standard allows up to 25 MiB and 250 pages; Pro allows up to 50 MiB and 400 pages. The browser checks the file extension, size, and `%PDF-` header before upload.
+- Standard accounts may create two eligible jobs per rolling 24 hours; Pro accounts may create ten. Both plans allow one active job at a time. Administrators bypass upload limits.
 - Use `/summarize` (or the **Summarize book instead** button on `/upload` and mobile) to generate a new book where each chapter is condensed into key takeaways with on-demand GitHub callouts.
 - Only **Amharic** and **English** books are supported. The worker detects the language automatically and rejects PDFs that are neither Amharic nor English.
-- Ordinary accounts may have one active job and up to two eligible jobs within a rolling 24-hour period. Administrators bypass these limits.
+- The upload page shows the remaining 24-hour quota for your plan. Pro limits are 10 uploads per rolling 24 hours, 50 MiB, and 400 pages per PDF.
 
 ## Upload and monitor
 

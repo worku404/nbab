@@ -23,6 +23,7 @@ class PdfUploadService {
   Future<void> pickAndQueue({
     required String accountId,
     String processingMode = 'standard',
+    required int? maxFileSizeBytes,
     required Future<bool> Function(String filename, int fileSizeBytes) confirm,
   }) async {
     final selection = await FilePicker.platform.pickFiles(
@@ -46,8 +47,9 @@ class PdfUploadService {
     if (fileSize <= 0) {
       throw const ApiException('The selected PDF file is empty.');
     }
-    if (fileSize > maxFileBytes) {
-      throw const ApiException('PDF exceeds the 25 MB upload limit.');
+    if (maxFileSizeBytes != null && fileSize > maxFileSizeBytes) {
+      final maxSizeMb = maxFileSizeBytes ~/ (1024 * 1024);
+      throw ApiException('PDF exceeds the $maxSizeMb MB upload limit.');
     }
     final header = await originalFile
         .openRead(0, 5)

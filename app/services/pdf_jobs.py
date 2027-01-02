@@ -62,11 +62,32 @@ class ActiveJobExistsError(PdfJobError):
 class PdfJobRepository:
     """Repository and quota policy for async PDF processing jobs."""
 
-    MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB
+    MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024  # 25 MiB for Standard
     MAX_PAGES = 250
     DAILY_USER_LIMIT = 2
+    PRO_MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024  # 50 MiB
+    PRO_MAX_PAGES = 400
+    PRO_DAILY_USER_LIMIT = 10
     STALE_UPLOAD_MINUTES = 20
     STALE_ACTIVE_MINUTES = 90
+
+    @classmethod
+    def upload_limits_for(
+        cls,
+        *,
+        is_admin: bool = False,
+        is_pro: bool = False,
+    ) -> tuple[int | None, int | None, int | None]:
+        """Return daily uploads, max file bytes, and pages for an account."""
+        if is_admin:
+            return None, None, None
+        if is_pro:
+            return (
+                cls.PRO_DAILY_USER_LIMIT,
+                cls.PRO_MAX_FILE_SIZE_BYTES,
+                cls.PRO_MAX_PAGES,
+            )
+        return cls.DAILY_USER_LIMIT, cls.MAX_FILE_SIZE_BYTES, cls.MAX_PAGES
 
     def __init__(self, db_service: Any):
         if db_service is None:
@@ -108,26 +129,31 @@ class PdfJobRepository:
         if not isinstance(file_size_bytes, int) or file_size_bytes <= 0:
             raise PdfJobValidationError("file_size_bytes must be a positive integer.")
 
+        daily_limit, max_file_size_bytes, _ = self.upload_limits_for(
+            is_admin=is_admin,
+            is_pro=is_pro,
+        )
+        if (
+            max_file_size_bytes is not None
+            and file_size_bytes > max_file_size_bytes
+        ):
+            max_size_mb = max_file_size_bytes // (1024 * 1024)
+            raise PdfJobValidationError(
+                f"PDF exceeds maximum allowed size of {max_size_mb} MB."
+            )
+
         if is_admin:
             return
-
-        if not is_pro and file_size_bytes > self.MAX_FILE_SIZE_BYTES:
-            raise PdfJobValidationError(
-                f"PDF exceeds maximum allowed size of {self.MAX_FILE_SIZE_BYTES // (1024 * 1024)} MB."
-            )
 
         if self.has_active_job(owner_username):
             raise ActiveJobExistsError(
                 "You already have an active PDF processing job. Please wait for it to finish."
             )
 
-        if is_pro:
-            return
-
         recent_count = self.count_recent_jobs(owner_username, hours=24)
-        if recent_count >= self.DAILY_USER_LIMIT:
+        if daily_limit is not None and recent_count >= daily_limit:
             raise UploadQuotaExceededError(
-                f"Daily upload limit reached ({self.DAILY_USER_LIMIT} PDFs per 24 hours)."
+                f"Daily upload limit reached ({daily_limit} PDFs per 24 hours)."
             )
 
     def has_active_job(self, owner_username: str) -> bool:

@@ -17,7 +17,7 @@ This document tracks the Version 2 platform roadmap and Pro feature status for a
 | Feature | Current status | Scope / notes |
 |---|---|---|
 | Pro entitlements & admin management | **Implemented** | `user_entitlements` table, `ProService`, `/admin/pro-users`, `/api/admin/pro-users`, and `/admin/users` status/counts. |
-| Unlimited PDF uploads | **Implemented** | Bypasses daily count, file-size, and page-count caps on web, Flutter API, and the PDF worker. Admins also receive unlimited uploads. |
+| Plan-based PDF upload limits | **Implemented** | Standard: 2 uploads per rolling 24 hours, 25 MiB, and 250 pages. Pro: 10 uploads per rolling 24 hours, 50 MiB, and 400 pages. Administrators bypass all upload limits. |
 | Pro comparison page (`/pro`) & checkout placeholder (`/pro/checkout`) | **Implemented** | Bilingual comparison page with Standard (`$0`) vs. Pro (`Coming soon`), feature directory, and empty checkout placeholder. Flutter redirects to `/pro` (Option A). |
 | Chapter bookmarks | **Implemented** | Pro-only, synced across web and Flutter via `user_bookmarks` (`v15_user_bookmarks`). Chapter-level only (not passage highlights or scroll offsets). |
 | Focused reading tools (`reader_focus_tools`) | **Implemented** | Pro themes (`Aurora`, `Ember`, `Camellia`, `Midnight`), `Sans-serif` typeface, discrete text sizes, and distraction-free Focus mode with icon-only exit button. Preferences are stored locally per device (not synced). |
@@ -47,13 +47,13 @@ This document tracks the Version 2 platform roadmap and Pro feature status for a
   - `app/admin/users.py` shows `is_pro` status and summary counts for Pro vs. Standard non-admin users.
 - **Navigation state:** `app/web/__init__.py` injects `nav_is_pro` into website templates. In Flutter, `LibraryScreen` queries `ProFeatureRepository.hasReaderFocusTools()` against `/api/pro/capabilities` and hides the top-bar `Pro` button in `PlatformHeader` for entitled users.
 
-### 2. Unlimited PDF uploads (web, Flutter, and worker)
-- **Rules:** In `app/services/pdf_jobs.py`, `is_pro` bypasses the Standard plan's daily upload cap, file-size limit, and page-count limit.
-- **Enforcement:** Applied in website uploads (`app/web/uploads.py`), mobile API uploads (`app/mobile/uploads.py`), and the PDF worker (`worker/run_job.py`, `worker/stages/s3_extract_pdf.py`).
+### 2. Plan-based PDF upload limits (web, Flutter, and worker)
+- **Rules:** In `app/services/pdf_jobs.py`, Standard allows 2 uploads per rolling 24 hours, 25 MiB, and 250 pages. Pro allows 10 uploads per rolling 24 hours, 50 MiB, and 400 pages. Both retain the one-active-job safeguard; administrators bypass all limits.
+- **Enforcement:** Applied in website uploads (`app/web/uploads.py`), mobile API uploads (`app/mobile/uploads.py`), the Flutter client, and the PDF worker (`worker/run_job.py`, `worker/stages/s3_extract_pdf.py`).
 
 ### 3. Pro comparison page (`/pro`) and checkout placeholder (`/pro/checkout`)
 - **Routes:** `app/web/pro.py` serves `GET /pro` and `GET /pro/checkout` (`app/templates/pro/comparison.html`, `app/templates/pro/checkout.html`, `app/templates/pro/_feature_icon.html`).
-- **Behavior:** Presents Standard (`$0`) and Pro (`Coming soon`), lists active and upcoming features together with clear `Available now` / `Coming soon` labels, and sends `Get Pro` clicks to `/pro/checkout` (`Coming soon`).
+- **Behavior:** Presents Standard (`$0`) and Pro (`Coming soon`), lists Pro features with `Coming soon` labels where applicable, and sends `Get Pro` clicks to `/pro/checkout` (`Coming soon`).
 - **Mobile approach (Option A):** Flutter keeps opening `/pro` in the external browser so plan copy, feature status, and future pricing stay in one place.
 
 ### 4. Chapter bookmarks (Pro-only, web & Flutter)

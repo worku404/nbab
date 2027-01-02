@@ -95,7 +95,7 @@ Relevant code: [`toc_detector.py`](../worker/toc_detector.py), `PyMuPdfExtractor
 
 The extractor scans the document layout, then processes page batches. Current relevant settings are:
 
-- Up to 250 PDF pages (pipeline limit).
+- Standard PDFs may have up to 250 pages; Pro PDFs may have up to 400. Administrators have no page cap.
 - OCR languages `amh+eng`.
 - Extractor render/OCR settings include 180 DPI, maximum long side 3200 pixels, confidence cutoff 60, and minimum image-region size 24 points.
 - `PDF_EXTRACTION_MAX_WORKERS = 3` in the pipeline.

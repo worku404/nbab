@@ -66,7 +66,10 @@ def presign_pdf_upload():
         return jsonify({'error': str(exc)}), 400
 
     is_pro = current_app.pro_service.is_pro(username)
-    has_unlimited_uploads = is_admin or is_pro
+    _, max_size_bytes, max_pages = PdfJobRepository.upload_limits_for(
+        is_admin=is_admin,
+        is_pro=is_pro,
+    )
     pdf_b2_key = f"uploads/{username}/{uuid.uuid4().hex}.pdf"
 
     try:
@@ -104,10 +107,8 @@ def presign_pdf_upload():
         'job_id': job['job_id'],
         'upload_url': upload_url,
         'pdf_b2_key': pdf_b2_key,
-        'max_size_bytes': (
-            None if has_unlimited_uploads else PdfJobRepository.MAX_FILE_SIZE_BYTES
-        ),
-        'max_pages': None if has_unlimited_uploads else PdfJobRepository.MAX_PAGES,
+        'max_size_bytes': max_size_bytes,
+        'max_pages': max_pages,
         'upload_destination': (
             'local filesystem'
             if current_app.config['PDF_RUNTIME'] == 'local'
@@ -123,7 +124,11 @@ def refresh_pdf_upload_url(job_id: str):
         return jsonify({'error': 'Database offline'}), 503
     if not username:
         return jsonify({'error': 'Unauthorized'}), 401
-    has_unlimited_uploads = is_admin or current_app.pro_service.is_pro(username)
+    is_pro = current_app.pro_service.is_pro(username)
+    _, max_size_bytes, max_pages = PdfJobRepository.upload_limits_for(
+        is_admin=is_admin,
+        is_pro=is_pro,
+    )
 
     job = current_app.pdf_job_repository.get_job(job_id)
     if not job or (job['owner_username'] != username and not is_admin):
@@ -146,12 +151,8 @@ def refresh_pdf_upload_url(job_id: str):
         'job_id': job['job_id'],
         'upload_url': upload_url,
         'pdf_b2_key': job['pdf_b2_key'],
-        'max_size_bytes': (
-            None if has_unlimited_uploads else PdfJobRepository.MAX_FILE_SIZE_BYTES
-        ),
-        'max_pages': (
-            None if has_unlimited_uploads else PdfJobRepository.MAX_PAGES
-        ),
+        'max_size_bytes': max_size_bytes,
+        'max_pages': max_pages,
         'upload_destination': (
             'local filesystem'
             if current_app.config['PDF_RUNTIME'] == 'local'
@@ -186,12 +187,18 @@ def start_pdf_upload_job(job_id: str):
     )
 
     try:
-        exists = current_app.storage_service.object_exists(job['pdf_b2_key'])
+        actual_size_bytes = current_app.storage_service.get_object_size(
+            job['pdf_b2_key']
+        )
     except (StorageConfigurationError, StorageOperationError) as exc:
         return jsonify({'error': str(exc)}), 503
 
-    if not exists:
+    if actual_size_bytes is None:
         return jsonify({'error': 'Uploaded PDF was not found in object storage.'}), 400
+    if actual_size_bytes != job['file_size_bytes']:
+        return jsonify({
+            'error': 'Uploaded PDF size does not match the size declared before upload.'
+        }), 400
 
     current_app.pdf_job_repository.update_job(
         job_id,

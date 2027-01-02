@@ -17,15 +17,15 @@
 
 ## Upload sequence
 
-1. The browser checks the `.pdf` extension, nonzero file size, the 25 MiB maximum for ordinary users, and the `%PDF-` header.
-2. `POST /api/uploads/presign` creates a job in `uploading` with `processing_mode` (`standard` or `summarize`), checks account limits, and returns upload limits (`max_size_bytes` and `max_pages` are `null` for Pro users and administrators).
+1. The browser checks the `.pdf` extension, nonzero file size, the plan-specific file-size limit (25 MiB Standard, 50 MiB Pro; no admin cap), and the `%PDF-` header.
+2. `POST /api/uploads/presign` creates a job in `uploading` with `processing_mode` (`standard` or `summarize`), checks account limits, and returns plan-specific upload limits (`max_size_bytes` and `max_pages` are `null` for administrators only).
 3. The browser PUTs the bytes directly to the upload destination. In remote mode that is the configured B2 bucket; in local mode it is the local storage route.
-4. `POST /api/uploads/<job_id>/start` verifies the uploaded object, marks the job queued, and invokes the configured dispatcher.
-5. The worker resolves the job owner's current admin/Pro entitlement, then checks the page count (maximum 250 for ordinary users) before full extraction; Pro users and administrators have no page-count cap.
+4. `POST /api/uploads/<job_id>/start` reads the stored object's byte count and compares it with the size declared at presign before marking the job queued and invoking the configured dispatcher. Retry checks the same size match.
+5. The worker resolves the job owner's current admin/Pro entitlement, then checks the page count before full extraction (maximum 250 pages for Standard and 400 for Pro; administrators have no page-count cap).
 6. It detects/validates chapter structure, saves progressive artifacts/checkpoints, and formats content (standard cleanup or per-chapter summarization). English-source jobs also run the Amharic translation path; Amharic-source jobs do not request a second Amharic translation.
 7. The worker saves a database-backed draft and assets, removes the temporary source PDF after successful processing, and marks the job completed.
 
-Ordinary users are limited to one active job and two non-failed, non-deleted jobs in a rolling 24-hour window. Pro users bypass the file-size, page-count, and daily limits but retain the one-active-job safeguard; administrators bypass all four limits. The 250-page limit is verified by the worker after upload, when it opens the PDF. Pro is manually granted or revoked by an administrator; billing/subscription automation is not included.
+Standard users may have one active job and up to two non-failed, non-deleted jobs in a rolling 24-hour window, with a 25 MiB and 250-page cap. Pro users retain the one-active-job safeguard and may have up to ten eligible jobs per rolling 24 hours, each up to 50 MiB and 400 pages. The server verifies the stored byte count before queueing, and the worker verifies page counts after upload. Administrators bypass all upload limits. Pro is manually granted or revoked by an administrator; billing/subscription automation is not included.
 
 ## Job states and retry/cancel
 

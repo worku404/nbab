@@ -39,12 +39,21 @@ def local_pdf_upload():
         }), 409
     if request.mimetype != 'application/pdf':
         return jsonify({'error': 'Content-Type must be application/pdf.'}), 400
-    if request.content_length != job['file_size_bytes']:
+    content_length = request.content_length
+    if content_length is None or content_length != job['file_size_bytes']:
         return jsonify({'error': 'Uploaded file size does not match the upload request.'}), 400
     is_pro = current_app.pro_service.is_pro(username)
-    if not (is_admin or is_pro) and request.content_length > PdfJobRepository.MAX_FILE_SIZE_BYTES:
+    _, max_file_size_bytes, _ = PdfJobRepository.upload_limits_for(
+        is_admin=is_admin,
+        is_pro=is_pro,
+    )
+    if (
+        max_file_size_bytes is not None
+        and content_length > max_file_size_bytes
+    ):
+        max_size_mb = max_file_size_bytes // (1024 * 1024)
         return jsonify({
-            'error': f"PDF exceeds maximum allowed size of {PdfJobRepository.MAX_FILE_SIZE_BYTES // (1024 * 1024)} MB."
+            'error': f'PDF exceeds maximum allowed size of {max_size_mb} MB.'
         }), 413
 
     pdf_bytes = request.get_data(cache=False, as_text=False)
@@ -65,12 +74,28 @@ def _render_upload_page(processing_mode: str):
     validated_mode = ProcessingMode.validate(processing_mode)
     db_available, username, is_admin = _viewer_context()
     is_pro = bool(username and current_app.pro_service.is_pro(username))
-    is_unlimited_uploads = is_admin or is_pro
+    daily_limit, max_file_size_bytes, max_pages = (
+        PdfJobRepository.upload_limits_for(is_admin=is_admin, is_pro=is_pro)
+    )
+    pro_daily_limit, pro_max_file_size_bytes, pro_max_pages = (
+        PdfJobRepository.upload_limits_for(is_pro=True)
+    )
+    assert pro_daily_limit is not None
+    assert pro_max_file_size_bytes is not None
+    assert pro_max_pages is not None
+    is_unlimited_uploads = max_file_size_bytes is None
+    can_upgrade_to_pro = not (is_admin or is_pro)
+    max_size_mb = (
+        None
+        if max_file_size_bytes is None
+        else max_file_size_bytes // (1024 * 1024)
+    )
+    pro_max_size_mb = pro_max_file_size_bytes // (1024 * 1024)
     ui_lang = _get_ui_lang()
     recent_jobs = []
     used_today = 0
     active_job = None
-    remaining_today = PdfJobRepository.DAILY_USER_LIMIT
+    remaining_today = daily_limit
 
     if db_available and username:
         recent_jobs = current_app.pdf_job_repository.list_user_jobs(username, limit=10)
@@ -78,8 +103,8 @@ def _render_upload_page(processing_mode: str):
         active_job = next((j for j in recent_jobs if j.get('status') in JobStatus.ACTIVE), None)
         remaining_today = (
             None
-            if is_unlimited_uploads
-            else max(0, PdfJobRepository.DAILY_USER_LIMIT - used_today)
+            if daily_limit is None
+            else max(0, daily_limit - used_today)
         )
 
     return render_template(
@@ -90,12 +115,16 @@ def _render_upload_page(processing_mode: str):
         is_admin=is_admin,
         is_pro=is_pro,
         is_unlimited_uploads=is_unlimited_uploads,
+        can_upgrade_to_pro=can_upgrade_to_pro,
         recent_jobs=recent_jobs,
         used_today=used_today,
         remaining_today=remaining_today,
-        daily_limit=PdfJobRepository.DAILY_USER_LIMIT,
-        max_size_mb=PdfJobRepository.MAX_FILE_SIZE_BYTES // (1024 * 1024),
-        max_pages=PdfJobRepository.MAX_PAGES,
+        daily_limit=daily_limit,
+        max_size_mb=max_size_mb,
+        max_pages=max_pages,
+        pro_daily_limit=pro_daily_limit,
+        pro_max_size_mb=pro_max_size_mb,
+        pro_max_pages=pro_max_pages,
         active_job=active_job,
         processing_mode=validated_mode,
     )
@@ -363,12 +392,18 @@ def retry_job_api(job_id):
         return jsonify({'error': f'Could not check the active job limit: {exc}'}), 503
 
     try:
-        exists = current_app.storage_service.object_exists(job['pdf_b2_key'])
+        actual_size_bytes = current_app.storage_service.get_object_size(
+            job['pdf_b2_key']
+        )
     except (StorageConfigurationError, StorageOperationError) as exc:
         return jsonify({'error': str(exc)}), 503
 
-    if not exists:
+    if actual_size_bytes is None:
         return jsonify({'error': 'Source PDF is no longer in storage. Please upload again.'}), 400
+    if actual_size_bytes != job['file_size_bytes']:
+        return jsonify({
+            'error': 'Source PDF size does not match the size declared before upload.'
+        }), 400
 
     try:
         current_app.pdf_job_repository.update_job(

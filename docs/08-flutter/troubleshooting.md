@@ -47,7 +47,7 @@ The mobile cache accepts same-book relative image URLs under `/api/books/<slug>/
 ## PDF upload does not start or stalls
 
 - Ensure the user is signed in and `API_BASE_URL` reaches the backend.
-- Select a non-empty PDF below 25 MiB. The client checks the extension and `%PDF-` header; the server performs additional validation.
+- Select a non-empty PDF within the account's limit: 25 MiB and 250 pages for Standard, 50 MiB and 400 pages for Pro. Pro allows ten uploads per rolling 24 hours; Standard allows two. The client checks the extension and `%PDF-` header; the server performs additional validation.
 - `409` can indicate an active job or an invalid current job state. `429` means the backend upload quota was reached. `401` requires sign-in; `503` can mean database/storage/dispatcher configuration is unavailable; `502` can indicate worker dispatch failure.
 - A presigned URL can expire. The app requests a fresh URL while the job remains in the upload-accepting state.
 - If interrupted during the direct PUT, the app may send the whole local PDF again. Ensure the original queued file still exists and allow the app to remain active. Background transfer is not implemented.

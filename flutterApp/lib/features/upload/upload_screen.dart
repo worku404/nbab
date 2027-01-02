@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_theme.dart';
 import '../../core/api/api_error_message.dart';
+import '../../core/pro/pro_feature_repository.dart';
 import 'pdf_upload_service.dart';
 
 class DraftChapterReference {
@@ -52,6 +53,7 @@ class _UploadScreenState extends State<UploadScreen>
   bool _loading = true;
   bool _selecting = false;
   bool _syncing = false;
+  PdfUploadLimits _uploadLimits = PdfUploadLimits.standardFallback;
 
   @override
   void initState() {
@@ -59,7 +61,54 @@ class _UploadScreenState extends State<UploadScreen>
     WidgetsBinding.instance.addObserver(this);
     _reload();
     _sync(refreshTerminalStatuses: true);
+    if (widget.service.api.isConfigured) unawaited(_loadUploadLimits());
     _pollTimer = Timer.periodic(const Duration(seconds: 25), (_) => _sync());
+  }
+
+  @override
+  void didUpdateWidget(covariant UploadScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.accountId != widget.accountId) {
+      _uploadLimits = PdfUploadLimits.standardFallback;
+      if (widget.service.api.isConfigured) unawaited(_loadUploadLimits());
+    }
+  }
+
+  Future<void> _loadUploadLimits() async {
+    try {
+      final limits = await ProFeatureRepository(
+        api: widget.service.api,
+      ).getUploadLimits();
+      if (mounted) setState(() => _uploadLimits = limits);
+    } on Exception {
+      // Keep the conservative Standard limits while the app is offline.
+    }
+  }
+
+  String _uploadLimitsLabel() {
+    final daily = _uploadLimits.dailyLimit == null
+        ? 'No daily cap'
+        : '${_uploadLimits.dailyLimit} uploads/24h';
+    final maxSize = _uploadLimits.maxFileSizeBytes == null
+        ? 'No size cap'
+        : '${_uploadLimits.maxFileSizeBytes! ~/ (1024 * 1024)} MB';
+    final maxPages = _uploadLimits.maxPages == null
+        ? 'No page cap'
+        : '${_uploadLimits.maxPages} pages';
+    final amharicDaily = _uploadLimits.dailyLimit == null
+        ? 'የቀን ገደብ የለም'
+        : 'በ24 ሰዓት ${_uploadLimits.dailyLimit} ጭነቶች';
+    final amharicSize = _uploadLimits.maxFileSizeBytes == null
+        ? 'የመጠን ገደብ የለም'
+        : '${_uploadLimits.maxFileSizeBytes! ~/ (1024 * 1024)} MB';
+    final amharicPages = _uploadLimits.maxPages == null
+        ? 'የገጽ ገደብ የለም'
+        : '${_uploadLimits.maxPages} ገጾች';
+    return localized(
+      widget.language,
+      'PDF only · $daily · $maxSize · $maxPages',
+      'PDF ብቻ · $amharicDaily · $amharicSize · $amharicPages',
+    );
   }
 
   @override
@@ -204,6 +253,7 @@ class _UploadScreenState extends State<UploadScreen>
       await widget.service.pickAndQueue(
         accountId: widget.accountId,
         processingMode: mode,
+        maxFileSizeBytes: _uploadLimits.maxFileSizeBytes,
         confirm: _confirmUpload,
       );
       await _reload();
@@ -536,7 +586,6 @@ class _UploadScreenState extends State<UploadScreen>
     final hasActiveJob = _uploads.any(
       (upload) => activeStates.contains(upload['state']),
     );
-    final maxSizeMb = PdfUploadService.maxFileBytes ~/ (1024 * 1024);
     return RefreshIndicator(
       onRefresh: _sync,
       child: ListView(
@@ -577,11 +626,7 @@ class _UploadScreenState extends State<UploadScreen>
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          localized(
-                            widget.language,
-                            'PDF only · Up to $maxSizeMb MB',
-                            'PDF ብቻ · እስከ $maxSizeMb MB',
-                          ),
+                          _uploadLimitsLabel(),
                           textAlign: TextAlign.center,
                           style: textTheme.labelMedium,
                         ),

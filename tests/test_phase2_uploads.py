@@ -101,6 +101,13 @@ def _login(client, username: str) -> None:
         sess["username"] = username
 
 
+def _fake_pdf_bytes(size_bytes: int) -> bytes:
+    header = b"%PDF-1.4\n"
+    if size_bytes < len(header):
+        raise ValueError("size_bytes is too small for the PDF header")
+    return header + b"x" * (size_bytes - len(header))
+
+
 def _age_job(app, job_id: str, minutes: int) -> None:
     updated_at = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).strftime(
         "%Y-%m-%d %H:%M:%S"
@@ -344,7 +351,7 @@ def test_presign_validation_and_quota(phase2_app):
     assert r3.status_code == 429
 
 
-def test_pro_upload_policy_allows_large_and_daily_unlimited_uploads(phase2_app):
+def test_pro_upload_policy_enforces_plan_limits_and_active_job(phase2_app):
     app, _, _ = phase2_app
     with app.app_context():
         assert app.pro_service.grant_pro("alice", granted_by="admin_user") is True
@@ -352,22 +359,33 @@ def test_pro_upload_policy_allows_large_and_daily_unlimited_uploads(phase2_app):
     client = app.test_client()
     _login(client, "alice")
 
-    upload_page = client.get("/upload").data
-    assert b"Unlimited size and pages" in upload_page
-    assert upload_page.count(b'data-en="Unlimited"') == 3
+    upload_page = client.get("/upload?lang=en").data
+    assert b"Up to 50 MB and 400 pages" in upload_page
+    assert b"10 / 10" in upload_page
+    assert b'data-max-bytes="52428800"' in upload_page
+
+    oversized = client.post(
+        "/api/uploads/presign",
+        json={
+            "filename": "too-large.pdf",
+            "file_size_bytes": PdfJobRepository.PRO_MAX_FILE_SIZE_BYTES + 1,
+            "content_type": "application/pdf",
+        },
+    )
+    assert oversized.status_code == 400
 
     for index in range(4):
         response = client.post(
             "/api/uploads/presign",
             json={
                 "filename": f"large-{index}.pdf",
-                "file_size_bytes": PdfJobRepository.MAX_FILE_SIZE_BYTES + 1,
+                "file_size_bytes": PdfJobRepository.PRO_MAX_FILE_SIZE_BYTES,
                 "content_type": "application/pdf",
             },
         )
         assert response.status_code == 200
-        assert response.get_json()["max_size_bytes"] is None
-        assert response.get_json()["max_pages"] is None
+        assert response.get_json()["max_size_bytes"] == PdfJobRepository.PRO_MAX_FILE_SIZE_BYTES
+        assert response.get_json()["max_pages"] == PdfJobRepository.PRO_MAX_PAGES
         with app.app_context():
             app.pdf_job_repository.update_job(
                 response.get_json()["job_id"], status=JobStatus.COMPLETED
@@ -391,6 +409,40 @@ def test_pro_upload_policy_allows_large_and_daily_unlimited_uploads(phase2_app):
         },
     )
     assert still_active.status_code == 409
+
+
+def test_pro_upload_daily_quota_is_ten_per_24_hours(phase2_app):
+    app, _, _ = phase2_app
+    with app.app_context():
+        assert app.pro_service.grant_pro("alice", granted_by="admin_user") is True
+
+    client = app.test_client()
+    _login(client, "alice")
+
+    for index in range(PdfJobRepository.PRO_DAILY_USER_LIMIT):
+        response = client.post(
+            "/api/uploads/presign",
+            json={
+                "filename": f"daily-{index}.pdf",
+                "file_size_bytes": 1024,
+                "content_type": "application/pdf",
+            },
+        )
+        assert response.status_code == 200
+        with app.app_context():
+            app.pdf_job_repository.update_job(
+                response.get_json()["job_id"], status=JobStatus.COMPLETED
+            )
+
+    exhausted = client.post(
+        "/api/uploads/presign",
+        json={
+            "filename": "daily-over-limit.pdf",
+            "file_size_bytes": 1024,
+            "content_type": "application/pdf",
+        },
+    )
+    assert exhausted.status_code == 429
 
 
 def test_upload_url_can_be_refreshed_only_while_owned_job_is_uploading(phase2_app):
@@ -419,7 +471,7 @@ def test_upload_url_can_be_refreshed_only_while_owned_job_is_uploading(phase2_ap
     assert refreshed.get_json()["pdf_b2_key"] == object_key
     assert refreshed.get_json()["upload_url"].startswith("https://s3.example/")
 
-    fake_s3.objects[object_key] = (b"%PDF-1.4\n", "application/pdf")
+    fake_s3.objects[object_key] = (_fake_pdf_bytes(2048), "application/pdf")
     assert alice.post(
         f"/api/uploads/{job_id}/start",
         json={"filename": "book.pdf"},
@@ -454,6 +506,11 @@ def test_start_upload_requires_b2_object_and_valid_dispatcher(phase2_app, monkey
 
     # Put fake PDF in B2, then test successful dispatch
     fake_s3.objects[b2_key] = (b"%PDF-1.4\n", "application/pdf")
+    size_mismatch_resp = alice_client.post(f"/api/uploads/{job_id}/start")
+    assert size_mismatch_resp.status_code == 400
+    assert "does not match" in size_mismatch_resp.get_json()["error"]
+
+    fake_s3.objects[b2_key] = (_fake_pdf_bytes(2048), "application/pdf")
     ok_resp = alice_client.post(f"/api/uploads/{job_id}/start")
     assert ok_resp.status_code == 202
     assert fake_dispatcher.dispatched_job_ids == [job_id]
@@ -475,7 +532,9 @@ def test_start_upload_requires_b2_object_and_valid_dispatcher(phase2_app, monkey
         "/api/uploads/presign",
         json={"filename": "book2.pdf", "file_size_bytes": 2048, "content_type": "application/pdf"},
     ).get_json()
-    fake_s3.objects[presign2["pdf_b2_key"]] = (b"%PDF-1.4\n", "application/pdf")
+    fake_s3.objects[presign2["pdf_b2_key"]] = (
+        _fake_pdf_bytes(2048), "application/pdf"
+    )
     fail_resp = alice_client.post(f"/api/uploads/{presign2['job_id']}/start")
     assert fail_resp.status_code == 503
     assert alice_client.get(f"/api/jobs/{presign2['job_id']}").get_json()["status"] == "failed"
@@ -643,6 +702,11 @@ def test_retry_failed_job_reuses_b2_object_and_dispatches(phase2_app):
 
     # Put PDF in B2 -> retry succeeds with 202
     fake_s3.objects[b2_key] = (b"%PDF-1.4\n", "application/pdf")
+    size_mismatch_retry = alice.post(f"/api/jobs/{job_id}/retry")
+    assert size_mismatch_retry.status_code == 400
+    assert "does not match" in size_mismatch_retry.get_json()["error"]
+
+    fake_s3.objects[b2_key] = (_fake_pdf_bytes(1024), "application/pdf")
     retry_resp = alice.post(f"/api/jobs/{job_id}/retry")
     assert retry_resp.status_code == 202
     assert retry_resp.get_json()["status"] == "queued"

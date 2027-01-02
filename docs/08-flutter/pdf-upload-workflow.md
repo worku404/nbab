@@ -35,7 +35,7 @@ The exact storage and dispatcher adapters depend on backend `PDF_RUNTIME`; the a
 `PdfUploadService.pickAndQueue`:
 
 1. Opens the Android file picker for one `.pdf` file.
-2. Requires an accessible path, non-zero size, size at or below 25 MiB, `.pdf` filename, and `%PDF-` header.
+2. Requires an accessible path, non-zero size, the account's file-size limit (25 MiB Standard, 50 MiB Pro; administrators have no cap), a `.pdf` filename, and `%PDF-` header. Limits come from `/api/pro/capabilities`; offline queueing uses the conservative Standard limits until refreshed. The backend permits two Standard or ten Pro uploads per rolling 24 hours, with one active job at a time.
 3. Asks the user to confirm; the prompt warns that transfer may use mobile data.
 4. Copies the file into app-private `pending_pdfs/` and records filename, byte size, processing mode, account ID, state and local path in `pending_pdf_uploads`.
 5. Starts synchronization if the API is configured.
@@ -47,7 +47,7 @@ The local extension/header checks are convenience checks, not complete safety or
 1. `POST /api/uploads/presign` includes `filename`, `file_size_bytes`, `content_type: application/pdf`, and `processing_mode`.
 2. Flask creates an owned job and returns `job_id` and `upload_url` (plus backend metadata such as size limit and destination). Remote upload URLs currently expire after 900 seconds.
 3. The client streams a `PUT` to the exact returned URL, reports progress, and uses `Content-Type: application/pdf`. In a remote-storage deployment, the URL is a presigned storage request. A local runtime may return the Flask local-upload route instead.
-4. `POST /api/uploads/<job_id>/start` tells Flask to verify the object and dispatch processing.
+4. `POST /api/uploads/<job_id>/start` tells Flask to verify the stored byte count matches the declared size before dispatching processing.
 5. After the start call succeeds, the app deletes its local PDF copy and retains the remote job ID/state. The server-side source object is then used for retry/processing.
 6. The app polls `GET /api/jobs/<job_id>` while active and on app resume. If the job completes with `book_slug`, it downloads and caches the processed book automatically.
 

@@ -110,6 +110,10 @@ class ObjectStorage(ABC):
     def object_exists(self, object_key: str) -> bool:
         """Returns True if the object key exists in storage."""
 
+    @abstractmethod
+    def get_object_size(self, object_key: str) -> int | None:
+        """Returns the object's size in bytes, or None when it does not exist."""
+
     def list_object_keys(self, prefix: str) -> set[str] | None:
         """List keys under a prefix when the backend supports efficient listing."""
         return None
@@ -291,6 +295,31 @@ class B2StorageService(ObjectStorage):
                     return False
             raise StorageOperationError(
                 f"Failed to check existence of '{key}': {exc}"
+            ) from exc
+
+    def get_object_size(self, object_key: str) -> int | None:
+        key = self._validate_key(object_key)
+        client = self._get_client()
+        try:
+            response = client.head_object(Bucket=self.config.bucket, Key=key)
+            size_bytes = response.get("ContentLength")
+            if isinstance(size_bytes, bool) or not isinstance(size_bytes, int) or size_bytes < 0:
+                raise StorageOperationError(
+                    f"Storage returned an invalid size for '{key}'.",
+                    code="INVALID_OBJECT_SIZE",
+                )
+            return size_bytes
+        except Exception as exc:
+            response = getattr(exc, "response", None)
+            if isinstance(response, dict):
+                status = response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+                code = str(response.get("Error", {}).get("Code", ""))
+                if status == 404 or code in ("404", "NoSuchKey", "NotFound"):
+                    return None
+            if isinstance(exc, StorageOperationError):
+                raise
+            raise StorageOperationError(
+                f"Failed to get size of '{key}': {exc}"
             ) from exc
 
     def list_object_keys(self, prefix: str) -> set[str]:

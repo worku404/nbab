@@ -53,8 +53,8 @@
 ### Presign request fails
 
 - Confirm the user is authenticated and the database is healthy.
-- Check file is non-empty, at most 25 MiB, has `.pdf` filename and `application/pdf` content type.
-- Ordinary accounts are limited to one active job and two eligible jobs in a rolling 24-hour window. A conflict/quota response is expected when exceeded.
+- Check the account's plan limit: Standard files may be up to 25 MiB; Pro files may be up to 50 MiB. Both require a `.pdf` filename and `application/pdf` content type.
+- Standard accounts are limited to one active job and two eligible jobs per rolling 24 hours. Pro accounts are limited to one active job and ten eligible jobs per rolling 24 hours. A conflict/quota response is expected when exceeded.
 - Remote mode needs B2 configuration; local mode needs valid absolute local paths and `PDF_RUNTIME=local`.
 
 ### Browser upload fails after presigning
@@ -72,7 +72,7 @@
 
 - Verify the source object still exists. A retry requires that source file; successful processing removes it.
 - Check job's source-language setting, worker dependency installation, Tesseract availability and `amh`/`eng` trained data.
-- Verify the PDF can be opened and is within 250 pages (admins bypass this limit). A 25 MiB upload can still exceed the page limit.
+- Verify the PDF can be opened and is within its plan limit (250 pages for Standard, 400 for Pro; admins have no page cap). A file within its size limit can still exceed the page limit.
 - Check B2 connectivity, `NEON_DB`, Groq/Gemini quotas and keys, and GitHub Actions run timeout/logs.
 
 ### Job is cancelled but still shows cancelling

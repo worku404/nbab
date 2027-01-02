@@ -126,6 +126,8 @@ def test_b2_storage_service_operations_and_validation():
     assert fake_client.list_objects_calls - calls_before_paged_list == 2
     assert storage.object_exists("books/demo/cover.webp") is True
     assert storage.object_exists("books/demo/missing.webp") is False
+    assert storage.get_object_size("books/demo/cover.webp") == len(b"webp-bytes")
+    assert storage.get_object_size("books/demo/missing.webp") is None
     assert storage.download_bytes("books/demo/cover.webp") == b"webp-bytes"
 
     get_url = storage.create_presigned_download_url("books/demo/cover.webp")
@@ -151,6 +153,8 @@ def test_local_storage_delete_prefix_accepts_trailing_slash(tmp_path):
     assert storage.object_exists("books/demo/cover.webp") is False
     assert storage.object_exists("books/demo/chapters/chapter.webp") is False
     assert storage.object_exists("books/demo-copy/cover.webp") is True
+    assert storage.get_object_size("books/demo-copy/cover.webp") == len(b"other")
+    assert storage.get_object_size("books/demo/cover.webp") is None
 
 
 def test_db_book_privacy_draft_edit_and_admin_approval(app, client):

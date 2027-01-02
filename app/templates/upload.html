@@ -336,13 +336,13 @@ endblock %} {% block content %}
                 >
                 {% else %} {{ remaining_today }} / {{ daily_limit }} {% endif %}
             </strong>
-            {% if not is_unlimited_uploads %}
+            {% if can_upgrade_to_pro %}
             <a
                 class="quota-pro-cta"
                 href="{{ url_for('main.pro_comparison_page') }}"
-                data-am="በPro ያልተገደበ ጭነት እና ተጨማሪ"
-                data-en="Unlimited uploads and more with Pro"
-            >Unlimited uploads and more with Pro <span aria-hidden="true">→</span></a>
+                data-am="በPro በ24 ሰዓት እስከ {{ pro_daily_limit }} ጭነት፣ {{ pro_max_size_mb }} MB እና {{ pro_max_pages }} ገጾች"
+                data-en="Pro: {{ pro_daily_limit }} uploads/24h, {{ pro_max_size_mb }} MB &amp; {{ pro_max_pages }} pages"
+            >{{ ('Pro: ' ~ pro_daily_limit ~ ' uploads/24h, ' ~ pro_max_size_mb ~ ' MB & ' ~ pro_max_pages ~ ' pages') if ui_lang == 'en' else ('Pro: በ24 ሰዓት እስከ ' ~ pro_daily_limit ~ ' ጭነት፣ ' ~ pro_max_size_mb ~ ' MB እና ' ~ pro_max_pages ~ ' ገጾች') }} <span aria-hidden="true">→</span></a>
             {% endif %}
         </div>
         <div class="quota-item">
