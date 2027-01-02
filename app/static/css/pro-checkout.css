@@ -1,8 +1,8 @@
-/* Empty payment gateway placeholder ("Coming soon") using Nebab theme tokens. */
+/* Pro checkout presentation, using the shared Nebab theme tokens. */
 
 .pro-checkout-page {
     display: grid;
-    width: min(640px, calc(100% - 2rem));
+    width: min(680px, calc(100% - 2rem));
     min-height: calc(100vh - var(--header-height) - 120px);
     margin: 0 auto;
     padding: clamp(2.5rem, 6vw, 4.5rem) 0;
@@ -11,14 +11,18 @@
 }
 
 .pro-checkout-card {
+    position: relative;
     display: flex;
     width: 100%;
     flex-direction: column;
     align-items: center;
+    overflow: hidden;
     padding: clamp(2rem, 5vw, 3.25rem) clamp(1.5rem, 4vw, 2.75rem);
     border: 1px solid color-mix(in srgb, var(--gilt) 30%, var(--rule));
     border-radius: 20px;
-    background: var(--paper-raised);
+    background:
+        radial-gradient(ellipse at 50% 0, var(--gilt-wash), transparent 58%),
+        var(--paper-raised);
     box-shadow: var(--shadow-card);
     text-align: center;
 }
@@ -62,14 +66,28 @@
 }
 
 .pro-checkout-status {
+    max-width: 52ch;
     margin: 1.25rem 0 0;
-    padding: 0.55rem 0.95rem;
-    border: 1px solid color-mix(in srgb, var(--sage) 32%, var(--rule));
-    border-radius: 999px;
+    padding: 0.65rem 1rem;
+    border: 1px solid color-mix(in srgb, var(--rule-strong) 70%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--paper-raised) 72%, var(--paper-sunk));
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+    line-height: 1.55;
+    font-weight: 600;
+}
+
+.pro-checkout-status-success {
+    border-color: color-mix(in srgb, var(--sage) 32%, var(--rule));
     background: var(--sage-wash);
     color: var(--sage);
-    font-size: 0.84rem;
-    font-weight: 600;
+}
+
+.pro-checkout-status-warning {
+    border-color: color-mix(in srgb, var(--gilt) 36%, var(--rule));
+    background: var(--gilt-wash);
+    color: var(--ink-heading);
 }
 
 .pro-checkout-actions {
@@ -83,18 +101,20 @@
 
 .pro-checkout-primary {
     display: inline-flex;
-    min-height: 44px;
+    min-height: 48px;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    padding: 0.65rem 1.25rem;
+    padding: 0.7rem 1.35rem;
     border: 1px solid var(--gilt);
     border-radius: 10px;
     background: var(--gilt);
     color: var(--on-gilt);
-    font-size: 0.92rem;
-    font-weight: 600;
+    font: inherit;
+    font-size: 0.94rem;
+    font-weight: 650;
     text-decoration: none;
+    cursor: pointer;
     transition: background-color 180ms var(--ease), border-color 180ms var(--ease), transform 180ms var(--ease);
 }
 
@@ -102,6 +122,10 @@
     border-color: color-mix(in srgb, var(--gilt) 84%, var(--ink));
     background: color-mix(in srgb, var(--gilt) 84%, var(--ink));
     transform: translateY(-1px);
+}
+
+.pro-checkout-primary:active {
+    transform: translateY(0);
 }
 
 .pro-checkout-secondary {
@@ -119,7 +143,10 @@
     border-color: var(--ink);
 }
 
-.pro-checkout-page a:focus-visible {
+.pro-checkout-page a:focus-visible,
+.pro-checkout-page button:focus-visible,
+.pro-pay textarea:focus-visible,
+.pro-pay input:focus-visible {
     outline: 2px solid var(--lapis);
     outline-offset: 3px;
 }
@@ -127,16 +154,36 @@
 @media (max-width: 520px) {
     .pro-checkout-page {
         width: calc(100% - 1.25rem);
+        min-height: auto;
         padding: 2rem 0 3rem;
+    }
+
+    .pro-checkout-card {
+        padding: 1.75rem 1.15rem;
+        border-radius: 16px;
     }
 
     .pro-checkout-actions {
         width: 100%;
         flex-direction: column;
+        margin-top: 1.15rem;
     }
 
     .pro-checkout-primary {
         width: 100%;
+    }
+
+    .pro-pay {
+        gap: 0.85rem;
+    }
+
+    .pro-account {
+        gap: 0.5rem;
+        padding: 0.7rem;
+    }
+
+    .pro-account > button {
+        flex: 0 0 auto;
     }
 }
 
@@ -148,14 +195,182 @@
 }
 
 /* Payment form */
-.pro-pay { display: grid; width: 100%; gap: 0.75rem; margin: 1.5rem 0; text-align: left; }
-.pro-pay fieldset { display: grid; gap: 0.6rem; margin: 0; padding: 0; border: 0; }
-.pro-pay legend { margin-bottom: 0.6rem; font-weight: 600; }
-.pro-account { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.8rem; border: 1px solid var(--rule-strong); border-radius: 8px; }
-.pro-account:has(input:checked) { border-color: var(--gilt); background: var(--gilt-wash); }
-.pro-account label { display: flex; gap: 0.75rem; align-items: center; }
-.pro-account strong { display: block; font-size: 1.35rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.pro-pay textarea { width: 100%; box-sizing: border-box; padding: 0.75rem; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule-strong); border-radius: 8px; }
-.pro-pay button { cursor: pointer; font: inherit; }
-.pro-pay button:disabled { opacity: 0.6; cursor: wait; }
-#pro-result.bad { color: var(--danger); }
+.pro-pay {
+    display: grid;
+    width: 100%;
+    gap: 1rem;
+    margin: 1.75rem 0 0;
+    text-align: left;
+}
+
+.pro-pay fieldset {
+    display: grid;
+    gap: 0.65rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.pro-pay legend,
+.pro-pay > label {
+    color: var(--ink-heading);
+    font-size: 0.96rem;
+    font-weight: 650;
+    line-height: 1.5;
+}
+
+.pro-pay legend {
+    margin-bottom: 0.25rem;
+}
+
+.pro-account {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--paper-raised) 82%, var(--paper));
+    transition: border-color 180ms var(--ease), background-color 180ms var(--ease), box-shadow 180ms var(--ease);
+}
+
+.pro-account:has(input:checked) {
+    border-color: var(--gilt);
+    background: var(--gilt-wash);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--gilt) 18%, transparent);
+}
+
+.pro-account:focus-within {
+    outline: 2px solid var(--lapis-ring);
+    outline-offset: 2px;
+}
+
+.pro-account label {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--ink-soft);
+    cursor: pointer;
+}
+
+.pro-account input {
+    width: 1.05rem;
+    height: 1.05rem;
+    flex: 0 0 auto;
+    accent-color: var(--gilt);
+}
+
+.pro-account-details {
+    display: grid;
+    min-width: 0;
+    gap: 0.15rem;
+    font-size: 0.88rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.pro-account-details strong {
+    color: var(--ink-heading);
+    font-size: clamp(1.05rem, 3vw, 1.3rem);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.015em;
+}
+
+.pro-account-details span:last-child {
+    color: var(--ink-faint);
+    font-size: 0.8rem;
+}
+
+.pro-account > button {
+    min-height: 38px;
+    padding: 0.45rem 0.75rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: 8px;
+    background: var(--paper-raised);
+    color: var(--ink-soft);
+    font-size: 0.84rem;
+    font-weight: 600;
+    transition: border-color 180ms var(--ease), color 180ms var(--ease), background-color 180ms var(--ease);
+}
+
+.pro-account > button:hover {
+    border-color: var(--gilt);
+    background: var(--gilt-wash);
+    color: var(--ink-heading);
+}
+
+.pro-pay textarea {
+    width: 100%;
+    min-height: 148px;
+    box-sizing: border-box;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: 12px;
+    outline: none;
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    line-height: 1.55;
+    resize: vertical;
+    transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease);
+}
+
+.pro-pay textarea:focus {
+    border-color: var(--lapis);
+    box-shadow: 0 0 0 3px var(--lapis-ring);
+}
+
+.pro-pay > small {
+    display: block;
+    color: var(--ink-faint);
+    font-size: 0.79rem;
+    line-height: 1.6;
+}
+
+.pro-pay > small a {
+    color: var(--lapis);
+    text-underline-offset: 0.16em;
+}
+
+.pro-pay > small a:hover {
+    color: var(--lapis-strong);
+}
+
+.pro-pay button {
+    cursor: pointer;
+    font: inherit;
+}
+
+.pro-pay button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.pro-pay .pro-checkout-primary {
+    width: 100%;
+}
+
+#pro-result {
+    min-height: 1.2em;
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+#pro-result.bad {
+    color: var(--danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pro-checkout-primary,
+    .pro-checkout-secondary,
+    .pro-account,
+    .pro-account > button,
+    .pro-pay textarea {
+        transition: none;
+    }
+}

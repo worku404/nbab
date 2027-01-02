@@ -7,7 +7,7 @@
 {% block title %}{{ 'Nebab Pro — Checkout' if ui_lang == 'en' else 'Nebab Pro — ክፍያ' }}{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/pro-checkout.css', v='2.0.0') }}" />
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pro-checkout.css', v='2.1.0') }}" />
 {% endblock %}
 
 {% block content %}
@@ -15,14 +15,19 @@
     <section class="pro-checkout-card">
         <div class="pro-checkout-icon" aria-hidden="true">{{ feature_icon('card', 28) }}</div>
         <h1>Nebab Pro: {{ price }} ETB</h1>
-        {{ t('Pay once, keep Pro for life.', 'አንድ ጊዜ ይክፈሉ፣ Proን ለዘላለም ይጠቀሙ።', 'p') }}
+        {{ t('Pay once, keep Pro for life.', 'አንድ ጊዜ ይክፈሉ፣ Proን ለዘላለም ይጠቀሙ።', 'p', 'pro-checkout-lead') }}
 
         {% if is_pro %}
-            {{ t('Your account already has Pro.', 'መለያዎ ቀድሞውኑ Pro አለው።', 'p', 'pro-checkout-status') }}
+            {{ t('Your account already has Pro.', 'መለያዎ ቀድሞውኑ Pro አለው።', 'p', 'pro-checkout-status pro-checkout-status-success') }}
         {% elif not username %}
-            {{ t('Sign in first, so Pro is added to your account. Do not pay before signing in.', 'Pro ወደ መለያዎ እንዲጨመር መጀመሪያ ይግቡ። ሳይገቡ አይክፈሉ።', 'p', 'pro-checkout-status') }}
+            {{ t('Sign in first, so Pro is added to your account. Do not pay before signing in.', 'Pro ወደ መለያዎ እንዲጨመር መጀመሪያ ይግቡ። ሳይገቡ አይክፈሉ።', 'p', 'pro-checkout-status pro-checkout-status-warning') }}
+            <div class="pro-checkout-actions">
+                <button type="button" class="pro-checkout-primary js-open-auth" data-auth-tab="login">
+                    {{ t('Sign in to continue', 'ለመቀጠል ይግቡ') }}
+                </button>
+            </div>
         {% elif not accounts %}
-            {{ t('Payments are not open yet.', 'ክፍያ ገና አልተከፈተም።', 'p', 'pro-checkout-status') }}
+            {{ t('Payments are not open yet.', 'ክፍያ ገና አልተከፈተም።', 'p', 'pro-checkout-status pro-checkout-status-warning') }}
         {% else %}
             <form id="pro-pay-form" class="pro-pay" data-url="{{ url_for('main.pro_verify_payment_api') }}">
                 <fieldset>
@@ -31,7 +36,11 @@
                     <div class="pro-account">
                         <label>
                             <input type="radio" name="provider" value="{{ slug }}" {% if loop.first %}checked{% endif %} />
-                            <span>{{ account.label }}<strong>{{ account.number }}</strong>{{ account.name }}</span>
+                            <span class="pro-account-details">
+                                <span>{{ account.label }}</span>
+                                <strong>{{ account.number }}</strong>
+                                <span>{{ account.name }}</span>
+                            </span>
                         </label>
                         <button type="button" data-copy="{{ account.number }}">{{ t('Copy', 'ቅዳ') }}</button>
                     </div>
@@ -40,13 +49,13 @@
                 <label for="pro-sms">{{ t('2. Paste the whole confirmation SMS', '2. ሙሉውን የማረጋገጫ SMS ይለጥፉ') }}</label>
                 <textarea id="pro-sms" name="sms" rows="6" maxlength="1000" required></textarea>
                 {{ t('Your SMS is sent to DinarCheck to verify the payment. Nebab does not store the message.', 'ክፍያውን ለማረጋገጥ SMSዎ ወደ DinarCheck ይላካል። Nebab መልእክቱን አያስቀምጥም።', 'small') }}
+                <small>By paying you agree to the <a href="{{ url_for('main.terms_page') }}">Terms</a> and <a href="{{ url_for('main.privacy_page') }}">Privacy Policy</a>.</small>
                 <button type="submit" class="pro-checkout-primary">{{ t('Verify payment', 'ክፍያውን አረጋግጥ') }}</button>
                 <p id="pro-result" role="status"></p>
             </form>
         {% endif %}
 
-        <p>{{ t('Problem with a payment?', 'ክፍያ ላይ ችግር አለ?') }}
-            <a href="https://t.me/{{ support }}" target="_blank" rel="noopener">Telegram @{{ support }}</a></p>
+
         <a class="pro-checkout-secondary" href="{{ url_for('main.pro_comparison_page') }}">{{ t('Back to Pro plans', 'ወደ Pro ዕቅዶች ተመለስ') }}</a>
     </section>
 </main>
